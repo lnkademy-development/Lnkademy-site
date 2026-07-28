@@ -1,0 +1,249 @@
+"use client";
+
+import { useState, useCallback, useEffect, useRef } from "react";
+import Link from "next/link";
+import {
+  X,
+  Compass,
+  BookOpen,
+  ChevronDown,
+  LogOut,
+  LayoutDashboard,
+  User,
+  CircleUser,
+} from "lucide-react";
+import { getCategories } from "@/actions/category";
+
+interface MegaCategory {
+  id: string;
+  name: string;
+  slug: string;
+  icon: string | null;
+  _count: { courses: number };
+}
+
+interface MobileMenuProps {
+  open: boolean;
+  onClose: () => void;
+  session: { user: { name?: string | null; email?: string | null } } | null;
+  onSignOut: () => void;
+  profileHref?: string;
+}
+
+export function MobileMenu({
+  open,
+  onClose,
+  session,
+  onSignOut,
+  profileHref = "/u/me",
+}: MobileMenuProps) {
+  const [exploreOpen, setExploreOpen] = useState(false);
+  const [categories, setCategories] = useState<MegaCategory[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  const loadCategories = useCallback(async () => {
+    if (loaded) return;
+    try {
+      const cats = await getCategories();
+      setCategories(cats);
+      setLoaded(true);
+    } catch {
+      // Silent fail
+    }
+  }, [loaded]);
+
+  const toggleExplore = useCallback(() => {
+    if (!exploreOpen) loadCategories();
+    setExploreOpen(!exploreOpen);
+  }, [exploreOpen, loadCategories]);
+
+  // Focus trap
+  useEffect(() => {
+    if (open) {
+      closeButtonRef.current?.focus();
+      document.body.style.overflow = "hidden";
+    } else {
+      document.body.style.overflow = "";
+    }
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [open]);
+
+  // Close on Escape
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-[60] md:hidden">
+      {/* Backdrop */}
+      <div
+        className="absolute inset-0 bg-black/40"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+
+      {/* Panel */}
+      <div
+        ref={panelRef}
+        className="absolute inset-y-0 start-0 w-80 max-w-[85vw] bg-surface border-e border-border shadow-xl overflow-y-auto"
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-4 h-14 border-b border-border">
+          <Link href="/" onClick={onClose} className="text-lg font-bold text-primary">
+            LNKADEMY
+          </Link>
+          <button
+            ref={closeButtonRef}
+            onClick={onClose}
+            className="p-2 rounded-lg hover:bg-surface-muted transition-colors"
+            aria-label="Close menu"
+          >
+            <X className="w-5 h-5 text-text" />
+          </button>
+        </div>
+
+        <nav className="py-2">
+          {/* Explore / Categories accordion */}
+          <div>
+            <button
+              onClick={toggleExplore}
+              className="flex items-center justify-between w-full px-4 py-3 text-sm font-medium text-text hover:bg-surface-muted transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <Compass className="w-4 h-4 text-text-muted" />
+                Explore
+              </span>
+              <ChevronDown
+                className={`w-4 h-4 text-text-muted transition-transform duration-200 ${
+                  exploreOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {exploreOpen && (
+              <div className="pb-2">
+                {categories.length === 0 ? (
+                  <p className="px-8 py-2 text-xs text-text-muted">
+                    {loaded ? "No categories yet." : "Loading..."}
+                  </p>
+                ) : (
+                  <div className="space-y-0.5">
+                    {categories.map((cat) => (
+                      <Link
+                        key={cat.id}
+                        href={`/courses?category=${cat.slug}`}
+                        onClick={onClose}
+                        className="flex items-center justify-between px-8 py-2 text-sm text-text-muted hover:text-primary hover:bg-primary/5 transition-colors"
+                      >
+                        <span>{cat.name}</span>
+                        <span className="text-xs text-text-muted">
+                          {cat._count.courses}
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+                <Link
+                  href="/courses"
+                  onClick={onClose}
+                  className="block px-8 py-2 text-sm font-medium text-primary hover:text-primary/80 transition-colors"
+                >
+                  All Courses →
+                </Link>
+              </div>
+            )}
+          </div>
+
+          {/* Courses link */}
+          <Link
+            href="/courses"
+            onClick={onClose}
+            className="flex items-center gap-2 px-4 py-3 text-sm font-medium text-text hover:bg-surface-muted transition-colors"
+          >
+            <BookOpen className="w-4 h-4 text-text-muted" />
+            All Courses
+          </Link>
+
+          {/* Divider */}
+          <div className="my-2 border-t border-border" />
+
+          {/* Auth section */}
+          {session ? (
+            <>
+              <div className="px-4 py-2">
+                <p className="text-sm font-medium text-text">
+                  {session.user.name}
+                </p>
+                <p className="text-xs text-text-muted">
+                  {session.user.email}
+                </p>
+              </div>
+              <Link
+                href={profileHref}
+                onClick={onClose}
+                className="flex items-center gap-2 px-4 py-3 text-sm text-text hover:bg-surface-muted transition-colors"
+              >
+                <CircleUser className="w-4 h-4 text-text-muted" />
+                Profile
+              </Link>
+              <Link
+                href="/dashboard"
+                onClick={onClose}
+                className="flex items-center gap-2 px-4 py-3 text-sm text-text hover:bg-surface-muted transition-colors"
+              >
+                <LayoutDashboard className="w-4 h-4 text-text-muted" />
+                Dashboard
+              </Link>
+              <Link
+                href="/dashboard/wallet"
+                onClick={onClose}
+                className="flex items-center gap-2 px-4 py-3 text-sm text-text hover:bg-surface-muted transition-colors"
+              >
+                <User className="w-4 h-4 text-text-muted" />
+                Wallet
+              </Link>
+              <button
+                onClick={() => {
+                  onClose();
+                  onSignOut();
+                }}
+                className="flex items-center gap-2 w-full px-4 py-3 text-sm text-error hover:bg-surface-muted transition-colors"
+              >
+                <LogOut className="w-4 h-4" />
+                Sign Out
+              </button>
+            </>
+          ) : (
+            <div className="px-4 py-3 space-y-2">
+              <Link
+                href="/sign-in"
+                onClick={onClose}
+                className="block w-full text-center px-4 py-2.5 text-sm font-medium text-text border border-border rounded-lg hover:bg-surface-muted transition-colors"
+              >
+                Sign In
+              </Link>
+              <Link
+                href="/sign-up"
+                onClick={onClose}
+                className="block w-full text-center px-4 py-2.5 text-sm font-medium text-white bg-primary rounded-lg hover:bg-primary/90 transition-colors"
+              >
+                Get Started
+              </Link>
+            </div>
+          )}
+        </nav>
+      </div>
+    </div>
+  );
+}

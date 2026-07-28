@@ -1,0 +1,160 @@
+"use client";
+
+import { useSession, signOut } from "@/lib/auth-client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { LogOut, User, LayoutDashboard, ChevronDown, Menu, CircleUser } from "lucide-react";
+import { useState, useCallback, useEffect } from "react";
+import { ExploreMegaMenu } from "./explore-mega-menu";
+import { MobileMenu } from "./mobile-menu";
+import { getUserRoles, type UserRole } from "@/actions/auth";
+
+export function Header() {
+  const { data: session } = useSession();
+  const router = useRouter();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [roles, setRoles] = useState<UserRole[]>([]);
+
+  useEffect(() => {
+    if (session?.user?.id) {
+      getUserRoles().then(setRoles);
+    }
+  }, [session?.user?.id]);
+
+  const profileHref = (() => {
+    if (!session?.user) return "/u/me";
+    const hasInstructorRole = roles.some((r) => r.role === "INSTRUCTOR");
+    if (hasInstructorRole) return `/instructors/${session.user.id}`;
+    return `/u/${(session.user as Record<string, unknown>).username}`;
+  })();
+
+  const handleSignOut = useCallback(async () => {
+    setMenuOpen(false);
+    setMobileOpen(false);
+    await signOut();
+    router.push("/");
+  }, [router]);
+
+  return (
+    <>
+      <header className="border-b border-border bg-surface sticky top-0 z-50">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-16">
+            {/* Mobile hamburger */}
+            <button
+              onClick={() => setMobileOpen(true)}
+              className="md:hidden p-2 -ms-2 rounded-lg hover:bg-surface-muted transition-colors"
+              aria-label="Open menu"
+            >
+              <Menu className="w-5 h-5 text-text" />
+            </button>
+
+            <Link href="/" className="flex items-center gap-2">
+              <span className="text-xl font-bold text-primary">LNKADEMY</span>
+            </Link>
+
+            {/* Desktop nav */}
+            <nav className="hidden md:flex items-center gap-6">
+              <ExploreMegaMenu />
+              <Link
+                href="/courses"
+                className="text-sm font-medium text-text-muted hover:text-text transition-colors py-2"
+              >
+                Courses
+              </Link>
+            </nav>
+
+            <div className="flex items-center gap-4">
+              {session ? (
+                <div className="relative">
+                  <button
+                    onClick={() => setMenuOpen(!menuOpen)}
+                    className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-surface-muted transition-colors"
+                  >
+                    <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-sm font-medium">
+                      {session.user.name?.charAt(0)?.toUpperCase() ?? "U"}
+                    </div>
+                    <span className="hidden sm:block text-sm font-medium text-text">
+                      {session.user.name}
+                    </span>
+                    <ChevronDown className="w-4 h-4 text-text-muted" />
+                  </button>
+
+                  {menuOpen && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-40"
+                        onClick={() => setMenuOpen(false)}
+                      />
+                      <div className="absolute right-0 mt-2 w-56 bg-surface rounded-lg shadow-lg border border-border z-50 py-1">
+                        <div className="px-4 py-2 border-b border-border">
+                          <p className="text-sm font-medium text-text">{session.user.name}</p>
+                          <p className="text-xs text-text-muted">{session.user.email}</p>
+                        </div>
+                        <Link
+                          href={profileHref}
+                          className="flex items-center gap-2 px-4 py-2 text-sm text-text hover:bg-surface-muted transition-colors"
+                          onClick={() => setMenuOpen(false)}
+                        >
+                          <CircleUser className="w-4 h-4" />
+                          Profile
+                        </Link>
+                        <Link
+                          href="/dashboard"
+                          className="flex items-center gap-2 px-4 py-2 text-sm text-text hover:bg-surface-muted transition-colors"
+                          onClick={() => setMenuOpen(false)}
+                        >
+                          <LayoutDashboard className="w-4 h-4" />
+                          Dashboard
+                        </Link>
+                        <Link
+                          href="/dashboard/wallet"
+                          className="flex items-center gap-2 px-4 py-2 text-sm text-text hover:bg-surface-muted transition-colors"
+                          onClick={() => setMenuOpen(false)}
+                        >
+                          <User className="w-4 h-4" />
+                          Wallet
+                        </Link>
+                        <button
+                          onClick={handleSignOut}
+                          className="flex items-center gap-2 w-full px-4 py-2 text-sm text-error hover:bg-surface-muted transition-colors"
+                        >
+                          <LogOut className="w-4 h-4" />
+                          Sign Out
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center gap-3">
+                  <Link
+                    href="/sign-in"
+                    className="px-4 py-2 text-sm font-medium text-text hover:text-primary transition-colors"
+                  >
+                    Sign In
+                  </Link>
+                  <Link
+                    href="/sign-up"
+                    className="px-4 py-2 text-sm font-medium text-white bg-primary rounded-lg hover:bg-primary-light transition-colors"
+                  >
+                    Get Started
+                  </Link>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <MobileMenu
+        open={mobileOpen}
+        onClose={() => setMobileOpen(false)}
+        session={session ?? null}
+        onSignOut={handleSignOut}
+        profileHref={profileHref}
+      />
+    </>
+  );
+}

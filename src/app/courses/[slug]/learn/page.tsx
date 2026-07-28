@@ -1,0 +1,86 @@
+import { notFound, redirect } from "next/navigation";
+import { db } from "@/lib/db";
+import { requireEnrollment } from "@/actions/enrollment";
+import { Player } from "@/components/learning/player";
+
+interface LearnPageProps {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ lesson?: string }>;
+}
+
+export default async function LearnPage(props: LearnPageProps) {
+  const { slug } = await props.params;
+  const { lesson: lessonId } = await props.searchParams;
+
+  const courseData = await db.course.findUnique({
+    where: { slug },
+    select: {
+      id: true, title: true, slug: true, instructorId: true, status: true,
+      instructor: { select: { id: true, name: true, username: true } },
+      modules: {
+        orderBy: { sortOrder: "asc" },
+        select: {
+          id: true, title: true, sortOrder: true,
+          lessons: {
+            orderBy: { sortOrder: "asc" },
+            select: {
+              id: true, title: true, type: true, videoUrl: true,
+              videoDurationSec: true, isPreview: true, sortOrder: true,
+              attachments: { select: { id: true, fileName: true, fileUrl: true, fileSize: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!courseData || courseData.status !== "PUBLISHED") {
+    notFound();
+  }
+
+  let enrollmentResult;
+  try {
+    enrollmentResult = await requireEnrollment(courseData.id);
+  } catch {
+    notFound();
+  }
+
+  const { userId, isOwner } = enrollmentResult;
+
+  const firstLesson = courseData.modules[0]?.lessons[0];
+  const activeLessonId = lessonId ?? firstLesson?.id;
+
+  if (!activeLessonId) {
+    redirect(`/courses/${slug}`);
+  }
+
+  return (
+    <Player
+      course={{
+        id: courseData.id,
+        title: courseData.title,
+        slug: courseData.slug,
+        instructorId: courseData.instructorId,
+        instructor: { name: courseData.instructor.name, username: courseData.instructor.username },
+      }}
+      modules={courseData.modules.map((m) => ({
+        id: m.id,
+        title: m.title,
+        sortOrder: m.sortOrder,
+        lessons: m.lessons.map((l) => ({
+          id: l.id,
+          title: l.title,
+          type: l.type as "VIDEO" | "TEXT" | "ATTACHMENT" | "ASSIGNMENT",
+          videoUrl: l.videoUrl,
+          videoDurationSec: l.videoDurationSec,
+          isPreview: l.isPreview,
+          sortOrder: l.sortOrder,
+          attachments: l.attachments,
+        })),
+      }))}
+      activeLessonId={activeLessonId}
+      isOwner={isOwner}
+      userId={userId}
+    />
+  );
+}

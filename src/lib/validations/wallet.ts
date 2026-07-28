@@ -1,0 +1,96 @@
+import { z } from "zod";
+
+export const topUpRequestSchema = z.object({
+  amount: z.number().positive("Amount must be positive").max(100000, "Amount too large"),
+  paymentMethod: z.enum(["VODAFONE_CASH", "INSTAPAY", "BANK_TRANSFER", "OTHER"]),
+  transactionRef: z.string().min(1, "Transaction reference is required").max(100),
+  receiptUrl: z.string().url("Invalid receipt URL"),
+});
+
+export const adminCreditSchema = z.object({
+  userId: z.string().min(1),
+  amount: z.number(),
+  reason: z.string().min(1, "Reason is required").max(500),
+}).refine((data) => data.amount !== 0, {
+  message: "Amount cannot be zero",
+});
+
+export const approveTopUpSchema = z.object({
+  topUpRequestId: z.string().min(1),
+});
+
+export const rejectTopUpSchema = z.object({
+  topUpRequestId: z.string().min(1),
+  reason: z.string().min(1, "Rejection reason is required").max(500),
+});
+
+export const enrollCourseSchema = z.object({
+  courseId: z.string().min(1),
+  promoCode: z.string().optional(),
+});
+
+export const requestPayoutSchema = z.object({
+  amount: z.number().positive("Amount must be positive"),
+  paymentMethod: z.string().min(1, "Payment method is required"),
+  paymentDetails: z.string().min(1, "Payment details are required"),
+});
+
+export const createPromoCodeSchema = z.object({
+  code: z.string().min(3).max(50).regex(/^[A-Z0-9_-]+$/, "Code can only contain uppercase letters, numbers, underscores, and hyphens"),
+  discountType: z.enum(["PERCENTAGE", "FIXED"]),
+  discountValue: z.number().positive("Discount value must be positive"),
+  maxUses: z.number().int().positive().nullable().optional(),
+  expiresAt: z.string().datetime().nullable().optional(),
+  courseId: z.string().min(1).nullable().optional(),
+});
+
+export const updatePromoCodeSchema = z.object({
+  id: z.string().min(1),
+  isActive: z.boolean().optional(),
+  maxUses: z.number().int().positive().nullable().optional(),
+  expiresAt: z.string().datetime().nullable().optional(),
+});
+
+export const purchaseSponsoredPlacementSchema = z.object({
+  courseId: z.string().min(1),
+  sectionKey: z.string().min(1, "Section key is required"),
+  days: z.number().int().positive("Duration must be at least 1 day"),
+});
+
+export const updateSponsoredRateSchema = z.object({
+  sectionKey: z.string().min(1),
+  pricePerDay: z.number().positive("Price per day must be positive"),
+  isActive: z.boolean(),
+});
+
+export const payoutReviewSchema = z.object({
+  payoutRequestId: z.string().min(1),
+  reason: z.string().min(1, "Reason is required").max(500).optional(),
+});
+
+export const refundEnrollmentSchema = z.object({
+  enrollmentId: z.string().min(1),
+  reason: z.string().min(1, "Reason is required").max(500),
+});
+
+export const deletePromoCodeSchema = z.object({
+  id: z.string().min(1),
+});
+
+export const issueCertificateSchema = z.object({
+  userId: z.string().min(1),
+  courseId: z.string().min(1),
+});
+
+export type TopUpRequestInput = z.infer<typeof topUpRequestSchema>;
+export type AdminCreditInput = z.infer<typeof adminCreditSchema>;
+export type EnrollCourseInput = z.infer<typeof enrollCourseSchema>;
+export type RequestPayoutInput = z.infer<typeof requestPayoutSchema>;
+export type CreatePromoCodeInput = z.infer<typeof createPromoCodeSchema>;
+export type UpdatePromoCodeInput = z.infer<typeof updatePromoCodeSchema>;
+export type PurchaseSponsoredPlacementInput = z.infer<typeof purchaseSponsoredPlacementSchema>;
+export type UpdateSponsoredRateInput = z.infer<typeof updateSponsoredRateSchema>;
+export type PayoutReviewInput = z.infer<typeof payoutReviewSchema>;
+export type RefundEnrollmentInput = z.infer<typeof refundEnrollmentSchema>;
+export type DeletePromoCodeInput = z.infer<typeof deletePromoCodeSchema>;
+export type IssueCertificateInput = z.infer<typeof issueCertificateSchema>;

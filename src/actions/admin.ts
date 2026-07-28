@@ -1,0 +1,968 @@
+"use server";
+
+import { auth } from "@/lib/auth";
+import { headers } from "next/headers";
+import { db } from "@/lib/db";
+import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
+import { createAuditLog } from "@/lib/services/audit";
+import { createNotification } from "@/lib/services/notification";
+import { getAllSettings, getSetting, getNumberSetting, setSetting, type SettingValueType } from "@/lib/services/settings";
+import {
+  updateUserRoleSchema,
+  revokeUserRoleSchema,
+  updatePlatformSettingSchema,
+  type UpdateUserRoleInput,
+} from "@/lib/validations/admin";
+import { reviewPromoPurchaseSchema, type ReviewPromoPurchaseInput } from "@/lib/validations/financial-policy";
+
+// ─── Session Helper ─────────────────────────────────────
+
+async function requireAdminSession() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!can(user, "admin.users.manage")) throw new Error("FORBIDDEN: Admin role required");
+  return { userId: session.user.id, user };
+}
+
+async function requireSuperAdminSession() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!can(user, "admin.audit.view")) throw new Error("FORBIDDEN: Super Admin role required");
+  return { userId: session.user.id, user };
+}
+
+// ─── Dashboard Stats ────────────────────────────────────
+
+export async function getAdminDashboardStats() {
+  await requireAdminSession();
+
+  const [
+    totalUsers,
+    totalCourses,
+    totalEnrollments,
+    pendingTopUps,
+    pendingPayouts,
+    pendingReviews,
+    pendingPromoPurchases,
+    pendingInstructorApps,
+    totalWalletBalance,
+  ] = await Promise.all([
+    db.user.count(),
+    db.course.count(),
+    db.enrollment.count(),
+    db.topUpRequest.count({ where: { status: "PENDING_APPROVAL" } }),
+    db.payoutRequest.count({ where: { status: "PENDING_APPROVAL" } }),
+    db.course.count({ where: { status: "PENDING_REVIEW" } }),
+    db.promoCodePurchase.count({ where: { status: "PENDING_APPROVAL" } }),
+    db.roleApplication.count({ where: { status: { in: ["APPLIED", "PENDING_REVIEW"] }, targetRole: "INSTRUCTOR" } }),
+    db.wallet.aggregate({ _sum: { balance: true } }),
+  ]);
+
+  return {
+    totalUsers,
+    totalCourses,
+    totalEnrollments,
+    pendingTopUps,
+    pendingPayouts,
+    pendingReviews,
+    pendingPromoPurchases,
+    pendingInstructorApps,
+    totalWalletBalance: Number(totalWalletBalance._sum.balance ?? 0),
+  };
+}
+
+// ─── User Management ────────────────────────────────────
+
+export async function listUsers(search?: string, page: number = 1, pageSize: number = 20) {
+  await requireAdminSession();
+
+  const where = search
+    ? {
+        OR: [
+          { name: { contains: search, mode: "insensitive" as const } },
+          { email: { contains: search, mode: "insensitive" as const } },
+        ],
+      }
+    : {};
+
+  const [users, total] = await Promise.all([
+    db.user.findMany({
+      where,
+      include: {
+        roleAssignments: {
+          select: {
+            id: true,
+            role: true,
+            scopeType: true,
+            scopeId: true,
+            grantedAt: true,
+            revokedAt: true,
+            notes: true,
+          },
+        },
+        wallet: {
+          select: { balance: true },
+        },
+        _count: {
+          select: { enrollments: true },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      take: pageSize,
+      skip: (page - 1) * pageSize,
+    }),
+    db.user.count({ where }),
+  ]);
+
+  return {
+    users: users.map((u) => ({
+      ...u,
+      walletBalance: u.wallet ? Number(u.wallet.balance) : null,
+      enrollmentCount: u._count.enrollments,
+    })),
+    total,
+    page,
+    pageSize,
+    totalPages: Math.ceil(total / pageSize),
+  };
+}
+
+export async function getUserDetail(userId: string) {
+  await requireAdminSession();
+
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    include: {
+      roleAssignments: {
+        orderBy: { grantedAt: "desc" },
+        select: {
+          id: true,
+          role: true,
+          scopeType: true,
+          scopeId: true,
+          grantedAt: true,
+          revokedAt: true,
+          notes: true,
+          grantedBy: { select: { id: true, name: true } },
+        },
+      },
+      wallet: {
+        select: { id: true, balance: true, currency: true },
+      },
+      _count: {
+        select: { enrollments: true, certificates: true },
+      },
+    },
+  });
+
+  if (!user) throw new Error("NOT_FOUND: User not found");
+
+  return {
+    ...user,
+    walletBalance: user.wallet ? Number(user.wallet.balance) : null,
+    enrollmentCount: user._count.enrollments,
+    certificateCount: user._count.certificates,
+  };
+}
+
+export async function grantUserRole(input: UpdateUserRoleInput) {
+  const { userId: adminId, user: adminUser } = await requireAdminSession();
+  const parsed = updateUserRoleSchema.parse(input);
+
+  const ROLE_HIERARCHY: Record<string, number> = {
+    STUDENT: 0, INSTRUCTOR: 1, INSTRUCTOR_ASSOCIATE: 1, AFFILIATE: 1, VOLUNTEER: 1,
+    COMMITTEE_VICE_HEAD: 2, COMMITTEE_HEAD: 3, HEAD_OF_VOLUNTEERS: 4, ADMIN: 5, SUPER_ADMIN: 6,
+  };
+  const adminLevel = Math.max(...adminUser.roleAssignments.map((r) => ROLE_HIERARCHY[r.role] ?? 0));
+  const targetLevel = ROLE_HIERARCHY[parsed.role] ?? 0;
+  if (targetLevel >= adminLevel) {
+    throw new Error("FORBIDDEN: Cannot grant a role at or above your own level");
+  }
+
+  const targetUser = await db.user.findUnique({ where: { id: parsed.userId } });
+  if (!targetUser) throw new Error("NOT_FOUND: User not found");
+
+  const existing = await db.roleAssignment.findFirst({
+    where: {
+      userId: parsed.userId,
+      role: parsed.role,
+      scopeType: parsed.scopeType,
+      scopeId: parsed.scopeId ?? null,
+      revokedAt: null,
+    },
+  });
+  if (existing) throw new Error("CONFLICT: User already has this active role");
+
+  const assignment = await db.roleAssignment.create({
+    data: {
+      userId: parsed.userId,
+      role: parsed.role,
+      scopeType: parsed.scopeType,
+      scopeId: parsed.scopeId ?? null,
+      grantedByUserId: adminId,
+      notes: parsed.notes,
+    },
+  });
+
+  await createNotification({
+    userId: parsed.userId,
+    type: "role_granted",
+    title: "Role Granted",
+    body: `You have been granted the ${parsed.role} role.`,
+    link: "/dashboard",
+  });
+
+  await createAuditLog({
+    actorUserId: adminId,
+    action: "role.grant",
+    targetType: "RoleAssignment",
+    targetId: assignment.id,
+    details: { userId: parsed.userId, role: parsed.role, scopeType: parsed.scopeType, scopeId: parsed.scopeId },
+  });
+
+  return assignment;
+}
+
+export async function revokeUserRole(input: { roleAssignmentId: string }) {
+  const { userId: adminId, user: adminUser } = await requireAdminSession();
+  const parsed = revokeUserRoleSchema.parse(input);
+
+  const assignment = await db.roleAssignment.findUnique({ where: { id: parsed.roleAssignmentId } });
+  if (!assignment) throw new Error("NOT_FOUND: Role assignment not found");
+  if (assignment.revokedAt) throw new Error("CONFLICT: Role already revoked");
+
+  const ROLE_HIERARCHY: Record<string, number> = {
+    STUDENT: 0, INSTRUCTOR: 1, INSTRUCTOR_ASSOCIATE: 1, AFFILIATE: 1, VOLUNTEER: 1,
+    COMMITTEE_VICE_HEAD: 2, COMMITTEE_HEAD: 3, HEAD_OF_VOLUNTEERS: 4, ADMIN: 5, SUPER_ADMIN: 6,
+  };
+  const adminLevel = Math.max(...adminUser.roleAssignments.map((r) => ROLE_HIERARCHY[r.role] ?? 0));
+  const targetLevel = ROLE_HIERARCHY[assignment.role] ?? 0;
+  if (targetLevel >= adminLevel) {
+    throw new Error("FORBIDDEN: Cannot revoke a role at or above your own level");
+  }
+
+  await db.roleAssignment.update({
+    where: { id: parsed.roleAssignmentId },
+    data: { revokedAt: new Date() },
+  });
+
+  await createNotification({
+    userId: assignment.userId,
+    type: "role_revoked",
+    title: "Role Revoked",
+    body: `Your ${assignment.role} role has been revoked.`,
+    link: "/dashboard",
+  });
+
+  await createAuditLog({
+    actorUserId: adminId,
+    action: "role.revoke",
+    targetType: "RoleAssignment",
+    targetId: parsed.roleAssignmentId,
+    details: { userId: assignment.userId, role: assignment.role },
+  });
+}
+
+// ─── Course Review Queue ─────────────────────────────────
+
+export async function listAllCourses(statusFilter?: string, page: number = 1, pageSize: number = 20) {
+  await requireAdminSession();
+
+  const where = statusFilter && statusFilter !== "ALL"
+    ? { status: statusFilter as "DRAFT" | "PENDING_REVIEW" | "PUBLISHED" | "ARCHIVED" }
+    : {};
+
+  const [courses, total] = await Promise.all([
+    db.course.findMany({
+      where,
+      include: {
+        instructor: { select: { id: true, name: true, email: true } },
+        category: { select: { id: true, name: true, slug: true } },
+        _count: {
+          select: { enrollments: true, reviews: true, modules: true },
+        },
+      },
+      orderBy: { updatedAt: "desc" },
+      take: pageSize,
+      skip: (page - 1) * pageSize,
+    }),
+    db.course.count({ where }),
+  ]);
+
+  return {
+    courses: courses.map((c) => ({
+      ...c,
+      price: Number(c.price ?? 0),
+      averageRating: Number(c.averageRating ?? 0),
+    })),
+    total,
+    page,
+    pageSize,
+    totalPages: Math.ceil(total / pageSize),
+  };
+}
+
+// ─── Enrollment List ────────────────────────────────────
+
+export async function listEnrollments(filters: {
+  userId?: string;
+  courseId?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+} = {}) {
+  await requireAdminSession();
+
+  const { userId, courseId, status, page = 1, pageSize = 20 } = filters;
+
+  const where = {
+    ...(userId ? { userId } : {}),
+    ...(courseId ? { courseId } : {}),
+    ...(status && status !== "ALL" ? { status: status as "ACTIVE" | "COMPLETED" | "CANCELLED" | "REJECTED" } : {}),
+  };
+
+  const [enrollments, total] = await Promise.all([
+    db.enrollment.findMany({
+      where,
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+        course: { select: { id: true, title: true, slug: true } },
+      },
+      orderBy: { enrolledAt: "desc" },
+      take: pageSize,
+      skip: (page - 1) * pageSize,
+    }),
+    db.enrollment.count({ where }),
+  ]);
+
+  return {
+    enrollments: enrollments.map((e) => ({
+      ...e,
+      progressPercent: Number(e.progressPercent),
+    })),
+    total,
+    page,
+    pageSize,
+    totalPages: Math.ceil(total / pageSize),
+  };
+}
+
+// ─── Settings Editor ────────────────────────────────────
+
+export async function getPlatformSettings() {
+  await requireSuperAdminSession();
+  return getAllSettings();
+}
+
+// ─── Payout Queue (all statuses) ────────────────────────
+
+export async function listAllPayoutRequests(statusFilter?: string, page: number = 1, pageSize: number = 20) {
+  await requireAdminSession();
+
+  const where = statusFilter && statusFilter !== "ALL"
+    ? { status: statusFilter as "PENDING_APPROVAL" | "APPROVED" | "REJECTED" }
+    : {};
+
+  const [requests, total] = await Promise.all([
+    db.payoutRequest.findMany({
+      where,
+      include: { user: { select: { id: true, name: true, email: true } } },
+      orderBy: { createdAt: "desc" },
+      take: pageSize,
+      skip: (page - 1) * pageSize,
+    }),
+    db.payoutRequest.count({ where }),
+  ]);
+
+  return {
+    requests: requests.map((r) => ({ ...r, amount: Number(r.amount) })),
+    total,
+    page,
+    pageSize,
+    totalPages: Math.ceil(total / pageSize),
+  };
+}
+
+export async function updatePlatformSetting(input: {
+  key: string;
+  value: string;
+  valueType: SettingValueType;
+  description: string;
+}) {
+  const { userId } = await requireSuperAdminSession();
+  const parsed = updatePlatformSettingSchema.parse(input);
+
+  const setting = await setSetting(
+    parsed.key,
+    parsed.valueType === "JSON" ? JSON.parse(parsed.value) : parsed.value,
+    parsed.valueType,
+    parsed.description,
+    userId,
+  );
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "admin.settings.update",
+    targetType: "PlatformSetting",
+    targetId: setting.id,
+    details: { key: parsed.key, valueType: parsed.valueType },
+  });
+
+  return setting;
+}
+
+// ─── Promo Code Purchase Approval ────────────────────────
+
+export async function listPendingPromoPurchases() {
+  await requireAdminSession();
+
+  const purchases = await db.promoCodePurchase.findMany({
+    where: { status: "PENDING_APPROVAL" },
+    include: {
+      instructor: { select: { id: true, name: true, email: true } },
+      course: { select: { id: true, title: true } },
+      validityTier: { select: { label: true, months: true, multiplier: true } },
+    },
+    orderBy: { createdAt: "asc" },
+  });
+
+  return purchases.map((p) => ({
+    ...p,
+    packagePrice: Number(p.packagePrice),
+  }));
+}
+
+export async function approvePromoPurchase(input: ReviewPromoPurchaseInput) {
+  const { userId: adminId } = await requireAdminSession();
+  const parsed = reviewPromoPurchaseSchema.parse(input);
+
+  const purchase = await db.promoCodePurchase.findUnique({
+    where: { id: parsed.promoPurchaseId },
+    include: {
+      instructor: { select: { id: true, name: true } },
+      course: { select: { title: true } },
+    },
+  });
+  if (!purchase) throw new Error("NOT_FOUND: Purchase not found");
+  if (purchase.status !== "PENDING_APPROVAL") throw new Error("CONFLICT: Purchase already reviewed");
+
+  await db.promoCodePurchase.update({
+    where: { id: parsed.promoPurchaseId },
+    data: {
+      status: "APPROVED",
+      reviewedByUserId: adminId,
+      reviewedAt: new Date(),
+    },
+  });
+
+  await createNotification({
+    userId: purchase.instructorId,
+    type: "promo_purchase_approved",
+    title: "Promo Package Approved",
+    body: `Your promo package for "${purchase.course.title}" has been approved.`,
+    link: "/dashboard/instructor",
+  });
+
+  await createAuditLog({
+    actorUserId: adminId,
+    action: "promo.purchase.approve",
+    targetType: "PromoCodePurchase",
+    targetId: parsed.promoPurchaseId,
+    details: { instructorId: purchase.instructorId, courseId: purchase.courseId, price: Number(purchase.packagePrice) },
+  });
+}
+
+export async function rejectPromoPurchase(input: ReviewPromoPurchaseInput) {
+  const { userId: adminId } = await requireAdminSession();
+  const parsed = reviewPromoPurchaseSchema.parse(input);
+
+  const purchase = await db.promoCodePurchase.findUnique({
+    where: { id: parsed.promoPurchaseId },
+    include: {
+      instructor: { select: { id: true, name: true } },
+      course: { select: { title: true } },
+    },
+  });
+  if (!purchase) throw new Error("NOT_FOUND: Purchase not found");
+  if (purchase.status !== "PENDING_APPROVAL") throw new Error("CONFLICT: Purchase already reviewed");
+
+  await db.promoCodePurchase.update({
+    where: { id: parsed.promoPurchaseId },
+    data: {
+      status: "REJECTED",
+      reviewedByUserId: adminId,
+      rejectionReason: parsed.reason ?? "Rejected by admin",
+      reviewedAt: new Date(),
+    },
+  });
+
+  await createNotification({
+    userId: purchase.instructorId,
+    type: "promo_purchase_rejected",
+    title: "Promo Package Rejected",
+    body: `Your promo package for "${purchase.course.title}" was rejected. ${parsed.reason ?? ""}`,
+    link: "/dashboard/instructor",
+  });
+
+  await createAuditLog({
+    actorUserId: adminId,
+    action: "promo.purchase.reject",
+    targetType: "PromoCodePurchase",
+    targetId: parsed.promoPurchaseId,
+    details: { instructorId: purchase.instructorId, courseId: purchase.courseId, reason: parsed.reason },
+  });
+}
+
+// ─── Unified Approval Queue ──────────────────────────────
+
+export interface QueueItem {
+  type: string;
+  id: string;
+  title: string;
+  description: string;
+  requesterName: string;
+  requesterEmail: string;
+  amount: number | null;
+  createdAt: Date;
+  meta: Record<string, unknown>;
+}
+
+export async function getUnifiedApprovalQueue() {
+  await requireAdminSession();
+
+  const [topUps, payouts, courses, instructorApps, promoPurchases] = await Promise.all([
+    db.topUpRequest.findMany({
+      where: { status: "PENDING_APPROVAL" },
+      include: { user: { select: { id: true, name: true, email: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    db.payoutRequest.findMany({
+      where: { status: "PENDING_APPROVAL" },
+      include: { user: { select: { id: true, name: true, email: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    db.course.findMany({
+      where: { status: "PENDING_REVIEW" },
+      include: {
+        instructor: { select: { id: true, name: true, email: true } },
+        category: { select: { name: true } },
+        _count: { select: { modules: true } },
+      },
+      orderBy: { createdAt: "asc" },
+    }),
+    db.roleApplication.findMany({
+      where: { status: { in: ["APPLIED", "PENDING_REVIEW"] }, targetRole: "INSTRUCTOR" },
+      include: { user: { select: { id: true, name: true, email: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    db.promoCodePurchase.findMany({
+      where: { status: "PENDING_APPROVAL" },
+      include: {
+        instructor: { select: { id: true, name: true, email: true } },
+        course: { select: { title: true } },
+        validityTier: { select: { label: true } },
+      },
+      orderBy: { createdAt: "asc" },
+    }),
+  ]);
+
+  const items: QueueItem[] = [];
+
+  for (const t of topUps) {
+    items.push({
+      type: "TOP_UP",
+      id: t.id,
+      title: `Wallet Top-Up — ${Number(t.amount)} EGP`,
+      description: `${t.paymentMethod}${t.transactionRef ? ` (${t.transactionRef})` : ""}`,
+      requesterName: t.user.name ?? t.user.email,
+      requesterEmail: t.user.email,
+      amount: Number(t.amount),
+      createdAt: t.createdAt,
+      meta: { userId: t.user.id, paymentMethod: t.paymentMethod, transactionRef: t.transactionRef },
+    });
+  }
+
+  for (const p of payouts) {
+    items.push({
+      type: "PAYOUT",
+      id: p.id,
+      title: `Payout Request — ${Number(p.amount)} EGP`,
+      description: `${p.paymentMethod} to ${p.paymentDetails}`,
+      requesterName: p.user.name ?? p.user.email,
+      requesterEmail: p.user.email,
+      amount: Number(p.amount),
+      createdAt: p.createdAt,
+      meta: { userId: p.user.id, paymentMethod: p.paymentMethod, dueBy: p.dueBy },
+    });
+  }
+
+  for (const c of courses) {
+    items.push({
+      type: "COURSE_REVIEW",
+      id: c.id,
+      title: `Course Review — ${c.title}`,
+      description: `${c.category.name} • ${c._count.modules} modules • ${c.language}`,
+      requesterName: c.instructor.name ?? c.instructor.email,
+      requesterEmail: c.instructor.email,
+      amount: c.price ? Number(c.price) : null,
+      createdAt: c.createdAt,
+      meta: { instructorId: c.instructor.id, categoryId: c.categoryId, slug: c.slug },
+    });
+  }
+
+  for (const a of instructorApps) {
+    const payload = (typeof a.payload === "object" && a.payload !== null ? a.payload : {}) as Record<string, unknown>;
+    items.push({
+      type: "INSTRUCTOR_APPLICATION",
+      id: a.id,
+      title: `Instructor Application — ${a.user.name ?? a.user.email}`,
+      description: `Experience: ${(payload.experience as string) ?? "N/A"} • Domains: ${(payload.domains as string) ?? "N/A"}`,
+      requesterName: a.user.name ?? a.user.email,
+      requesterEmail: a.user.email,
+      amount: null,
+      createdAt: a.createdAt,
+      meta: { userId: a.user.id, bio: payload.bio, experience: payload.experience, domains: payload.domains },
+    });
+  }
+
+  for (const pp of promoPurchases) {
+    items.push({
+      type: "PROMO_PURCHASE",
+      id: pp.id,
+      title: `Promo Package — ${pp.course.title} (${pp.validityTier.label})`,
+      description: `${pp.studentCount} students • ${Number(pp.packagePrice)} EGP`,
+      requesterName: pp.instructor.name ?? pp.instructor.email,
+      requesterEmail: pp.instructor.email,
+      amount: Number(pp.packagePrice),
+      createdAt: pp.createdAt,
+      meta: { instructorId: pp.instructorId, courseId: pp.courseId, studentCount: pp.studentCount },
+    });
+  }
+
+  items.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+
+  return items;
+}
+
+export type QueueItemDetail =
+  | { type: "TOP_UP"; request: unknown; walletBalance: number; recentTopUps: unknown[] }
+  | { type: "PAYOUT"; request: unknown; walletBalance: number; earningsHistory: unknown[]; payoutHistory: unknown[] }
+  | { type: "COURSE_REVIEW"; course: unknown; modules: unknown[]; reviews: unknown[]; instructorProfile: unknown }
+  | { type: "INSTRUCTOR_APPLICATION"; application: unknown; existingProfile: unknown }
+  | { type: "PROMO_PURCHASE"; purchase: unknown; pricingBreakdown: unknown; instructorProfile: unknown };
+
+export async function getQueueItemDetail(type: string, id: string): Promise<QueueItemDetail> {
+  await requireAdminSession();
+
+  switch (type) {
+    case "TOP_UP": {
+      const request = await db.topUpRequest.findUnique({
+        where: { id },
+        include: {
+          user: { select: { id: true, name: true, email: true, avatarUrl: true } },
+          reviewedBy: { select: { id: true, name: true, email: true } },
+        },
+      });
+      if (!request) throw new Error("NOT_FOUND: Top-up request not found");
+      const wallet = await db.wallet.findUnique({ where: { userId: request.user.id } });
+      const recentTopUps = await db.topUpRequest.findMany({
+        where: { userId: request.user.id },
+        orderBy: { createdAt: "desc" },
+        take: 5,
+      });
+      return { type: "TOP_UP", request, walletBalance: wallet ? Number(wallet.balance) : 0, recentTopUps };
+    }
+
+    case "PAYOUT": {
+      const request = await db.payoutRequest.findUnique({
+        where: { id },
+        include: {
+          user: { select: { id: true, name: true, email: true, avatarUrl: true } },
+          reviewedBy: { select: { id: true, name: true, email: true } },
+        },
+      });
+      if (!request) throw new Error("NOT_FOUND: Payout request not found");
+      const wallet = await db.wallet.findUnique({ where: { userId: request.user.id } });
+      const earningsHistory = await db.walletLedgerEntry.findMany({
+        where: { walletId: wallet?.id ?? "", type: "INSTRUCTOR_EARNING" },
+        orderBy: { createdAt: "desc" },
+        take: 10,
+      });
+      const payoutHistory = await db.payoutRequest.findMany({
+        where: { userId: request.user.id, id: { not: id } },
+        orderBy: { createdAt: "desc" },
+        take: 5,
+      });
+      return { type: "PAYOUT", request, walletBalance: wallet ? Number(wallet.balance) : 0, earningsHistory, payoutHistory };
+    }
+
+    case "COURSE_REVIEW": {
+      const course = await db.course.findUnique({
+        where: { id },
+        include: {
+          instructor: { select: { id: true, name: true, email: true, avatarUrl: true } },
+          category: { select: { id: true, name: true, slug: true } },
+          _count: { select: { modules: true, enrollments: true, reviews: true } },
+        },
+      });
+      if (!course) throw new Error("NOT_FOUND: Course not found");
+      const modules = await db.module.findMany({
+        where: { courseId: id },
+        include: { lessons: { select: { id: true, title: true, type: true, isPreview: true } } },
+        orderBy: { sortOrder: "asc" },
+      });
+      const reviews = await db.courseReview.findMany({
+        where: { courseId: id },
+        include: { user: { select: { id: true, name: true, avatarUrl: true } } },
+        orderBy: { createdAt: "desc" },
+        take: 10,
+      });
+      const instructorProfile = await db.instructorProfile.findUnique({
+        where: { userId: course.instructor.id },
+      });
+      return { type: "COURSE_REVIEW", course, modules, reviews, instructorProfile };
+    }
+
+    case "INSTRUCTOR_APPLICATION": {
+      const application = await db.roleApplication.findUnique({
+        where: { id },
+        include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
+      });
+      if (!application) throw new Error("NOT_FOUND: Application not found");
+      const existingProfile = await db.instructorProfile.findUnique({
+        where: { userId: application.user.id },
+      });
+      return { type: "INSTRUCTOR_APPLICATION", application, existingProfile };
+    }
+
+    case "PROMO_PURCHASE": {
+      const purchase = await db.promoCodePurchase.findUnique({
+        where: { id },
+        include: {
+          instructor: { select: { id: true, name: true, email: true, avatarUrl: true } },
+          course: { select: { id: true, title: true, slug: true, price: true } },
+          validityTier: { select: { id: true, label: true, months: true, multiplier: true } },
+          reviewedBy: { select: { id: true, name: true } },
+        },
+      });
+      if (!purchase) throw new Error("NOT_FOUND: Promo purchase not found");
+      const pricingSettings = await db.promoCodePricingSetting.findFirst();
+      const instructorProfile = await db.instructorProfile.findUnique({
+        where: { userId: purchase.instructorId },
+      });
+      const pricingBreakdown = pricingSettings
+        ? {
+            baseFee: Number(pricingSettings.baseFee),
+            perHourFee: Number(pricingSettings.perHourFee),
+            studentCount: purchase.studentCount,
+            validityMultiplier: Number(purchase.validityTier.multiplier),
+            packagePrice: Number(purchase.packagePrice),
+          }
+        : null;
+      return { type: "PROMO_PURCHASE", purchase, pricingBreakdown, instructorProfile };
+    }
+
+    default:
+      throw new Error(`BAD_REQUEST: Unknown queue item type: ${type}`);
+  }
+}
+
+// ─── Course Feature/Unfeature ────────────────────────────
+
+export async function featureCourse(courseId: string) {
+  const { userId: adminId } = await requireAdminSession();
+
+  const course = await db.course.findUnique({ where: { id: courseId } });
+  if (!course) throw new Error("NOT_FOUND: Course not found");
+  if (course.status !== "PUBLISHED") throw new Error("CONFLICT: Only PUBLISHED courses can be featured");
+
+  await db.course.update({ where: { id: courseId }, data: { isFeatured: true } });
+
+  await createAuditLog({
+    actorUserId: adminId,
+    action: "course.feature",
+    targetType: "Course",
+    targetId: courseId,
+    details: { title: course.title },
+  });
+}
+
+export async function unfeatureCourse(courseId: string) {
+  const { userId: adminId } = await requireAdminSession();
+
+  const course = await db.course.findUnique({ where: { id: courseId } });
+  if (!course) throw new Error("NOT_FOUND: Course not found");
+
+  await db.course.update({ where: { id: courseId }, data: { isFeatured: false } });
+
+  await createAuditLog({
+    actorUserId: adminId,
+    action: "course.unfeature",
+    targetType: "Course",
+    targetId: courseId,
+    details: { title: course.title },
+  });
+}
+
+// ─── Certificate Viewer (Admin read-only) ────────────────
+
+export async function listCertificatesForAdmin(filters: {
+  userId?: string;
+  courseId?: string;
+  page?: number;
+  pageSize?: number;
+} = {}) {
+  await requireAdminSession();
+  const { userId, courseId, page = 1, pageSize = 20 } = filters;
+
+  const where: Record<string, unknown> = {};
+  if (userId) where.userId = userId;
+  if (courseId) where.courseId = courseId;
+
+  const [certificates, total] = await Promise.all([
+    db.certificate.findMany({
+      where,
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+        course: { select: { id: true, title: true, instructor: { select: { name: true } } } },
+      },
+      orderBy: { issuedAt: "desc" },
+      take: pageSize,
+      skip: (page - 1) * pageSize,
+    }),
+    db.certificate.count({ where }),
+  ]);
+
+  return { certificates, total, page, pageSize, totalPages: Math.ceil(total / pageSize) };
+}
+
+// ─── Instructor Commission Override (bounded) ────────────
+
+export async function listInstructorsForAdmin() {
+  await requireAdminSession();
+
+  const instructors = await db.roleAssignment.findMany({
+    where: { role: "INSTRUCTOR", revokedAt: null },
+    include: {
+      user: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          _count: { select: { coursesCreated: true } },
+        },
+      },
+    },
+  });
+
+  return instructors.map((ra) => ({
+    userId: ra.user.id,
+    name: ra.user.name,
+    email: ra.user.email,
+    courseCount: ra.user._count.coursesCreated,
+    assignmentId: ra.id,
+  }));
+}
+
+export async function listCommissionRulesForAdmin() {
+  await requireAdminSession();
+
+  return db.commissionRule.findMany({
+    include: {
+      createdBy: { select: { id: true, name: true } },
+      instructor: { select: { id: true, name: true } },
+    },
+    orderBy: { effectiveFrom: "desc" },
+  });
+}
+
+export async function createInstructorCommissionOverride(params: {
+  instructorId: string;
+  rate: number;
+  effectiveFrom?: string;
+}) {
+  const { userId: adminId } = await requireAdminSession();
+
+  const maxRate = await getNumberSetting("admin_max_commission_rate", 0.5);
+  if (params.rate > maxRate) {
+    throw new Error(`FORBIDDEN: Rate exceeds maximum allowed (${(maxRate * 100).toFixed(0)}%). Increase via Platform Settings if needed.`);
+  }
+  if (params.rate < 0) {
+    throw new Error("VALIDATION: Rate must be non-negative");
+  }
+
+  const instructorAssignment = await db.roleAssignment.findFirst({
+    where: { userId: params.instructorId, role: "INSTRUCTOR", revokedAt: null },
+  });
+  if (!instructorAssignment) throw new Error("NOT_FOUND: User is not an active instructor");
+
+  const { createCommissionRule } = await import("@/lib/services/commission");
+  const ruleId = await createCommissionRule({
+    scope: "INSTRUCTOR",
+    instructorId: params.instructorId,
+    rate: params.rate,
+    effectiveFrom: params.effectiveFrom ? new Date(params.effectiveFrom) : undefined,
+    createdByUserId: adminId,
+  });
+
+  await createAuditLog({
+    actorUserId: adminId,
+    action: "commission.instructor.create",
+    targetType: "CommissionRule",
+    targetId: ruleId,
+    details: { instructorId: params.instructorId, rate: params.rate },
+  });
+
+  return ruleId;
+}
+
+// ─── Affiliates ──────────────────────────────────────────
+
+export async function listAffiliates(page: number = 1, pageSize: number = 20) {
+  await requireAdminSession();
+
+  const affiliateAssignments = await db.roleAssignment.findMany({
+    where: { role: "AFFILIATE", revokedAt: null },
+    include: {
+      user: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          createdAt: true,
+          wallet: { select: { balance: true } },
+          _count: { select: { enrollments: true, referralsReceived: true } },
+        },
+      },
+    },
+    orderBy: { grantedAt: "desc" },
+    take: pageSize,
+    skip: (page - 1) * pageSize,
+  });
+
+  const total = await db.roleAssignment.count({
+    where: { role: "AFFILIATE", revokedAt: null },
+  });
+
+  return {
+    affiliates: affiliateAssignments.map((ra) => ({
+      userId: ra.user.id,
+      name: ra.user.name,
+      email: ra.user.email,
+      joinedAt: ra.user.createdAt,
+      grantDate: ra.grantedAt,
+      walletBalance: ra.user.wallet ? Number(ra.user.wallet.balance) : 0,
+      enrollmentCount: ra.user._count.enrollments,
+      referralCount: ra.user._count.referralsReceived,
+      assignmentId: ra.id,
+    })),
+    total,
+    page,
+    pageSize,
+    totalPages: Math.ceil(total / pageSize),
+  };
+}

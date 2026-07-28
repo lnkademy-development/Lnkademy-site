@@ -1,0 +1,96 @@
+import Link from "next/link";
+import { Star, Users } from "lucide-react";
+import { formatPrice } from "@/lib/format";
+
+type CourseCardData = {
+  id: string;
+  title: string;
+  slug: string;
+  description: string;
+  price: number | null;
+  level: string;
+  language: string;
+  thumbnailUrl: string | null;
+  enrolledCount: number;
+  averageRating: number;
+  category: { id: string; name: string; slug: string };
+  instructor: { id: string; name: string; username: string | null };
+};
+
+function LevelBadge({ level }: { level: string }) {
+  const colors: Record<string, string> = {
+    BEGINNER: "bg-success/15 text-success",
+    INTERMEDIATE: "bg-secondary/15 text-secondary",
+    ADVANCED: "bg-hot/15 text-hot",
+  };
+  return (
+    <span className={`inline-block px-2 py-0.5 text-xs font-medium rounded ${colors[level] ?? "bg-surface-muted text-text-muted"}`}>
+      {level}
+    </span>
+  );
+}
+
+export function CourseCard({ course }: { course: CourseCardData }) {
+  const priceNum = course.price ?? 0;
+
+  return (
+    <Link
+      href={`/courses/${course.slug}`}
+      className="group block bg-surface rounded-xl border border-border overflow-hidden hover:shadow-lg hover:border-primary/30 transition-all duration-200"
+    >
+      <div className="aspect-video bg-surface-muted relative overflow-hidden">
+        {course.thumbnailUrl ? (
+          <img
+            src={course.thumbnailUrl}
+            alt={course.title}
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+          />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-primary/10 to-accent/10">
+            <span className="text-4xl font-bold text-primary/20">{course.title.charAt(0)}</span>
+          </div>
+        )}
+        <div className="absolute top-2 left-2 flex gap-1.5">
+          <LevelBadge level={course.level} />
+          <span className="inline-block px-2 py-0.5 text-xs font-medium rounded bg-surface/90 text-text-muted">
+            {course.language}
+          </span>
+        </div>
+      </div>
+
+      <div className="p-4">
+        <div className="text-xs text-primary font-medium mb-1">{course.category.name}</div>
+        <h3 className="font-semibold text-text line-clamp-2 mb-2 group-hover:text-primary transition-colors">
+          {course.title}
+        </h3>
+        <p className="text-sm text-text-muted line-clamp-2 mb-3">{course.description}</p>
+
+        <div className="flex items-center gap-2 text-xs text-text-muted mb-3">
+          <span>by {course.instructor.name}</span>
+        </div>
+
+        <div className="flex items-center justify-between pt-3 border-t border-border">
+          <div className="flex items-center gap-3">
+            {course.averageRating > 0 && (
+              <div className="flex items-center gap-1">
+                <Star className="w-3.5 h-3.5 fill-secondary text-secondary" />
+                <span className="text-xs font-medium text-text">{course.averageRating.toFixed(1)}</span>
+              </div>
+            )}
+            <div className="flex items-center gap-1">
+              <Users className="w-3.5 h-3.5 text-text-muted" />
+              <span className="text-xs text-text-muted">{course.enrolledCount.toLocaleString()}</span>
+            </div>
+          </div>
+          <div className="font-bold text-text">
+            {priceNum === 0 ? (
+              <span className="text-success">Free</span>
+            ) : (
+              formatPrice(priceNum)
+            )}
+          </div>
+        </div>
+      </div>
+    </Link>
+  );
+}

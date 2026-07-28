@@ -1,0 +1,76 @@
+"use server";
+
+import { auth } from "@/lib/auth";
+import { headers } from "next/headers";
+import { db } from "@/lib/db";
+import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { createAuditLog } from "@/lib/services/audit";
+
+export type UserRole = {
+  role: string;
+  scopeType: string;
+  scopeId: string | null;
+};
+
+export async function getUserRoles(): Promise<UserRole[]> {
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
+
+  if (!session?.user?.id) return [];
+
+  const roleAssignments = await db.roleAssignment.findMany({
+    where: {
+      userId: session.user.id,
+      revokedAt: null,
+    },
+    select: {
+      role: true,
+      scopeType: true,
+      scopeId: true,
+    },
+  });
+
+  return roleAssignments;
+}
+
+export async function completeSignUp(userId: string): Promise<void> {
+  const { allowed } = await checkRateLimit(`signUp:${userId}`, RATE_LIMITS.SIGN_UP);
+  if (!allowed) throw new Error("RATE_LIMITED: Too many sign-up attempts. Please wait.");
+
+  const existingRole = await db.roleAssignment.findFirst({
+    where: { userId, role: "STUDENT" },
+  });
+
+  if (!existingRole) {
+    await db.roleAssignment.create({
+      data: {
+        userId,
+        role: "STUDENT",
+        scopeType: "GLOBAL",
+      },
+    });
+  }
+
+  const existingWallet = await db.wallet.findUnique({
+    where: { userId },
+  });
+
+  if (!existingWallet) {
+    await db.wallet.create({
+      data: {
+        userId,
+        balance: 0,
+        currency: "EGP",
+      },
+    });
+  }
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "auth.sign_up.complete",
+    targetType: "User",
+    targetId: userId,
+    details: { roleCreated: !existingRole, walletCreated: !existingWallet },
+  });
+}

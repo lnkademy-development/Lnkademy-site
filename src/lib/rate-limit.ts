@@ -1,0 +1,58 @@
+import { RateLimiterRedis } from "rate-limiter-flexible";
+import Redis from "ioredis";
+
+const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
+  maxRetriesPerRequest: 3,
+  enableOfflineQueue: false,
+  lazyConnect: true,
+});
+
+redis.connect().catch(() => {});
+
+export interface RateLimitConfig {
+  points: number;
+  duration: number;
+}
+
+const limiters = new Map<string, RateLimiterRedis>();
+
+function getLimiter(key: string, config: RateLimitConfig): RateLimiterRedis {
+  let limiter = limiters.get(key);
+  if (!limiter) {
+    limiter = new RateLimiterRedis({
+      storeClient: redis,
+      keyPrefix: `rl:${key}`,
+      points: config.points,
+      duration: config.duration,
+    });
+    limiters.set(key, limiter);
+  }
+  return limiter;
+}
+
+export async function checkRateLimit(
+  key: string,
+  config: RateLimitConfig
+): Promise<{ allowed: boolean; retryAfterMs: number }> {
+  const limiter = getLimiter(key, config);
+  try {
+    await limiter.consume(key);
+    return { allowed: true, retryAfterMs: 0 };
+  } catch (rejRes: unknown) {
+    const retryAfter =
+      rejRes instanceof Object && "msBeforeNext" in rejRes
+        ? (rejRes as { msBeforeNext: number }).msBeforeNext
+        : config.duration * 1000;
+    return { allowed: false, retryAfterMs: retryAfter };
+  }
+}
+
+export const RATE_LIMITS = {
+  WATCH_PING: { points: 10, duration: 60 } as RateLimitConfig,
+  ENROLL: { points: 5, duration: 60 } as RateLimitConfig,
+  TOP_UP: { points: 3, duration: 60 } as RateLimitConfig,
+  ADMIN_CREDIT: { points: 10, duration: 60 } as RateLimitConfig,
+  PAYOUT: { points: 3, duration: 60 } as RateLimitConfig,
+  HOMEPAGE_LAYOUT: { points: 5, duration: 60 } as RateLimitConfig,
+  SIGN_UP: { points: 5, duration: 60 } as RateLimitConfig,
+} as const;

@@ -1,0 +1,221 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  Shield,
+  Loader2,
+  Filter,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
+import { queryAuditLogs, getAuditActions } from "@/actions/audit-viewer";
+
+interface AuditEntry {
+  id: string;
+  actorUserId: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  details: Record<string, unknown> | null;
+  ipAddress: string | null;
+  createdAt: Date;
+  actor: { id: string; name: string; email: string; username: string | null };
+}
+
+export default function AdminAuditLogPage() {
+  const [entries, setEntries] = useState<AuditEntry[]>([]);
+  const [actions, setActions] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(true);
+
+  const [filterAction, setFilterAction] = useState("");
+  const [filterActor, setFilterActor] = useState("");
+  const [filterStartDate, setFilterStartDate] = useState("");
+  const [filterEndDate, setFilterEndDate] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
+
+  const load = async (p: number) => {
+    setLoading(true);
+    try {
+      const data = await queryAuditLogs({
+        action: filterAction || undefined,
+        actorUserId: filterActor || undefined,
+        startDate: filterStartDate || undefined,
+        endDate: filterEndDate || undefined,
+        page: p,
+        pageSize: 30,
+      });
+      setEntries(data as AuditEntry[]);
+      setHasMore(data.length === 30);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load(page);
+  }, [page]);
+
+  useEffect(() => {
+    getAuditActions().then(setActions).catch(() => {});
+  }, []);
+
+  const handleFilter = () => {
+    setPage(1);
+    load(1);
+  };
+
+  const formatDetails = (details: Record<string, unknown> | null) => {
+    if (!details) return "—";
+    const str = JSON.stringify(details);
+    return str.length > 120 ? str.slice(0, 120) + "..." : str;
+  };
+
+  return (
+    <div className="p-6 max-w-6xl mx-auto">
+      <div className="flex items-center gap-3 mb-6">
+        <Shield className="w-8 h-8 text-primary" />
+        <div>
+          <h1 className="text-2xl font-bold text-text">Audit Log</h1>
+          <p className="text-sm text-text-muted">Super Admin only — system-wide audit trail</p>
+        </div>
+      </div>
+
+      {error && (
+        <div className="p-3 mb-4 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+          {error}
+          <button onClick={() => setError(null)} className="ml-2 underline">dismiss</button>
+        </div>
+      )}
+
+      <div className="mb-4">
+        <button
+          onClick={() => setShowFilters(!showFilters)}
+          className="flex items-center gap-2 px-3 py-2 text-sm text-text-muted hover:text-text bg-surface-muted rounded-lg"
+        >
+          <Filter className="w-4 h-4" />
+          Filters
+        </button>
+      </div>
+
+      {showFilters && (
+        <div className="bg-surface border border-border rounded-lg p-4 mb-4 grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div>
+            <label className="text-xs text-text-muted mb-1 block">Action</label>
+            <select
+              value={filterAction}
+              onChange={(e) => setFilterAction(e.target.value)}
+              className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm"
+            >
+              <option value="">All actions</option>
+              {actions.map((a) => (
+                <option key={a} value={a}>{a}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="text-xs text-text-muted mb-1 block">Actor User ID</label>
+            <input
+              type="text"
+              value={filterActor}
+              onChange={(e) => setFilterActor(e.target.value)}
+              placeholder="User ID"
+              className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm"
+            />
+          </div>
+          <div>
+            <label className="text-xs text-text-muted mb-1 block">Start Date</label>
+            <input
+              type="date"
+              value={filterStartDate}
+              onChange={(e) => setFilterStartDate(e.target.value)}
+              className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm"
+            />
+          </div>
+          <div>
+            <label className="text-xs text-text-muted mb-1 block">End Date</label>
+            <input
+              type="date"
+              value={filterEndDate}
+              onChange={(e) => setFilterEndDate(e.target.value)}
+              className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm"
+            />
+          </div>
+          <div className="sm:col-span-4">
+            <button
+              onClick={handleFilter}
+              className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90"
+            >
+              Apply Filters
+            </button>
+          </div>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="flex items-center justify-center py-20">
+          <Loader2 className="w-8 h-8 animate-spin text-primary" />
+        </div>
+      ) : entries.length === 0 ? (
+        <div className="text-center py-20">
+          <Shield className="w-12 h-12 text-text-muted mx-auto mb-3" />
+          <p className="text-text-muted">No audit entries found</p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {entries.map((entry) => (
+            <div key={entry.id} className="bg-surface border border-border rounded-lg p-4">
+              <div className="flex items-start justify-between mb-1">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 bg-primary/10 text-primary text-xs rounded font-mono font-medium">
+                    {entry.action}
+                  </span>
+                  <span className="px-2 py-0.5 bg-surface-muted text-text-muted text-xs rounded">
+                    {entry.targetType}
+                  </span>
+                </div>
+                <span className="text-xs text-text-muted">
+                  {new Date(entry.createdAt).toLocaleString()}
+                </span>
+              </div>
+              <div className="text-sm text-text">
+                <span className="font-medium">{entry.actor.name}</span>
+                <span className="text-text-muted"> ({entry.actor.email})</span>
+              </div>
+              <p className="text-xs text-text-muted font-mono mt-1">
+                target: {entry.targetId}
+              </p>
+              {entry.details && (
+                <p className="text-xs text-text-muted mt-1">
+                  {formatDetails(entry.details)}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="flex items-center justify-center gap-4 mt-6">
+        <button
+          onClick={() => setPage(Math.max(1, page - 1))}
+          disabled={page === 1}
+          className="flex items-center gap-1 px-3 py-2 text-sm text-text-muted hover:text-text disabled:opacity-50"
+        >
+          <ChevronLeft className="w-4 h-4" /> Prev
+        </button>
+        <span className="text-sm text-text-muted">Page {page}</span>
+        <button
+          onClick={() => setPage(page + 1)}
+          disabled={!hasMore}
+          className="flex items-center gap-1 px-3 py-2 text-sm text-text-muted hover:text-text disabled:opacity-50"
+        >
+          Next <ChevronRight className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+}

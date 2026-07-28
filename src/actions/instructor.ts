@@ -1,0 +1,498 @@
+"use server";
+
+import { auth } from "@/lib/auth";
+import { headers } from "next/headers";
+import { db } from "@/lib/db";
+import { can, getUserWithRoles, hasRole, type UserWithRoles } from "@/lib/authorization";
+import { createAuditLog } from "@/lib/services/audit";
+import { createNotification } from "@/lib/services/notification";
+import {
+  applyAsInstructorSchema,
+  reviewInstructorApplicationSchema,
+  appointAssistantSchema,
+  revokeAssistantSchema,
+  type ApplyAsInstructorInput,
+  type ReviewInstructorApplicationInput,
+  type AppointAssistantInput,
+  type RevokeAssistantInput,
+} from "@/lib/validations/instructor";
+
+// ─── Session Helpers ───────────────────────────────────
+
+async function requireStudentSession() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!can(user, "instructor.apply")) throw new Error("FORBIDDEN: Student role required");
+  return { userId: session.user.id, user };
+}
+
+async function requireInstructorSession() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!hasRole(user, "INSTRUCTOR")) throw new Error("FORBIDDEN: Instructor role required");
+  return { userId: session.user.id, user };
+}
+
+async function requireAdminSession() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!can(user, "instructor.application.review")) throw new Error("FORBIDDEN: Admin role required");
+  return { userId: session.user.id, user };
+}
+
+async function assertInstructorCourseOwner(courseId: string, userId: string): Promise<void> {
+  const course = await db.course.findUnique({
+    where: { id: courseId },
+    select: { instructorId: true },
+  });
+  if (!course) throw new Error("NOT_FOUND: Course not found");
+  if (course.instructorId !== userId) throw new Error("FORBIDDEN: Not course owner");
+}
+
+// ─── Apply as Instructor ──────────────────────────────
+
+export async function applyAsInstructor(input: ApplyAsInstructorInput) {
+  const { userId } = await requireStudentSession();
+  const parsed = applyAsInstructorSchema.parse(input);
+
+  const existing = await db.roleApplication.findUnique({
+    where: { userId_targetRole: { userId, targetRole: "INSTRUCTOR" } },
+  });
+  if (existing && existing.status !== "REJECTED") {
+    throw new Error("CONFLICT: You already have a pending or approved application");
+  }
+
+  const application = await db.roleApplication.create({
+    data: {
+      userId,
+      targetRole: "INSTRUCTOR",
+      status: "APPLIED",
+      payload: {
+        bio: parsed.bio,
+        experience: parsed.experience,
+        domains: parsed.domains,
+        cvUrl: parsed.cvUrl,
+        socialLinks: parsed.socialLinks,
+      },
+    },
+  });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "instructor.apply",
+    targetType: "RoleApplication",
+    targetId: application.id,
+    details: { domains: parsed.domains },
+  });
+
+  await createNotification({
+    userId: userId,
+    type: "application_submitted",
+    title: "Instructor Application Submitted",
+    body: "Your instructor application has been submitted for review.",
+    link: "/dashboard",
+  });
+
+  return application;
+}
+
+// ─── Get My Application ────────────────────────────────
+
+export async function getMyApplication() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+
+  return db.roleApplication.findUnique({
+    where: { userId_targetRole: { userId: session.user.id, targetRole: "INSTRUCTOR" } },
+    include: {
+      reviewedBy: { select: { id: true, name: true } },
+    },
+  });
+}
+
+// ─── Admin: Get All Instructor Applications ────────────
+
+export async function getInstructorApplications() {
+  const { user } = await requireAdminSession();
+
+  return db.roleApplication.findMany({
+    where: { targetRole: "INSTRUCTOR" },
+    orderBy: { createdAt: "desc" },
+    include: {
+      user: { select: { id: true, name: true, email: true, username: true } },
+      reviewedBy: { select: { id: true, name: true } },
+    },
+  });
+}
+
+// ─── Admin: Review Application ─────────────────────────
+
+export async function reviewInstructorApplication(input: ReviewInstructorApplicationInput) {
+  const { userId: adminUserId } = await requireAdminSession();
+  const parsed = reviewInstructorApplicationSchema.parse(input);
+
+  const application = await db.roleApplication.findUnique({
+    where: { id: parsed.applicationId },
+    include: { user: { select: { id: true, name: true } } },
+  });
+  if (!application) throw new Error("NOT_FOUND: Application not found");
+  if (application.status !== "APPLIED") {
+    throw new Error(`CONFLICT: Application is ${application.status} — only APPLIED can be reviewed`);
+  }
+
+  const updated = await db.roleApplication.update({
+    where: { id: parsed.applicationId },
+    data: {
+      status: parsed.decision,
+      reviewedByUserId: adminUserId,
+      rejectionReason: parsed.decision === "REJECTED" ? parsed.rejectionReason : null,
+      reviewedAt: new Date(),
+    },
+  });
+
+  if (parsed.decision === "APPROVED") {
+    await db.roleAssignment.create({
+      data: {
+        userId: application.userId,
+        role: "INSTRUCTOR",
+        scopeType: "GLOBAL",
+        grantedByUserId: adminUserId,
+      },
+    });
+
+    const profilePayload = application.payload as Record<string, unknown>;
+    await db.instructorProfile.create({
+      data: {
+        userId: application.userId,
+        bio: (profilePayload.bio as string) ?? "",
+        experience: (profilePayload.experience as string) ?? null,
+        domains: (profilePayload.domains as string[]) ?? [],
+        cvUrl: (profilePayload.cvUrl as string) ?? null,
+        socialLinks: (profilePayload.socialLinks as object) ?? {},
+      },
+    });
+
+    await createNotification({
+      userId: application.userId,
+      type: "application_approved",
+      title: "Instructor Application Approved",
+      body: "Congratulations! Your instructor application has been approved.",
+      link: "/dashboard/instructor",
+    });
+  } else {
+    await createNotification({
+      userId: application.userId,
+      type: "application_rejected",
+      title: "Instructor Application Rejected",
+      body: parsed.rejectionReason
+        ? `Your instructor application was not approved: ${parsed.rejectionReason}`
+        : "Your instructor application was not approved at this time.",
+      link: "/dashboard",
+    });
+  }
+
+  await createAuditLog({
+    actorUserId: adminUserId,
+    action: "instructor.application.review",
+    targetType: "RoleApplication",
+    targetId: parsed.applicationId,
+    details: { decision: parsed.decision, applicantUserId: application.userId },
+  });
+
+  return updated;
+}
+
+// ─── Instructor: Get Analytics ─────────────────────────
+
+export async function getInstructorAnalytics() {
+  const { userId } = await requireInstructorSession();
+
+  const courses = await db.course.findMany({
+    where: { instructorId: userId },
+    select: {
+      id: true,
+      title: true,
+      slug: true,
+      status: true,
+      enrolledCount: true,
+      averageRating: true,
+      price: true,
+    },
+  });
+
+  const courseIds = courses.map((c) => c.id);
+
+  const [enrollmentCounts, reviewStats, recentEnrollments, totalEarnings] = await Promise.all([
+    db.enrollment.groupBy({
+      by: ["courseId"],
+      where: { courseId: { in: courseIds } },
+      _count: true,
+    }),
+    db.courseReview.groupBy({
+      by: ["courseId"],
+      where: { courseId: { in: courseIds } },
+      _avg: { rating: true },
+      _count: true,
+    }),
+    db.enrollment.findMany({
+      where: { courseId: { in: courseIds } },
+      orderBy: { enrolledAt: "desc" },
+      take: 10,
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+        course: { select: { id: true, title: true, slug: true } },
+      },
+    }),
+    db.walletLedgerEntry.aggregate({
+      where: {
+        type: "INSTRUCTOR_EARNING",
+        wallet: { userId: userId },
+      },
+      _sum: { amount: true },
+    }),
+  ]);
+
+  const courseAnalytics = courses.map((course) => {
+    const enrollmentCount = enrollmentCounts.find((e) => e.courseId === course.id)?._count ?? 0;
+    const reviewStat = reviewStats.find((r) => r.courseId === course.id);
+    return {
+      ...course,
+      liveEnrollmentCount: enrollmentCount,
+      averageRating: reviewStat?._avg.rating ?? course.averageRating,
+      reviewCount: reviewStat?._count ?? 0,
+    };
+  });
+
+  return {
+    courses: courseAnalytics,
+    recentEnrollments,
+    totalEarnings: totalEarnings._sum.amount ?? 0,
+    totalStudents: enrollmentCounts.reduce((sum, e) => sum + e._count, 0),
+    totalCourses: courses.length,
+  };
+}
+
+// ─── Instructor: Get Earnings ──────────────────────────
+
+export async function getInstructorEarnings() {
+  const { userId } = await requireInstructorSession();
+
+  const wallet = await db.wallet.findUnique({
+    where: { userId },
+    select: { id: true, balance: true },
+  });
+  if (!wallet) throw new Error("NOT_FOUND: Wallet not found");
+
+  const ledgerEntries = await db.walletLedgerEntry.findMany({
+    where: { walletId: wallet.id, type: { in: ["INSTRUCTOR_EARNING", "PAYOUT"] } },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+  });
+
+  const payoutRequests = await db.payoutRequest.findMany({
+    where: { userId },
+    orderBy: { createdAt: "desc" },
+    take: 20,
+  });
+
+  const totalEarnings = ledgerEntries
+    .filter((e) => e.type === "INSTRUCTOR_EARNING")
+    .reduce((sum, e) => sum + Number(e.amount), 0);
+
+  const totalPaidOut = ledgerEntries
+    .filter((e) => e.type === "PAYOUT")
+    .reduce((sum, e) => sum + Math.abs(Number(e.amount)), 0);
+
+  return {
+    balance: Number(wallet.balance),
+    totalEarnings,
+    totalPaidOut,
+    availableForPayout: Number(wallet.balance),
+    ledgerEntries: ledgerEntries.map((e) => ({ ...e, amount: Number(e.amount) })),
+    payoutRequests: payoutRequests.map((pr) => ({ ...pr, amount: Number(pr.amount) })),
+  };
+}
+
+// ─── Instructor: Appoint Assistant ─────────────────────
+
+export async function appointAssistant(input: AppointAssistantInput) {
+  const { userId, user } = await requireInstructorSession();
+  const parsed = appointAssistantSchema.parse(input);
+
+  await assertInstructorCourseOwner(parsed.courseId, userId);
+
+  const targetUser = await getUserWithRoles(parsed.userId);
+  if (!targetUser) throw new Error("NOT_FOUND: User not found");
+
+  const existingAssignment = targetUser.roleAssignments.find(
+    (ra) =>
+      ra.role === "INSTRUCTOR_ASSOCIATE" &&
+      ra.scopeType === "COURSE" &&
+      ra.scopeId === parsed.courseId &&
+      !ra.revokedAt
+  );
+  if (existingAssignment) {
+    throw new Error("CONFLICT: User is already an assistant for this course");
+  }
+
+  const assignment = await db.roleAssignment.create({
+    data: {
+      userId: parsed.userId,
+      role: "INSTRUCTOR_ASSOCIATE",
+      scopeType: "COURSE",
+      scopeId: parsed.courseId,
+      grantedByUserId: userId,
+      notes: parsed.notes,
+    },
+  });
+
+  await createNotification({
+    userId: parsed.userId,
+    type: "assistant_appointed",
+    title: "Course Assistant Role",
+    body: "You have been appointed as a course assistant.",
+    link: `/dashboard/instructor/courses/${parsed.courseId}`,
+  });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "instructor.assistant.appoint",
+    targetType: "UserRoleAssignment",
+    targetId: assignment.id,
+    details: { courseId: parsed.courseId, assistantUserId: parsed.userId },
+  });
+
+  return assignment;
+}
+
+// ─── Instructor: Revoke Assistant ──────────────────────
+
+export async function revokeAssistant(input: RevokeAssistantInput) {
+  const { userId } = await requireInstructorSession();
+  const parsed = revokeAssistantSchema.parse(input);
+
+  const assignment = await db.roleAssignment.findUnique({
+    where: { id: parsed.roleAssignmentId },
+  });
+  if (!assignment) throw new Error("NOT_FOUND: Assignment not found");
+  if (assignment.role !== "INSTRUCTOR_ASSOCIATE") {
+    throw new Error("CONFLICT: This is not an assistant assignment");
+  }
+  if (assignment.grantedByUserId !== userId) {
+    throw new Error("FORBIDDEN: You did not create this assignment");
+  }
+
+  const updated = await db.roleAssignment.update({
+    where: { id: parsed.roleAssignmentId },
+    data: { revokedAt: new Date() },
+  });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "instructor.assistant.appoint",
+    targetType: "UserRoleAssignment",
+    targetId: parsed.roleAssignmentId,
+    details: { action: "revoked", assistantUserId: assignment.userId },
+  });
+
+  return updated;
+}
+
+// ─── Instructor: List Assistants ───────────────────────
+
+export async function listAssistants() {
+  const { userId } = await requireInstructorSession();
+
+  const assignments = await db.roleAssignment.findMany({
+    where: {
+      role: "INSTRUCTOR_ASSOCIATE",
+      grantedByUserId: userId,
+      revokedAt: null,
+    },
+    include: {
+      user: { select: { id: true, name: true, email: true, username: true, avatarUrl: true } },
+    },
+    orderBy: { grantedAt: "desc" },
+  });
+
+  const courses = await db.course.findMany({
+    where: { instructorId: userId },
+    select: { id: true, title: true },
+  });
+
+  return { assignments, courses };
+}
+
+// ─── Instructor: Get My Courses ────────────────────────
+
+export async function getMyCourses() {
+  const { userId } = await requireInstructorSession();
+
+  return db.course.findMany({
+    where: { instructorId: userId },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true, title: true, slug: true, status: true, enrolledCount: true, averageRating: true, createdAt: true,
+    },
+  });
+}
+
+// ─── Get Instructor Dashboard Summary ──────────────────
+
+export async function getInstructorDashboardSummary() {
+  const { userId } = await requireInstructorSession();
+
+  const courses = await db.course.findMany({
+    where: { instructorId: userId },
+    select: {
+      id: true,
+      title: true,
+      slug: true,
+      status: true,
+      enrolledCount: true,
+      averageRating: true,
+    },
+  });
+
+  const courseIds = courses.map((c) => c.id);
+
+  const [totalEnrollments, pendingSubmissions, recentEnrollments, wallet] = await Promise.all([
+    db.enrollment.count({
+      where: { courseId: { in: courseIds } },
+    }),
+    db.projectSubmission.count({
+      where: {
+        courseId: { in: courseIds },
+        status: "SUBMITTED",
+      },
+    }),
+    db.enrollment.findMany({
+      where: { courseId: { in: courseIds } },
+      orderBy: { enrolledAt: "desc" },
+      take: 5,
+      include: {
+        user: { select: { id: true, name: true } },
+        course: { select: { id: true, title: true, slug: true } },
+      },
+    }),
+    db.wallet.findUnique({
+      where: { userId },
+      select: { balance: true },
+    }),
+  ]);
+
+  return {
+    totalCourses: courses.length,
+    publishedCourses: courses.filter((c) => c.status === "PUBLISHED").length,
+    totalEnrollments,
+    pendingSubmissions,
+    recentEnrollments,
+    walletBalance: Number(wallet?.balance ?? 0),
+  };
+}

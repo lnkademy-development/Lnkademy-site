@@ -1,0 +1,527 @@
+"use client";
+
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { useSearchParams, useRouter } from "next/navigation";
+import {
+  Play, CheckCircle, ChevronDown, ChevronRight,
+  FileText, Paperclip, ArrowLeft, BookOpen, Clock,
+  MessageSquare, StickyNote, PanelRightOpen, PanelRightClose,
+} from "lucide-react";
+import { recordWatchPing, markLessonComplete } from "@/actions/learning";
+import { DiscussionThread } from "@/components/community/discussion-thread";
+import { AiAssistantPanel } from "@/components/learning/ai-assistant-panel";
+import { sanitize } from "@/lib/sanitize";
+import Link from "next/link";
+
+// ─── Types ─────────────────────────────────────────────
+
+interface Attachment {
+  id: string;
+  fileName: string;
+  fileUrl: string;
+  fileSize: string | number | null;
+}
+
+interface Lesson {
+  id: string;
+  title: string;
+  type: string;
+  videoUrl: string | null;
+  videoDurationSec: number | null;
+  isPreview: boolean;
+  sortOrder: number;
+  attachments: Attachment[];
+  completed?: boolean;
+  watchedDurationSec?: number;
+}
+
+interface Module {
+  id: string;
+  title: string;
+  sortOrder: number;
+  lessons: Lesson[];
+}
+
+interface Course {
+  id: string;
+  title: string;
+  slug: string;
+  instructorId: string;
+  instructor: { name: string; username: string };
+}
+
+interface PlayerProps {
+  course: Course;
+  modules: Module[];
+  activeLessonId: string;
+  isOwner: boolean;
+  userId: string;
+}
+
+// ─── Ping Interval ─────────────────────────────────────
+
+const PING_INTERVAL_MS = 10_000;
+const NOTES_STORAGE_KEY_PREFIX = "lnkademy-notes-";
+
+// ─── Player Component ──────────────────────────────────
+
+export function Player({ course, modules, activeLessonId: initialLessonId, isOwner, userId }: PlayerProps) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  const allLessons = useMemo(
+    () => modules.flatMap((m) => m.lessons),
+    [modules]
+  );
+
+  const [currentLessonId, setCurrentLessonId] = useState(initialLessonId);
+  const [lessonStates, setLessonStates] = useState<Record<string, { completed: boolean; watchedSec: number }>>(() => {
+    const states: Record<string, { completed: boolean; watchedSec: number }> = {};
+    for (const lesson of allLessons) {
+      states[lesson.id] = {
+        completed: lesson.completed ?? false,
+        watchedSec: lesson.watchedDurationSec ?? 0,
+      };
+    }
+    return states;
+  });
+  const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>(() => {
+    const expanded: Record<string, boolean> = {};
+    for (const mod of modules) {
+      expanded[mod.id] = true;
+    }
+    return expanded;
+  });
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [activeTab, setActiveTab] = useState<"attachments" | "discussion" | "notes">("discussion");
+  const [notes, setNotes] = useState("");
+
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const pingTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const currentStateRef = useRef(lessonStates);
+  currentStateRef.current = lessonStates;
+
+  const currentLesson = useMemo(
+    () => allLessons.find((l) => l.id === currentLessonId),
+    [allLessons, currentLessonId]
+  );
+
+  const currentModule = useMemo(
+    () => modules.find((m) => m.lessons.some((l) => l.id === currentLessonId)),
+    [modules, currentLessonId]
+  );
+
+  // ─── Notes (localStorage per lesson) ─────────────────
+
+  const notesKey = currentLesson
+    ? `${NOTES_STORAGE_KEY_PREFIX}${currentLesson.id}`
+    : "";
+
+  // Load notes when lesson changes
+  useEffect(() => {
+    if (!notesKey) return;
+    try {
+      const saved = localStorage.getItem(notesKey);
+      setNotes(saved ?? "");
+    } catch {
+      setNotes("");
+    }
+  }, [notesKey]);
+
+  // Persist notes on change (debounced via useEffect)
+  useEffect(() => {
+    if (!notesKey) return;
+    try {
+      localStorage.setItem(notesKey, notes);
+    } catch {
+      // storage quota exceeded — silent
+    }
+  }, [notes, notesKey]);
+
+  // Navigate to lesson via URL
+  const navigateToLesson = useCallback((lessonId: string) => {
+    setCurrentLessonId(lessonId);
+    setIsPlaying(false);
+    if (videoRef.current) {
+      videoRef.current.pause();
+      videoRef.current.currentTime = 0;
+    }
+    router.push(`/courses/${course.slug}/learn?lesson=${lessonId}`, { scroll: false });
+  }, [course.slug, router]);
+
+  // Toggle module expansion
+  const toggleModule = useCallback((moduleId: string) => {
+    setExpandedModules((prev) => ({ ...prev, [moduleId]: !prev[moduleId] }));
+  }, []);
+
+  // ─── Watch Ping (Anti-Cheat) ─────────────────────────
+
+  const sendPing = useCallback(async () => {
+    const video = videoRef.current;
+    if (!video || !currentLesson || currentLesson.type !== "VIDEO" || !currentLesson.videoUrl) return;
+
+    const currentPosition = video.currentTime;
+    const duration = video.duration;
+    if (!isFinite(duration) || duration <= 0) return;
+
+    try {
+      const result = await recordWatchPing({
+        lessonId: currentLesson.id,
+        currentPositionSec: currentPosition,
+        durationSec: duration,
+      });
+
+      setLessonStates((prev) => ({
+        ...prev,
+        [currentLesson.id]: {
+          completed: result.completed,
+          watchedSec: result.watchedDurationSec,
+        },
+      }));
+
+      if (result.autoCompleted) {
+        const nextLesson = findNextLesson(currentLesson.id, allLessons);
+        if (nextLesson) {
+          navigateToLesson(nextLesson.id);
+        }
+      }
+    } catch {
+      // Silently fail on network errors — pings are best-effort
+    }
+  }, [currentLesson, allLessons, navigateToLesson]);
+
+  // Start/stop ping timer
+  useEffect(() => {
+    if (isPlaying && currentLesson?.type === "VIDEO" && currentLesson.videoUrl) {
+      pingTimerRef.current = setInterval(sendPing, PING_INTERVAL_MS);
+    }
+    return () => {
+      if (pingTimerRef.current) {
+        clearInterval(pingTimerRef.current);
+        pingTimerRef.current = null;
+      }
+    };
+  }, [isPlaying, currentLesson, sendPing]);
+
+  // ─── Manual Mark Complete ────────────────────────────
+
+  const handleMarkComplete = useCallback(async () => {
+    if (!currentLesson) return;
+    try {
+      await markLessonComplete({ lessonId: currentLesson.id });
+      setLessonStates((prev) => ({
+        ...prev,
+        [currentLesson.id]: { completed: true, watchedSec: prev[currentLesson.id]?.watchedSec ?? 0 },
+      }));
+      const nextLesson = findNextLesson(currentLesson.id, allLessons);
+      if (nextLesson) {
+        navigateToLesson(nextLesson.id);
+      }
+    } catch {
+      // Error handling
+    }
+  }, [currentLesson, allLessons, navigateToLesson]);
+
+  // ─── Progress Bar ────────────────────────────────────
+
+  const totalLessons = allLessons.length;
+  const completedCount = Object.values(lessonStates).filter((s) => s.completed).length;
+  const progressPercent = totalLessons > 0 ? Math.round((completedCount / totalLessons) * 100) : 0;
+
+  const hasAttachments = currentLesson && currentLesson.attachments.length > 0;
+
+  // ─── Tab Config ──────────────────────────────────────
+
+  const tabs = [
+    { key: "attachments" as const, label: "Attachments", icon: Paperclip, count: currentLesson?.attachments.length ?? 0 },
+    { key: "discussion" as const, label: "Discussion", icon: MessageSquare },
+    { key: "notes" as const, label: "Notes", icon: StickyNote },
+  ];
+
+  return (
+    <div className="min-h-screen bg-surface-alt flex flex-col">
+      {/* ─── Top Bar ────────────────────────────────── */}
+      <header className="bg-surface border-b border-border px-4 py-3 flex items-center gap-4">
+        <Link
+          href={`/courses/${course.slug}`}
+          className="flex items-center gap-2 text-sm text-text-muted hover:text-text transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span className="hidden sm:inline">Back to course</span>
+        </Link>
+        <div className="flex-1 min-w-0">
+          <h1 className="text-sm font-semibold text-text truncate">{course.title}</h1>
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="hidden sm:flex items-center gap-2 text-xs text-text-muted">
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>{completedCount}/{totalLessons}</span>
+          </div>
+          <div className="w-24 h-1.5 bg-surface-muted rounded-full overflow-hidden">
+            <div
+              className="h-full bg-success rounded-full transition-all duration-300"
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
+        </div>
+      </header>
+
+      <div className="flex flex-1 overflow-hidden">
+        {/* ─── Main Pane ──────────────────────────────── */}
+        <main className="flex-1 overflow-y-auto">
+          {/* Video / Text Content */}
+          {currentLesson && currentLesson.type === "VIDEO" && currentLesson.videoUrl ? (
+            <div className="aspect-video bg-neutral-900 relative">
+              <video
+                ref={videoRef}
+                src={currentLesson.videoUrl}
+                className="w-full h-full"
+                controls
+                onPlay={() => setIsPlaying(true)}
+                onPause={() => setIsPlaying(false)}
+                onEnded={() => {
+                  setIsPlaying(false);
+                  handleMarkComplete();
+                }}
+              />
+            </div>
+          ) : currentLesson && currentLesson.type === "TEXT" ? (
+            <div className="max-w-3xl mx-auto p-8">
+              <h2 className="text-2xl font-bold text-text mb-6">{currentLesson.title}</h2>
+              <div
+                className="prose prose-slate max-w-none text-text"
+                dangerouslySetInnerHTML={{ __html: sanitize(currentLesson.videoUrl ?? "") }}
+              />
+            </div>
+          ) : currentLesson ? (
+            <div className="flex items-center justify-center h-64">
+              <div className="text-center">
+                <FileText className="w-12 h-12 text-text-muted mx-auto mb-3" />
+                <p className="text-text-muted">This lesson type cannot be previewed</p>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-center h-64">
+              <p className="text-text-muted">Select a lesson to begin</p>
+            </div>
+          )}
+
+          {/* ─── Lesson Info Card ───────────────────────── */}
+          {currentLesson && (
+            <div className="max-w-3xl mx-auto p-6">
+              <div className="bg-surface rounded-xl border border-border p-6">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <h2 className="text-xl font-bold text-text">{currentLesson.title}</h2>
+                    {currentLesson.videoDurationSec && (
+                      <div className="flex items-center gap-1.5 mt-1 text-sm text-text-muted">
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>{Math.ceil(currentLesson.videoDurationSec / 60)} min</span>
+                      </div>
+                    )}
+                  </div>
+                  {!lessonStates[currentLesson.id]?.completed && currentLesson.type === "VIDEO" && (
+                    <button
+                      onClick={handleMarkComplete}
+                      className="flex items-center gap-2 px-4 py-2 bg-success text-white rounded-lg text-sm font-medium hover:bg-success/90 transition-colors"
+                    >
+                      <CheckCircle className="w-4 h-4" />
+                      Mark Complete & Next
+                    </button>
+                  )}
+                  {lessonStates[currentLesson.id]?.completed && (
+                    <div className="flex items-center gap-2 px-4 py-2 bg-success/15 text-success rounded-lg text-sm font-medium">
+                      <CheckCircle className="w-4 h-4" />
+                      Completed
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ─── Tabs: Attachments / Discussion / Notes ── */}
+          {currentLesson && (
+            <div className="max-w-3xl mx-auto px-6 pb-8">
+              <div className="bg-surface rounded-xl border border-border overflow-hidden">
+                {/* Tab bar */}
+                <div className="flex border-b border-border">
+                  {tabs
+                    .filter((tab) => !(tab.key === "attachments" && (!hasAttachments || tab.count === 0)))
+                    .map((tab) => {
+                    const Icon = tab.icon;
+                    const isActive = activeTab === tab.key;
+                    return (
+                      <button
+                        key={tab.key}
+                        onClick={() => setActiveTab(tab.key)}
+                        className={`flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 transition-colors ${
+                          isActive
+                            ? "border-primary text-primary bg-primary/5"
+                            : "border-transparent text-text-muted hover:text-text hover:bg-surface-muted"
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" />
+                        {tab.label}
+                        {tab.key === "attachments" && tab.count > 0 && (
+                          <span className="text-xs bg-surface-muted text-text-muted px-1.5 py-0.5 rounded-full">
+                            {tab.count}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Tab panels */}
+                <div className="p-6">
+                  {activeTab === "attachments" && currentLesson.attachments.length > 0 && (
+                    <div className="space-y-2">
+                      {currentLesson.attachments.map((att) => (
+                        <a
+                          key={att.id}
+                          href={att.fileUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-3 p-3 rounded-lg hover:bg-surface-muted transition-colors"
+                        >
+                          <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
+                            <Paperclip className="w-4 h-4 text-primary" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="text-sm font-medium text-text truncate">{att.fileName}</div>
+                            {att.fileSize && (
+                              <div className="text-xs text-text-muted">
+                                {formatFileSize(Number(att.fileSize))}
+                              </div>
+                            )}
+                          </div>
+                        </a>
+                      ))}
+                    </div>
+                  )}
+
+                  {activeTab === "discussion" && (
+                    <DiscussionThread
+                      courseId={course.id}
+                      courseSlug={course.slug}
+                      currentUserId={userId}
+                    />
+                  )}
+
+                  {activeTab === "notes" && (
+                    <div>
+                      <p className="text-xs text-text-muted mb-3">
+                        Your notes are saved locally in your browser for this lesson.
+                      </p>
+                      <textarea
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        placeholder="Type your notes here..."
+                        className="w-full h-64 p-4 text-sm bg-surface-alt border border-border rounded-lg resize-y outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 placeholder:text-text-muted transition-colors"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+
+        {/* ─── Sidebar (Module/Lesson Tree) ─────────── */}
+        <aside className="w-80 bg-surface border-l border-border overflow-y-auto hidden lg:block">
+          <div className="p-4 border-b border-border">
+            <h3 className="font-semibold text-text text-sm">Course Content</h3>
+          </div>
+          <div className="divide-y divide-border">
+            {modules.map((mod) => {
+              const modCompleted = mod.lessons.every((l) => lessonStates[l.id]?.completed);
+              const expanded = expandedModules[mod.id];
+
+              return (
+                <div key={mod.id}>
+                  <button
+                    onClick={() => toggleModule(mod.id)}
+                    className="w-full flex items-center gap-2 px-4 py-3 hover:bg-surface-muted transition-colors text-left"
+                  >
+                    {expanded ? (
+                      <ChevronDown className="w-4 h-4 text-text-muted flex-shrink-0" />
+                    ) : (
+                      <ChevronRight className="w-4 h-4 text-text-muted flex-shrink-0" />
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium text-text truncate">{mod.title}</div>
+                      <div className="text-xs text-text-muted">
+                        {mod.lessons.filter((l) => lessonStates[l.id]?.completed).length}/{mod.lessons.length}
+                      </div>
+                    </div>
+                    {modCompleted && <CheckCircle className="w-4 h-4 text-success flex-shrink-0" />}
+                  </button>
+                  {expanded && (
+                    <div className="bg-surface-alt">
+                      {mod.lessons.map((lesson) => {
+                        const isActive = lesson.id === currentLessonId;
+                        const isCompleted = lessonStates[lesson.id]?.completed;
+
+                        return (
+                          <button
+                            key={lesson.id}
+                            onClick={() => navigateToLesson(lesson.id)}
+                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors ${
+                              isActive
+                                ? "bg-primary/10 border-l-2 border-primary"
+                                : "hover:bg-surface-muted border-l-2 border-transparent"
+                            }`}
+                          >
+                            <div className="flex-shrink-0">
+                              {isCompleted ? (
+                                <CheckCircle className="w-4 h-4 text-success" />
+                              ) : lesson.type === "VIDEO" ? (
+                                <Play className="w-4 h-4 text-text-muted" />
+                              ) : (
+                                <FileText className="w-4 h-4 text-text-muted" />
+                              )}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className={`text-sm truncate ${isActive ? "font-medium text-primary" : "text-text"}`}>
+                                {lesson.title}
+                              </div>
+                              {lesson.videoDurationSec && (
+                                <div className="text-xs text-text-muted">
+                                  {Math.ceil(lesson.videoDurationSec / 60)} min
+                                </div>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </aside>
+      </div>
+
+      {/* ─── AI Assistant Panel (ONE instance, floating) ── */}
+      <AiAssistantPanel courseId={course.id} />
+    </div>
+  );
+}
+
+// ─── Helpers ───────────────────────────────────────────
+
+function findNextLesson(currentId: string, lessons: Lesson[]): Lesson | null {
+  const idx = lessons.findIndex((l) => l.id === currentId);
+  if (idx === -1 || idx >= lessons.length - 1) return null;
+  return lessons[idx + 1];
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes === 0) return "0 B";
+  const k = 1024;
+  const sizes = ["B", "KB", "MB", "GB"];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
+}

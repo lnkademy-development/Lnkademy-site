@@ -1,0 +1,372 @@
+"use server";
+
+import { auth } from "@/lib/auth";
+import { headers } from "next/headers";
+import { db } from "@/lib/db";
+import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
+import { createAuditLog } from "@/lib/services/audit";
+import {
+  createModuleSchema,
+  updateModuleSchema,
+  deleteModuleSchema,
+  createLessonSchema,
+  updateLessonSchema,
+  deleteLessonSchema,
+  addAttachmentSchema,
+  removeAttachmentSchema,
+  reorderModulesSchema,
+  reorderLessonsSchema,
+  type CreateModuleInput,
+  type UpdateModuleInput,
+  type CreateLessonInput,
+  type UpdateLessonInput,
+} from "@/lib/validations/instructor";
+
+// ─── Session Helper ────────────────────────────────────
+
+async function requireInstructorSession() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!can(user, "course.edit")) throw new Error("FORBIDDEN: Instructor role required");
+  return { userId: session.user.id, user };
+}
+
+// ─── Ownership Check ───────────────────────────────────
+
+async function assertCourseOwner(courseId: string, user: UserWithRoles): Promise<void> {
+  const course = await db.course.findUnique({
+    where: { id: courseId },
+    select: { instructorId: true },
+  });
+  if (!course) throw new Error("NOT_FOUND: Course not found");
+  const isOwner = course.instructorId === user.id;
+  const isAdmin = can(user, "admin.settings.edit");
+  if (!isOwner && !isAdmin) throw new Error("FORBIDDEN: Not course owner");
+}
+
+async function assertModuleOwner(moduleId: string, user: UserWithRoles): Promise<void> {
+  const mod = await db.module.findUnique({
+    where: { id: moduleId },
+    select: { courseId: true },
+  });
+  if (!mod) throw new Error("NOT_FOUND: Module not found");
+  await assertCourseOwner(mod.courseId, user);
+}
+
+async function assertLessonOwner(lessonId: string, user: UserWithRoles): Promise<void> {
+  const lesson = await db.lesson.findUnique({
+    where: { id: lessonId },
+    select: { module: { select: { courseId: true } } },
+  });
+  if (!lesson) throw new Error("NOT_FOUND: Lesson not found");
+  await assertCourseOwner(lesson.module.courseId, user);
+}
+
+// ─── Module CRUD ───────────────────────────────────────
+
+export async function createModule(input: CreateModuleInput) {
+  const { userId, user } = await requireInstructorSession();
+  const parsed = createModuleSchema.parse(input);
+
+  await assertCourseOwner(parsed.courseId, user);
+
+  const maxSort = await db.module.aggregate({
+    where: { courseId: parsed.courseId },
+    _max: { sortOrder: true },
+  });
+
+  const module = await db.module.create({
+    data: {
+      courseId: parsed.courseId,
+      title: parsed.title,
+      sortOrder: parsed.sortOrder ?? (maxSort._max.sortOrder ?? 0) + 1,
+    },
+  });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "course.edit",
+    targetType: "Module",
+    targetId: module.id,
+    details: { courseId: parsed.courseId, title: parsed.title },
+  });
+
+  return module;
+}
+
+export async function updateModule(input: UpdateModuleInput) {
+  const { userId, user } = await requireInstructorSession();
+  const parsed = updateModuleSchema.parse(input);
+
+  await assertModuleOwner(parsed.id, user);
+
+  const module = await db.module.update({
+    where: { id: parsed.id },
+    data: {
+      ...(parsed.title !== undefined && { title: parsed.title }),
+      ...(parsed.sortOrder !== undefined && { sortOrder: parsed.sortOrder }),
+    },
+  });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "course.edit",
+    targetType: "Module",
+    targetId: parsed.id,
+    details: { changes: { title: parsed.title, sortOrder: parsed.sortOrder } },
+  });
+
+  return module;
+}
+
+export async function deleteModule(input: { id: string }) {
+  const { userId, user } = await requireInstructorSession();
+  const parsed = deleteModuleSchema.parse(input);
+
+  await assertModuleOwner(parsed.id, user);
+
+  await db.module.delete({ where: { id: parsed.id } });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "course.edit",
+    targetType: "Module",
+    targetId: parsed.id,
+    details: { action: "deleted" },
+  });
+}
+
+export async function reorderModules(input: { courseId: string; moduleIds: string[] }) {
+  const { userId, user } = await requireInstructorSession();
+  const parsed = reorderModulesSchema.parse(input);
+
+  await assertCourseOwner(parsed.courseId, user);
+
+  const updates = parsed.moduleIds.map((id, index) =>
+    db.module.update({
+      where: { id },
+      data: { sortOrder: index },
+    })
+  );
+
+  await db.$transaction(updates);
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "course.edit",
+    targetType: "Module",
+    targetId: parsed.courseId,
+    details: { action: "reordered", count: parsed.moduleIds.length },
+  });
+}
+
+// ─── Lesson CRUD ───────────────────────────────────────
+
+export async function createLesson(input: CreateLessonInput) {
+  const { userId, user } = await requireInstructorSession();
+  const parsed = createLessonSchema.parse(input);
+
+  await assertModuleOwner(parsed.moduleId, user);
+
+  const maxSort = await db.lesson.aggregate({
+    where: { moduleId: parsed.moduleId },
+    _max: { sortOrder: true },
+  });
+
+  const lesson = await db.lesson.create({
+    data: {
+      moduleId: parsed.moduleId,
+      title: parsed.title,
+      type: parsed.type,
+      content: parsed.content,
+      videoUrl: parsed.videoUrl,
+      videoDurationSec: parsed.videoDurationSec,
+      sortOrder: parsed.sortOrder ?? (maxSort._max.sortOrder ?? 0) + 1,
+      isPreview: parsed.isPreview,
+    },
+  });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "course.edit",
+    targetType: "Lesson",
+    targetId: lesson.id,
+    details: { moduleId: parsed.moduleId, title: parsed.title, type: parsed.type },
+  });
+
+  return lesson;
+}
+
+export async function updateLesson(input: UpdateLessonInput) {
+  const { userId, user } = await requireInstructorSession();
+  const parsed = updateLessonSchema.parse(input);
+
+  await assertLessonOwner(parsed.id, user);
+
+  const lesson = await db.lesson.update({
+    where: { id: parsed.id },
+    data: {
+      ...(parsed.title !== undefined && { title: parsed.title }),
+      ...(parsed.type !== undefined && { type: parsed.type }),
+      ...(parsed.content !== undefined && { content: parsed.content }),
+      ...(parsed.videoUrl !== undefined && { videoUrl: parsed.videoUrl }),
+      ...(parsed.videoDurationSec !== undefined && { videoDurationSec: parsed.videoDurationSec }),
+      ...(parsed.sortOrder !== undefined && { sortOrder: parsed.sortOrder }),
+      ...(parsed.isPreview !== undefined && { isPreview: parsed.isPreview }),
+    },
+  });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "course.edit",
+    targetType: "Lesson",
+    targetId: parsed.id,
+    details: { changes: { title: parsed.title, type: parsed.type } },
+  });
+
+  return lesson;
+}
+
+export async function deleteLesson(input: { id: string }) {
+  const { userId, user } = await requireInstructorSession();
+  const parsed = deleteLessonSchema.parse(input);
+
+  await assertLessonOwner(parsed.id, user);
+
+  await db.lesson.delete({ where: { id: parsed.id } });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "course.edit",
+    targetType: "Lesson",
+    targetId: parsed.id,
+    details: { action: "deleted" },
+  });
+}
+
+export async function reorderLessons(input: { moduleId: string; lessonIds: string[] }) {
+  const { userId, user } = await requireInstructorSession();
+  const parsed = reorderLessonsSchema.parse(input);
+
+  await assertModuleOwner(parsed.moduleId, user);
+
+  const updates = parsed.lessonIds.map((id, index) =>
+    db.lesson.update({
+      where: { id },
+      data: { sortOrder: index },
+    })
+  );
+
+  await db.$transaction(updates);
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "course.edit",
+    targetType: "Lesson",
+    targetId: parsed.moduleId,
+    details: { action: "reordered", count: parsed.lessonIds.length },
+  });
+}
+
+// ─── Attachment CRUD ───────────────────────────────────
+
+export async function addAttachment(input: {
+  lessonId: string;
+  fileName: string;
+  fileUrl: string;
+  fileSize: number;
+}) {
+  const { userId, user } = await requireInstructorSession();
+  const parsed = addAttachmentSchema.parse(input);
+
+  await assertLessonOwner(parsed.lessonId, user);
+
+  const attachment = await db.lessonAttachment.create({
+    data: {
+      lessonId: parsed.lessonId,
+      fileName: parsed.fileName,
+      fileUrl: parsed.fileUrl,
+      fileSize: parsed.fileSize,
+    },
+  });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "course.edit",
+    targetType: "LessonAttachment",
+    targetId: attachment.id,
+    details: { lessonId: parsed.lessonId, fileName: parsed.fileName },
+  });
+
+  return attachment;
+}
+
+export async function removeAttachment(input: { id: string }) {
+  const { userId, user } = await requireInstructorSession();
+  const parsed = removeAttachmentSchema.parse(input);
+
+  const attachment = await db.lessonAttachment.findUnique({
+    where: { id: parsed.id },
+    select: { lessonId: true },
+  });
+  if (!attachment) throw new Error("NOT_FOUND: Attachment not found");
+
+  await assertLessonOwner(attachment.lessonId, user);
+
+  await db.lessonAttachment.delete({ where: { id: parsed.id } });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "course.edit",
+    targetType: "LessonAttachment",
+    targetId: parsed.id,
+    details: { action: "deleted" },
+  });
+}
+
+// ─── Read Actions ──────────────────────────────────────
+
+export async function getModulesForCourse(courseId: string) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+
+  const course = await db.course.findUnique({
+    where: { id: courseId },
+    select: { id: true, instructorId: true },
+  });
+  if (!course) throw new Error("NOT_FOUND: Course not found");
+
+  const isInstructor = course.instructorId === session.user.id;
+  const user = await getUserWithRoles(session.user.id);
+  const isAdmin = user ? can(user, "admin.settings.edit") : false;
+  if (!isInstructor && !isAdmin) throw new Error("FORBIDDEN: Not course owner");
+
+  return db.module.findMany({
+    where: { courseId },
+    orderBy: { sortOrder: "asc" },
+    include: {
+      lessons: {
+        orderBy: { sortOrder: "asc" },
+        include: {
+          attachments: true,
+        },
+      },
+    },
+  });
+}
+
+export async function getLessonForEdit(lessonId: string) {
+  const { user } = await requireInstructorSession();
+
+  await assertLessonOwner(lessonId, user);
+
+  return db.lesson.findUnique({
+    where: { id: lessonId },
+    include: {
+      attachments: true,
+      module: { select: { id: true, title: true, courseId: true } },
+    },
+  });
+}

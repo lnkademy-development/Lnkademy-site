@@ -1,0 +1,530 @@
+# LNKADEMY — TODO.md
+**Last updated:** 2026-07-28 (Approval Queue Deep-Links)
+
+---
+
+## Phase 1: Foundation (COMPLETE)
+
+- [x] Initialize Next.js 16 project
+- [x] Install all dependencies
+- [x] Configure TypeScript strict mode + path aliases
+- [x] Design tokens in globals.css
+- [x] Create Prisma schema (all models + enums)
+- [x] Fix Prisma 7 breaking changes (config.ts, driver adapter)
+- [x] `npx prisma generate` — passes
+- [x] `npx next build` — passes (zero type errors)
+- [x] Create `lib/db.ts` (Prisma singleton + PrismaPg adapter)
+- [x] Create `lib/auth.ts` (better-auth server config)
+- [x] Create `lib/auth-client.ts` (better-auth client)
+- [x] Create `app/api/auth/[...all]/route.ts`
+- [x] Create `lib/authorization.ts` (can() module, 35+ actions, 10 roles)
+- [x] Create `lib/storage.ts` (abstracted file storage)
+- [x] Create `lib/validations/` (auth, course, wallet, admin, volunteer, index)
+- [x] Create `lib/services/settings.ts`
+- [x] Create `lib/services/notification.ts`
+- [x] Create `lib/services/audit.ts`
+- [x] Create `lib/services/wallet.ts`
+- [x] Create `prisma/seed.ts`
+- [x] Create base layout + header + sidebar + workspace switcher
+- [x] Create auth pages (sign-in, sign-up)
+- [x] Create `proxy.ts` (route protection)
+- [x] Create `dev/style-guide` page
+
+## Phase 2: Database & Auth Verification (COMPLETE)
+
+- [x] **PostgreSQL via Docker** — container `my-postgres`, port 5433, password `your_password`
+- [x] `.env` updated — `postgresql://postgres:your_password@localhost:5433/lnkademy`
+- [x] Database `lnkademy` created
+- [x] Run `npx prisma migrate dev --name init` — migration `20260722162541_init` applied
+- [x] Run `npx prisma migrate reset --force` + re-seed (fixed bad password hashes)
+- [x] Seed verified — 3 users, 4 role assignments, 3 wallets, 10 settings, 10 categories, 2 homepage layouts, 1 sponsored rate
+- [x] Sign-up flow — creates user with token; auto-assigns Student role + Wallet via `databaseHooks` plugin
+- [x] Sign-in flow — all 3 demo accounts work
+- [x] Session persistence — verified via `GET /api/auth/get-session` with cookie
+- [x] Role auto-assignment — `test3@test.com` sign-up confirmed Student role + Wallet auto-created
+- [x] Sign-out — works (requires `Origin` + `Content-Type` headers, standard browser behavior)
+- [x] `npx next build` — passes (zero type errors)
+- [x] **Decision: Removed `autoAssignStudentRole` plugin** — was crashing server process; sign-up page calls `completeSignUp` server action as fallback (client-side)
+- [x] Fix: `useUserRoles()` hook replaces broken `(session.user as Record<string, unknown>).roleAssignments` pattern in sidebar + workspace-switcher
+
+## Phase 3: Roles & Permissions Verification (COMPLETE)
+
+- [x] Test `can()` function with seeded users — 12 pass/fail traces per role (admin: 4, instructor: 4, student: 4, null user: 1)
+- [x] Test workspace switcher role detection — 4 traces (admin sees 2, instructor sees 2, student sees 1, revoked instructor → 1)
+- [x] Test unauthorized access blocking — 2 server action calls (student denied, instructor denied — both server-side)
+- [x] Verification page at `/dev/phase3-verify` — all 19 tests pass
+- [x] `npx next build` — passes (zero type errors)
+
+## Phase 4a: Category & Course CRUD Server Actions (COMPLETE)
+
+- [x] Fix authorization: `course.publish` → ADMIN/SUPER_ADMIN only (was incorrectly INSTRUCTOR)
+- [x] Create `src/lib/slug.ts` — `generateSlug()` (& → and, Arabic preserved, dedup via DB)
+- [x] Add category validation schemas to `src/lib/validations/course.ts`
+- [x] Create `src/actions/category.ts` — Admin CRUD + public read
+- [x] Create `src/actions/course.ts` — create/update/submitForReview/publish/unpublish
+- [x] Authorization: owner-only update + admin-only publish/unpublish
+- [x] Create `src/actions/verify-phase4a.ts` — server action test functions
+- [x] Create `/dev/phase4a-verify` page — slug, auth denial, draft visibility tests
+- [x] `npx next build` — passes (zero type errors)
+
+## Phase 4b: Course Catalog UI (Module 3) (COMPLETE)
+
+- [x] Seed 12 test courses (10 PUBLISHED, 1 DRAFT, 1 PENDING_REVIEW) + 10 reviews
+- [x] Expand `getCatalogCourses` query — category, level, language, price range, rating, search, sort
+- [x] Expand `getCourseBySlug` — include reviews with user info + `getReviewStats`
+- [x] Create `CourseCard` component (price via formatPrice, level badge, rating, enrollment count)
+- [x] Create `FilterBar` client component — URL-state-driven via useSearchParams, no full page reload
+- [x] Create `/courses` catalog page (server component reading searchParams)
+- [x] Create `/courses/[slug]` course detail page (syllabus tree, reviews, price, enroll CTA placeholder)
+- [x] Prisma Decimal serialization fix (Decimal → plain number before passing to client components)
+- [x] Header added to root layout (via HeaderClient dynamic import for SSR safety)
+- [x] EnrollButton rendered via client wrapper (dynamic import, ssr:false for better-auth compatibility)
+- [x] DRAFT/PENDING_REVIEW course 404s verified (both return 404 for non-owner)
+- [x] URL round-trip verified (18 filter combinations + 5 course detail pages)
+- [x] `npx next build` — passes (zero type errors)
+
+## Phase 4c: Instructor & Student Public Profiles (Module 3) (COMPLETE)
+
+- [x] Create `src/actions/profile.ts` — `getInstructorProfile(id)` + `getStudentProfile(username)` server actions
+- [x] Instructor stats computed live from DB (enrollment aggregate + course aggregate, not denormalized only)
+- [x] Create `/instructors/[id]/page.tsx` — verified badge, bio, experience, domains, social links, 4-stat grid, PUBLISHED courses only
+- [x] Create `/u/[username]/page.tsx` — bio, verified certificates list, empty state with "Browse Courses" CTA
+- [x] Seed `InstructorProfile` + `PublicProfile` records via `prisma/seed-profiles.ts`
+- [x] DRAFT + PENDING_REVIEW courses excluded from instructor public course grid (verified: 0 matches for "Upcoming Rust" and "GraphQL")
+- [x] 404 for nonexistent ID, nonexistent username, hidden profile (visible: false)
+- [x] Arabic content renders correctly on instructor page
+- [x] Prisma Decimal serialization fix in `getInstructorProfile` (price Decimal → number)
+- [x] `npx next build` — passes (zero type errors, 12 routes — 6 static, 6 dynamic)
+
+## Phase 5a: Wallet Top-Up & Admin Credit (Module 4) (COMPLETE)
+
+- [x] Create `src/actions/wallet.ts` — submitTopUpRequest, approveTopUpRequest, rejectTopUpRequest, adminDirectCredit, getPendingTopUpRequests, getTopUpRequestsByUser, getMyWalletBalance, getAnyWalletBalance
+- [x] Top-up submission: amount, paymentMethod, transactionRef, receiptUrl → creates TopUpRequest in PENDING_APPROVAL
+- [x] Admin approve: creates exactly one WalletLedgerEntry of type TOP_UP, credits wallet atomically via `$transaction`, fires notification
+- [x] Admin reject: zero ledger entries created, requires reason string, fires notification
+- [x] Admin direct credit: WalletLedgerEntry tagged ADMIN_ADJUSTMENT with admin's userId and required reason
+- [x] Every admin action produces AuditLog row (wallet.topup.approve, wallet.topup.reject, wallet.credit.admin)
+- [x] Create `src/actions/verify-phase5a.ts` — 5 verification tests against live DB
+- [x] Create `/dev/phase5a-verify` page — client-side test runner
+- [x] **Wallet invariant verified**: sum(WalletLedgerEntry.amount) === Wallet.balance holds after approve (500=500), reject (0 ledger entries), admin credit (1300=1300), and stress test (7 ops, 350=350)
+- [x] **Reject produces zero ledger entries** — verified: 1 entry total (from approve only), reject adds none
+- [x] **Audit log completeness** — 4 entries verified: approve, reject, 2x admin credit
+- [x] **Stress test** — 7 sequential mixed operations (4 credits + 3 debits), invariant holds throughout
+- [x] `npx next build` — passes (zero type errors, 13 routes)
+
+## Phase 5b: Enrollment Flow (Module 4) (COMPLETE)
+
+- [x] Create `src/actions/enrollment.ts` — `enrollCourse`, `refundEnrollment`, `getMyEnrollments`, `isEnrolledInCourse`
+- [x] Free course enroll — instant ACTIVE, no wallet interaction, zero ledger entries
+- [x] Paid course enroll — single atomic `$transaction`: debit WalletLedgerEntry (ENROLLMENT_PURCHASE) + Enrollment row (ACTIVE) + walletDebitEntryId linked
+- [x] Insufficient balance — zero ledger entries, zero enrollment rows, clear INSUFFICIENT_BALANCE error
+- [x] Refund — credits wallet via `createWalletEntry` (ENROLLMENT_REFUND), flips Enrollment to CANCELLED, audit log + notification
+- [x] Enrollment actions follow Authorization → Validation → Service → DB → Audit → Notification mutation pattern
+- [x] `enrollment.create` action requires STUDENT role, `enrollment.approve/reject` requires ADMIN/SUPER_ADMIN
+- [x] Wire real enroll button on `/courses/[slug]` — free, paid (shows price), insufficient balance (shows error + top-up link), already enrolled (shows checkmark), loading state
+- [x] Create `src/actions/verify-phase5b.ts` — 5 verification tests: free enroll, paid enroll (atomic + invariant), insufficient balance (zero rows), refund (CANCELLED + credit), stress test (multiple enrollments)
+- [x] Create `/dev/phase5b-verify` page — client-side test runner
+- [x] `enrollment_completed` and `enrollment_refunded` notification types added to `NotificationType`
+- [x] `npx next build` — passes (zero type errors)
+
+## Phase 5c: Promo Codes, Sponsored Placement, Payouts (Module 4) (COMPLETE)
+
+- [x] Create `src/actions/promo.ts` — admin CRUD for promo codes (create, update, delete, list, validate)
+- [x] Create `src/actions/sponsored.ts` — instructor purchases sponsored placement from rate card (SponsoredPlacementRate), admin manages rates
+- [x] Create `src/actions/payout.ts` — instructor payout request (min threshold from PlatformSetting), admin approve/reject with SLA dueBy
+- [x] Update `src/actions/enrollment.ts` — promo code validation + discount calculation (FIXED/PERCENTAGE) + instructor earnings accrual (INSTRUCTOR_EARNING wallet entry)
+- [x] Promo code validation: expiry, maxUses, course scope, isActive — all checked atomically
+- [x] Discount calculation: FIXED = min(discountValue, price), PERCENTAGE = round(price * value / 100) — never below zero
+- [x] Sponsored placement priced from `SponsoredPlacementRate` table (not hardcoded) — instructor wallet debited, placement record created atomically
+- [x] Payout minimum threshold from `PlatformSetting("min_payout_amount_egp")` — SLA dueBy from `PlatformSetting("payout_sla_days")`
+- [x] Instructor earnings: `PlatformSetting("instructor_earning_percent")` of net price credited as INSTRUCTOR_EARNING on each paid enrollment
+- [x] All numeric values (prices, thresholds, durations, percentages) sourced from PlatformSetting — zero bare literals in production code
+- [x] Self-check: grep confirms no suspicious numeric literals — only `/100` math constants and `getNumberSetting()` default fallbacks
+- [x] Wallet invariant holds through all Phase 5c operations (promo enrollment, sponsored placement, payout)
+- [x] Create `src/actions/verify-phase5c.ts` — 5 verification tests: FIXED promo, PERCENTAGE promo, sponsored placement, payout+approve, stress (mixed ops)
+- [x] Create `/dev/phase5c-verify` page — client-side test runner
+- [x] Notification types: `instructor_earning`, `sponsored_placement_purchased`, `payout_requested` added
+- [x] Seed: `instructor_earning_percent` (70) and `payout_sla_days` (7) settings added
+- [x] Validation schemas expanded: `updatePromoCodeSchema`, `purchaseSponsoredPlacementSchema`, `updateSponsoredRateSchema`, `payoutReviewSchema`
+- [x] `npx next build` — passes (zero type errors, 15 routes)
+
+## Phase 6a: Learning Player Layout + Anti-Cheat (COMPLETE)
+
+- [x] Player layout at `/courses/[slug]/learn` — main pane (video player, attachments, discussion stub) + sidebar (module/lesson tree with completion checkmarks)
+- [x] Server-side access control — only ACTIVE enrollment student (or owning instructor/admin) can reach `/learn` route; non-enrolled users get 404
+- [x] Server-side cumulative real watch-time tracking via periodic progress pings (`LessonProgress.watchedDurationSec`)
+- [x] Anti-cheat: seeking/scrubbing ahead does NOT count toward watched duration (delta > 50% of duration rejected)
+- [x] Auto-complete lesson at configurable threshold from `PlatformSetting("lesson_completion_threshold")`
+- [x] Manual "Mark complete & go to next" button as explicit alternate path
+- [x] `recordWatchPing` — server action with anti-cheat validation (rejects negative delta, excessive delta, already-completed lessons)
+- [x] `markLessonComplete` — server action for manual completion
+- [x] `requireEnrollment` helper added to `enrollment.ts` — reusable access gate for learning routes
+- [x] Authorization actions: `lesson.read` (STUDENT, INSTRUCTOR, INSTRUCTOR_ASSOCIATE, ADMIN, SUPER_ADMIN), `lesson.complete` (STUDENT only)
+- [x] Create `src/actions/verify-phase6a.ts` — 5 verification tests: scrub forward rejected, real watch accumulates, auto-complete at threshold, manual mark complete, seek backward ignored
+- [x] Create `/dev/phase6a-verify` page — client-side test runner
+- [x] Self-check: grep confirms threshold read from `PlatformSetting`, not bare literal
+- [x] `npx next build` — passes (zero type errors, 17 routes)
+
+## Phase 6b: Certificates (COMPLETE)
+
+- [x] Certificate issuance on 100% course completion (idempotent via `@@unique([userId, courseId])`)
+- [x] `certificate.issue` authorization action added (STUDENT only)
+- [x] Auto-issue on `recordWatchPing` (auto-complete) and `markLessonComplete` (manual)
+- [x] Enrollment status flips to COMPLETED + completedAt on certificate issuance
+- [x] Public certificate verification page at `/verify/[code]` (no auth required)
+- [x] PDF export via jsPDF — client component generates A4 landscape certificate with title, recipient, course, instructor, date, verification code
+- [x] `getMyCertificates` for authenticated user's certificate list
+- [x] Notification + audit log on certificate issuance
+- [x] Create `src/actions/verify-phase6b.ts` — 6 verification tests: partial completion (no cert), full completion (issues cert), idempotency (same cert returned), valid code (public verify), invalid code (null), getMyCertificates (includes cert)
+- [x] Create `/dev/phase6b-verify` page — client-side test runner
+- [x] `npx next build` — passes (zero type errors, 19 routes)
+
+## Phase 7: Community & Peer Review (Modules 6-7) (COMPLETE)
+
+- [x] Authorization actions added: `discussion.message.delete`, `submission.create`, `submission.view`, `review.create`, `review.view`, `rubric.manage`
+- [x] Notification types added: `peer_review_assigned`, `peer_review_submitted`, `project_submission_received`
+- [x] Zod validation schemas: `createMessageSchema`, `pinMessageSchema`, `deleteMessageSchema`, `submitProjectSchema`, `createReviewSchema`, `assignReviewersSchema`, `createRubricCriterionSchema`, `updateRubricCriterionSchema`, `deleteRubricCriterionSchema`
+- [x] `src/actions/discussion.ts` — `getChannels`, `getMessages` (threaded), `createMessage` (with parentMessageId for replies), `pinMessage`, `deleteMessage`
+- [x] Discussion access control — only enrolled students (+ instructor) can access channel messages; server-side verified via enrollment check
+- [x] `src/actions/rubric.ts` — `getRubric`, `createCriterion`, `updateCriterion`, `deleteCriterion` (instructor-managed with ownership check)
+- [x] `src/actions/submission.ts` — `submitProject` (enrolled students only, one per course), `getSubmissions` (instructor sees all, student sees own), `getSubmission`
+- [x] `src/actions/review.ts` — `assignReviewers` (instructor assigns enrolled peers, blocks self-assignment), `createReview` (rubric-scored, validates against actual RubricCriterion set, normalized to 5.0), `getReviews`
+- [x] Community UI: `DiscussionThread` (channel tabs, threaded messages, inline reply), `MessageItem` (author avatar, timestamp, pin badge, reply thread expand), `MessageInput`
+- [x] Review UI: `SubmissionForm` (title, description, URL), `ReviewForm` (per-criterion scoring buttons, feedback textarea, normalized score display), `RubricEditor` (CRUD for instructor)
+- [x] Discussion stub in `player.tsx` replaced with real `DiscussionThread` component
+- [x] Seed data: DiscussionChannel, 4 threaded messages, 4 rubric criteria, 1 project submission, 1 peer review
+- [x] Create `src/actions/verify-phase7.ts` — 10 verification tests: get channels, get threaded messages, create message, pin message, get rubric, create/delete criterion, get submissions, get reviews, cleanup
+- [x] Create `/dev/phase7-verify` page — client-side test runner
+- [x] `npx next build` — passes (zero type errors, 20 routes)
+
+## Phase 8: Instructor Dashboard (Module 8) (COMPLETE)
+
+- [x] Validation schemas: `applyAsInstructorSchema`, `reviewInstructorApplicationSchema`, `appointAssistantSchema`, `revokeAssistantSchema`, `createModuleSchema`, `updateModuleSchema`, `deleteModuleSchema`, `createLessonSchema`, `updateLessonSchema`, `deleteLessonSchema`, `addAttachmentSchema`, `removeAttachmentSchema`, `reorderModulesSchema`, `reorderLessonsSchema`
+- [x] Notification types added: `application_submitted`, `application_approved`, `application_rejected`, `assistant_appointed`
+- [x] `src/actions/instructor.ts` — `applyAsInstructor` (student → INSTRUCTOR application via RoleApplication), `getMyApplication`, `getInstructorApplications` (admin), `reviewInstructorApplication` (admin — approve creates role assignment + InstructorProfile, reject notifies applicant), `getInstructorAnalytics` (live aggregates), `getInstructorEarnings` (wallet + ledger), `appointAssistant` (INSTRUCTOR_ASSOCIATE scoped to COURSE), `revokeAssistant`, `listAssistants`, `getInstructorDashboardSummary`, `getMyCourses`
+- [x] `src/actions/module.ts` — `createModule`, `updateModule`, `deleteModule`, `reorderModules`, `createLesson`, `updateLesson`, `deleteLesson`, `reorderLessons`, `addAttachment`, `removeAttachment`, `getModulesForCourse`, `getLessonForEdit` — all with course ownership check
+- [x] Instructor dashboard home `/dashboard/instructor` — stats cards (courses, students, wallet, pending reviews), quick actions, recent enrollments
+- [x] My Courses `/dashboard/instructor/courses` — course list with status icons, edit links
+- [x] New Course `/dashboard/instructor/courses/new` — create form with category, level, language, price
+- [x] Course Builder `/dashboard/instructor/courses/[id]/edit` — expandable modules, lesson CRUD (type, title, content, preview), submit for review
+- [x] Analytics `/dashboard/instructor/analytics` — course performance table (students, ratings, reviews, price), recent enrollments
+- [x] Earnings `/dashboard/instructor/earnings` — wallet balance, payout request (bank/Vodafone Cash/InstaPay), transaction ledger, payout history
+- [x] Assistants `/dashboard/instructor/assistants` — appoint user to course with INSTRUCTOR_ASSOCIATE role, revoke access, notes
+- [x] Admin Instructor Applications `/dashboard/admin/instructor-applications` — list applications, view bio/experience/domains, approve (creates INSTRUCTOR role + InstructorProfile) or reject with reason
+- [x] Apply as Instructor `/apply/instructor` — application form with bio, domains, CV, social links; shows existing status
+- [x] For Instructors landing page `/for-instructors` — feature cards, CTA to apply
+- [x] Fixed Phase 7 validation drift: `createReviewSchema` score max 5 → 10
+- [x] Removed dead code: no-op `enrolledCount: { increment: 0 }` in submission.ts
+- [x] Create `src/actions/verify-phase8.ts` — 10 verification tests
+- [x] Create `/dev/phase8-verify` page — client-side test runner
+- [x] `npx next build` — passes (zero type errors, 30 routes)
+
+## Phase 9: Volunteer/HR (Module 9) (COMPLETE)
+
+- [x] Schema: Added `headUserId`/`viceHeadUserId` FK relations to Committee → User (migration `20260726231855`)
+- [x] Notification types added: `task_completed`, `points_awarded`, `points_deducted`, `committee_joined`, `committee_member_added`, `committee_member_removed`
+- [x] Authorization actions added: `volunteer.task.edit`, `volunteer.task.delete`, `volunteer.points.view`, `committee.create`, `committee.edit`, `committee.delete`, `committee.member.approve`, `committee.member.remove`, `committee.view.all`
+- [x] Validation schemas added: `updateCommitteeSchema`, `deleteCommitteeSchema`, `approveJoinRequestSchema`, `removeVolunteerSchema`, `updateTaskSchema`, `deleteTaskSchema`
+- [x] `src/actions/volunteer.ts` — `createCommittee`, `updateCommittee`, `deleteCommittee`, `getCommittees`, `getCommitteeById`, `joinCommittee`, `approveJoinRequest`, `removeVolunteer`, `getMyVolunteerProfile`, `createTask`, `updateTask`, `deleteTask`, `updateTaskStatus`, `getTasksForCommittee`, `getMyTasks`, `awardPoints`, `getMyPoints`, `getCrossCommitteeActivity`, `getVolunteerDashboardSummary`
+- [x] Volunteer home `/dashboard/volunteer` — stats, quick actions, recent tasks
+- [x] Volunteer tasks `/dashboard/volunteer/tasks` — task list with status filter, status transitions
+- [x] Volunteer points `/dashboard/volunteer/points` — balance, points ledger
+- [x] Admin committees `/dashboard/admin/committees` — committee CRUD, member/task counts, head/vice-head
+- [x] Seed data: 2 committees, 1 volunteer profile, 3 tasks, 3 points entries
+- [x] Points ledger balance reconstruction verified — `balanceAfter` tracks running total
+- [x] Create `src/actions/verify-phase9.ts` — 10 verification tests
+- [x] Create `/dev/phase9-verify` page — client-side test runner
+- [x] `npx next build` — passes (zero type errors, 35 routes)
+
+## Phase 10a: Admin Panel — Core (Module 10, Part 1) (COMPLETE)
+
+- [x] Fixed Phase 9: `deleteCommittee` member/task guard, `updateTask`/`deleteTask`/`awardPoints` can() call fix
+- [x] `src/actions/admin.ts` — `getAdminDashboardStats`, `listUsers` (paginated, searchable), `getUserDetail`, `grantUserRole` (creates RoleAssignment), `revokeUserRole` (sets revokedAt), `listAllCourses` (all statuses), `listEnrollments` (filterable), `getPlatformSettings`, `updatePlatformSetting`
+- [x] `src/actions/audit-viewer.ts` — `queryAuditLogs` (action, actor, date range filters), `getAuditActions` (distinct action list)
+- [x] `src/lib/services/audit.ts` — extended `getAuditLogs` with `actionPrefix`, `startDate`, `endDate`; added `getDistinctActions`
+- [x] Admin home `/dashboard/admin` — 6 stat cards (users, courses, enrollments, pending top-ups, pending payouts, pending reviews) + total wallet balance
+- [x] User management `/dashboard/admin/users` — search by name/email, paginated list with role badges, detail modal with wallet/enrollment/role info, grant/revoke roles via proper RoleAssignment (audit-logged + notification-sent)
+- [x] Top-up queue `/dashboard/admin/topup-requests` — wired to Phase 5a `getPendingTopUpRequests`, `approveTopUpRequest`, `rejectTopUpRequest`
+- [x] Course review `/dashboard/admin/courses` — all-status listing (DRAFT/PENDING_REVIEW/PUBLISHED/ARCHIVED), status filter tabs, publish/unpublish wired to Phase 4a actions
+- [x] Settings editor `/dashboard/admin/settings` — all PlatformSettings with typed inputs (BOOLEAN toggle, NUMBER input, STRING text, JSON textarea), inline edit+save, takes effect without restart
+- [x] Audit log viewer `/dashboard/admin/audit-log` — filterable by action type, actor ID, start/end date; shows actor name/email, target type/ID, details JSON
+- [x] 10 verification tests at `/dev/phase10a-verify`
+- [x] `npx next build` — passes (zero type errors, 37 routes)
+
+## Phase 10b: Admin Panel — Remaining (Module 10, Part 2) (COMPLETE)
+
+- [x] `listAllPayoutRequests` added to `src/actions/admin.ts` — paginated, status-filterable
+- [x] Payout queue `/dashboard/admin/payouts` — all-status listing, approve wired to `approvePayoutRequest`, reject with reason
+- [x] Promo code CRUD `/dashboard/admin/promo-codes` — create (code, type, value, max uses, expiry), toggle active/inactive, delete
+- [x] Sponsored pricing `/dashboard/admin/sponsored-pricing` — add/edit rate cards per section, toggle active, price per day
+- [x] Enrollments management `/dashboard/admin/enrollments` — table view with status filter, progress bar, client-side search
+- [x] Homepage editor `/dashboard/admin/homepage-editor` — add/remove/reorder/toggle sections, saves to `HomepageLayoutConfig` JSON
+- [x] `src/actions/homepage.ts` — `getHomepageLayout`, `saveHomepageLayout` (avoids `pg` in client bundle)
+- [x] `npx next build` — passes (zero type errors, 42 routes)
+
+## Phase 11: CMS & Recommendations (Module 11) (COMPLETE)
+
+- [x] Schema: Added `RecommendationScore` model with `@@unique([userId, courseId])`, indexed on `[userId, compositeScore(desc)]`
+- [x] Migration `20260727000242_add_recommendation_scores` applied
+- [x] `src/lib/queue.ts` — BullMQ queue setup, `enqueueRecommendationRecompute`, `enqueueBulkRecommendationRecompute` (deduplication enabled, 2s delay to batch rapid events)
+- [x] `src/lib/services/recommendation.ts` — Weighted scoring: categoryAffinity 0.35, recencyScore 0.25 (14-day half-life), completionSignal 0.20, popularityScore 0.20; `computeRecommendationScores`, `recomputeAndPersistScores` (top 100 candidates), `getRecommendedCourses`
+- [x] `src/lib/jobs/recommendations.ts` — BullMQ Worker, concurrency 5, rate limited 20/min, self-starting on import
+- [x] `src/instrumentation.ts` — Next.js instrumentation hook starts recommendation worker on server boot
+- [x] `src/actions/enrollment.ts` updated — `enqueueRecommendationRecompute(userId)` wired after free and paid enrollment
+- [x] `src/actions/learning.ts` updated — `enqueueRecommendationRecompute(userId)` wired after certificate issuance (course completion)
+- [x] `src/actions/homepage.ts` rewritten — `getHomepageData()` server action fetches layout config, sponsored placements, recommendations, popular courses, categories; `parseSections` normalizes old seed format; admin editor functions preserved
+- [x] `src/app/page.tsx` rewritten — server component fetching `getHomepageData()` and passing to `HomepageClient`
+- [x] Section components: `hero-section.tsx`, `course-rail.tsx`, `sponsored-rail.tsx` (with "AD" badge + accent border), `category-browser.tsx`, `course-card.tsx`, `section-renderer.tsx` (dynamic switch on section.type), `homepage-client.tsx`
+- [x] Sponsored rail structurally separate from organic rails — reads from `SponsoredPlacement` table, never mixed into `CourseRail`
+- [x] Homepage for non-logged-in users: popular courses (sorted by enrolledCount + averageRating); authenticated: personalized recommendations
+- [x] Five section types registered: `hero`, `popular_courses`, `recommended_courses`, `sponsored`, `category_browser`
+- [x] Seed: Two users with different enrollment histories (student: web dev, test user: data science) for personalized rail testing
+- [x] Create `src/actions/verify-phase11.ts` — 10 verification tests
+- [x] Create `/dev/phase11-verify` page — client-side test runner
+- [x] `next.config.ts` updated — `bullmq` and `ioredis` added to `serverExternalPackages`
+- [x] `npm install bullmq ioredis` — added to dependencies
+- [x] `npx next build` — passes (zero type errors, 43 routes)
+- [x] Recommendation scoring verified: 7 scores persisted per user, different 2nd/3rd picks confirming personalization
+
+## Phase 12: SEO (Module 13) (COMPLETE)
+
+- [x] `src/app/robots.ts` — dynamic robots.txt (`MetadataRoute.Robots`), disallows `/dashboard/`, `/dev/`, `/api/`, `/sign-in`, `/sign-up`, `/apply/`, includes sitemap URL
+- [x] `src/app/sitemap.ts` — dynamic sitemap.xml (`MetadataRoute.Sitemap`), queries DB for published courses, instructor profiles, public student profiles, certificate verification pages, static pages
+- [x] Course detail `/courses/[slug]` — `generateMetadata()` with title/description/OG/Twitter/canonical + JSON-LD Course schema (name, provider, instructor, category, level, language, lessons, duration, aggregateRating, offers)
+- [x] Instructor profile `/instructors/[id]` — `generateMetadata()` with title/description/OG/Twitter/canonical + JSON-LD Person schema (name, jobTitle, description, knowsAbout, sameAs, memberOf, aggregateRating)
+- [x] Student profile `/u/[username]` — `generateMetadata()` with title/description/OG/Twitter/canonical
+- [x] Catalog `/courses` — enriched static metadata with OG/Twitter tags
+- [x] `.env` updated — `NEXT_PUBLIC_BASE_URL` added (required for sitemap/canonical URLs)
+- [x] Runtime verification: robots.txt output correct, sitemap includes all 10 PUBLISHED courses + 1 instructor + 2 students + 3 static pages, JSON-LD valid on course and instructor pages
+- [x] `npx next build` — passes (zero type errors, 45 routes)
+
+## Phase 13: i18n (Module 16) — NOT IMPLEMENTED
+
+- [ ] next-intl config (en/ar)
+- [ ] Locale prefix routing
+- [ ] RTL layout mirroring
+- [ ] All strings through i18n layer
+
+## Phase 14: Security Hardening (FINAL PHASE) — COMPLETE
+
+- [x] Rate limiting — Redis-backed `rate-limiter-flexible` on 7 sensitive mutation points (watch ping, enrollment, top-up, admin credit, payout, homepage layout, sign-up)
+- [x] Security headers — X-Frame-Options DENY, X-Content-Type-Options nosniff, Referrer-Policy strict-origin-when-cross-origin, Permissions-Policy, X-XSS-Protection
+- [x] XSS sanitization — DOMPurify on TEXT lesson `dangerouslySetInnerHTML` content (stored XSS vector closed)
+- [x] Audit logging gaps filled — 4 missing audit logs added (watch ping auto-completion, manual lesson completion, homepage layout save, sign-up)
+- [x] Zod validation gaps filled — 7 missing schemas added (watchPing, markComplete, refundEnrollment, requestPayout, deletePromoCode, issueCertificate, saveLayout)
+- [x] Full regression pass — all 49 routes build cleanly; all admin pages (13), instructor pages (5), volunteer pages (3), learning player, SEO (robots.txt, sitemap.xml, JSON-LD, OG tags), auth flows, course catalog, course detail, instructor profile, student profile verified at HTTP 200
+- [x] TypeScript strict compilation — zero errors
+- [x] `npx next build` — passes (zero type errors, 49 routes)
+- [x] CHANGELOG.md updated
+- [x] PROJECT_MAP.md updated
+
+## Bug Fix: DB Crash Resilience + Missing Student Dashboard Routes — COMPLETE
+
+- [x] `getHomepageData()` wrapped in try/catch — returns safe empty defaults on DB failure
+- [x] `docker-compose.yml` created — Postgres + Redis with `restart: unless-stopped`
+- [x] `src/app/error.tsx` global error boundary created
+- [x] `getMyWalletLedger()` added to `src/actions/wallet.ts` (Decimal → number serialization)
+- [x] `getTopUpRequestsByUser()` updated in `src/actions/wallet.ts` (Decimal → number serialization)
+- [x] `src/actions/notification-dashboard.ts` created (thin wrappers for notification service)
+- [x] `/dashboard` — student dashboard home page
+- [x] `/dashboard/wallet` — wallet balance, top-up form, ledger history
+- [x] `/dashboard/enrollments` — enrolled courses list with status filter
+- [x] `/dashboard/certificates` — certificates list
+- [x] `/dashboard/notifications` — notifications list with mark read
+- [x] TypeScript strict compilation — zero errors
+- [x] `npx next build` — passes (54 routes, zero errors)
+- [x] DB resilience verified: stop Postgres → homepage HTTP 200 with graceful degradation → restart Postgres → full recovery
+- [x] All 5 new routes HTTP 200 for admin, instructor, and student accounts
+- [x] Full regression: all 49 existing routes HTTP 200, security headers present
+- [x] CHANGELOG.md updated
+- [x] TODO.md updated
+- [x] PROJECT_MAP.md updated
+
+## Bug Fix: Zod Validation UUID/Cuid Mismatch — COMPLETE
+
+- [x] Root cause diagnosed: all 40 Prisma models use `@default(cuid())` but all 49 Zod validators used `.uuid()` — every valid ID rejected
+- [x] Fixed `.uuid()` → `.min(1)` in all 5 validation files (49 instances):
+  - `src/lib/validations/learning.ts` — 2 validators
+  - `src/lib/validations/wallet.ts` — 14 validators
+  - `src/lib/validations/volunteer.ts` — 18 validators
+  - `src/lib/validations/course.ts` — 10 validators
+  - `src/lib/validations/admin.ts` — 5 validators
+- [x] `discussion.ts` and `submission.ts` already used `.min(1)` — no change needed
+- [x] `src/components/courses/enroll-button.tsx` — improved error extraction in catch block
+- [x] Added Test 6 to `src/actions/verify-phase5b.ts` — Zod validation regression test (cuid accepted, empty rejected)
+- [x] Inline Zod test confirmed: cuid accepted, empty rejected, UUID also accepted, old `.uuid()` correctly rejected cuid
+- [x] TypeScript strict compilation — zero errors
+- [x] `npx next build` — passes (54 routes, zero errors)
+- [x] All 49 routes HTTP 200, security headers present
+- [x] CHANGELOG.md updated
+- [x] TODO.md updated
+- [x] PROJECT_MAP.md updated
+
+## Learning Player Redesign + AI Assistant Panel — COMPLETE
+
+- [x] Created `src/components/learning/ai-assistant-panel.tsx` — floating AI chat panel with polished UI (bubbles, input, send, typing indicator, static "still in development" response)
+- [x] Rewrote `src/components/learning/player.tsx` — tabs (Attachments/Discussion/Notes) replace flat stack, lesson info card, AI panel integration
+- [x] Notes tab uses `localStorage` per lesson ID — no backend needed
+- [x] AI panel: ONE instance per course page load, floating FAB → expand pattern, RTL-compatible
+- [x] TypeScript strict compilation — zero errors
+- [x] `npx next build` — passes (55 routes, zero errors)
+- [x] CHANGELOG.md updated
+- [x] TODO.md updated
+- [x] PROJECT_MAP.md updated
+
+## Dashboard Redesign — Student, Instructor, Admin — COMPLETE
+
+- [x] Confirmed issue: all three dashboards used same `StatCard` → flat list → quick actions template
+- [x] Created `src/actions/recommendation.ts` — recommendation engine wrapper + pending peer reviews + notifications for student dashboard
+- [x] Created `src/components/dashboard/stat-ring.tsx` — animated SVG circular progress ring with count-up
+- [x] Created `src/components/dashboard/tilt-card.tsx` — 3D perspective tilt on hover
+- [x] Created `src/components/dashboard/earnings-chart.tsx` — CSS-only bar chart with staggered entrance animation
+- [x] Created `src/components/dashboard/activity-feed.tsx` — audit log feed with action icons/colors
+- [x] Created `src/components/dashboard/recommendation-rail.tsx` — horizontal scrollable course cards
+- [x] Created `src/components/dashboard/health-indicator.tsx` — color-coded queue badge with deep-links
+- [x] Rewrote student dashboard — accent color, hero banner, progress rings, recommendations, certificates, wallet, notifications
+- [x] Rewrote instructor dashboard — primary color, hero banner, earnings chart, course performance, pending items, recent enrollments
+- [x] Rewrote admin dashboard — hot color, hero banner, platform health queue, audit log feed, revenue overview, management links
+- [x] TypeScript strict compilation — zero errors
+- [x] `npx next build` — passes (55 routes, zero errors)
+- [x] CHANGELOG.md updated
+- [x] TODO.md updated
+
+## Navbar Mega-Menu + Mobile Menu — COMPLETE
+
+- [x] Created `src/components/layout/explore-mega-menu.tsx` — desktop mega-menu with category grid
+- [x] Created `src/components/layout/mobile-menu.tsx` — mobile slide-out drawer with Explore accordion
+- [x] Updated `src/components/layout/header.tsx` — added mobile hamburger, Explore mega-menu, MobileMenu integration
+- [x] Categories fetched live from DB via `getCategories()` server action (lazy-loaded on first open)
+- [x] Keyboard accessible: `aria-expanded`, `role="menu"`, `role="menuitem"`, Escape to close, focus return
+- [x] Mobile drawer: body scroll locked, Escape/backdrop close, focus-trap
+- [x] Category schema supports nesting (`parentId` FK) — flat display now, auto-supports subcategories
+- [x] RTL-compatible: mega-menu centered, mobile drawer uses `start-0`
+- [x] TypeScript strict compilation — zero errors
+- [x] `npx next build` — passes (55 routes, zero errors)
+- [x] CHANGELOG.md updated
+- [x] PROJECT_MAP.md updated
+
+## Profile Edit Flow — COMPLETE
+
+- [x] Created `src/lib/validations/profile.ts` — `updateProfileSchema` (name, bio, visible, experience, domains, socialLinks) + `uploadAvatarSchema` (base64 data + contentType)
+- [x] Added `profile.edit` authorization action to `src/lib/authorization.ts` — all authenticated roles (STUDENT, INSTRUCTOR, INSTRUCTOR_ASSOCIATE, VOLUNTEER, AFFILIATE, ADMIN, SUPER_ADMIN)
+- [x] Added `getMyProfile()` to `src/actions/profile.ts` — returns user + PublicProfile + InstructorProfile for current session user
+- [x] Added `updateMyProfile()` server action — Zod-validated, owner-only or admin, updates User.name + profile-specific fields (PublicProfile: bio/visible; InstructorProfile: bio/experience/domains/socialLinks), creates PublicProfile if missing
+- [x] Added `updateMyAvatar()` server action — Zod-validated, base64 upload → storage → User.avatarUrl update, 5MB limit, JPEG/PNG/WebP/GIF
+- [x] Created `src/components/profile/profile-actions.tsx` — client component with ownership detection (useSession), "Edit profile" button (owner-only), "Share" button (copies correct URL to clipboard), full edit modal (avatar upload, name, bio, visibility toggle for students, experience/domains/social links for instructors)
+- [x] Updated `src/components/layout/header.tsx` — added "Profile" link (CircleUser icon) to user-menu dropdown, routes to `/instructors/[id]` for instructors or `/u/[username]` for students
+- [x] Updated `src/components/layout/mobile-menu.tsx` — added "Profile" link to mobile drawer auth section
+- [x] Modified `/u/[username]` page — imports ProfileActions, server-side session check passes `isOwner` to component, profile URL = `/u/{username}`
+- [x] Modified `/instructors/[id]` page — imports ProfileActions, server-side session check, profile URL = `/instructors/{id}`
+- [x] Exported new schemas from `src/lib/validations/index.ts`
+- [x] TypeScript strict compilation — zero errors
+- [x] `npx next build` — passes (55 routes, zero errors)
+- [x] CHANGELOG.md updated
+- [x] PROJECT_MAP.md updated
+
+## Bug Fix: Dashboard Routing — Server-Side Role-Based Redirect (COMPLETE)
+
+- [x] Root cause identified: `/dashboard/page.tsx` was `"use client"`, unconditionally rendered Student dashboard; header, mobile menu, sidebar all hardcoded `href="/dashboard"`
+- [x] Extracted student dashboard UI into `src/components/dashboard/student-dashboard.tsx` client component
+- [x] Converted `src/app/dashboard/page.tsx` to Server Component with role-based redirect (ADMIN → `/dashboard/admin`, INSTRUCTOR → `/dashboard/instructor`, VOLUNTEER → `/dashboard/volunteer`, else Student)
+- [x] TypeScript strict compilation — zero errors
+- [x] `npx next build` — passes (55 routes, zero errors)
+- [x] CHANGELOG.md updated
+- [x] PROJECT_MAP.md updated
+
+## Phase 12: Financial Policy Engine (COMPLETE)
+
+- [x] **Q1 rule contradiction identified and resolved** — enrollment auto-activation on wallet debit PRESERVED. Rule 1 applies only to new flows (promo code purchases need admin approval). User confirmed: "Transferring funds to the platform's wallet requires admin approval, but as long as you have the money, the course purchase is automatically confirmed."
+- [x] New enums: `CommissionScope { GLOBAL, INSTRUCTOR, REFERRAL }`, `PromoPurchaseStatus { PENDING_APPROVAL, APPROVED, REJECTED }`
+- [x] `CommissionRule` model — scope, instructorId?, rate (Decimal 5,4), effectiveFrom, effectiveTo?, createdByUserId; supports temporal versioning
+- [x] `PromoCodePricingSetting` model — baseFee (Decimal 10,2, default 2), perHourFee (Decimal 10,2, default 0.5), updatedByUserId
+- [x] `PromoCodeValidityTier` model — label, months (Decimal), multiplier (Decimal 5,2), sortOrder, isActive; has-many PromoCodePurchase
+- [x] `PromoCodePurchase` model — instructorId→User, courseId→Course, validityTierId→PromoCodeValidityTier, studentCount, packagePrice (server-computed), status (PENDING_APPROVAL/APPROVED/REJECTED), reviewedByUserId?, rejectionReason?, reviewedAt?
+- [x] Added relations to User (promoPurchases, reviewedPromoPurchases) and Course (promoPurchases)
+- [x] Migration `20260727200254_add_financial_policy_engine` applied
+- [x] `src/lib/services/commission.ts` — `resolveCommissionRate(scope, instructorId?, asOf)`, `resolveTransactionCommission(instructorId, isReferral, asOf)`, `createCommissionRule(params)` — precedence: INSTRUCTOR override > REFERRAL > GLOBAL
+- [x] `src/lib/services/promo-pricing.ts` — `calculatePromoPackagePrice(input)`, `getActiveValidityTiers()`, `getPricingSettings()` — formula: [base_fee + (per_hour_fee × course_hours)] × student_count × validity_multiplier
+- [x] `src/lib/validations/financial-policy.ts` — Zod schemas for commission rules, pricing settings, validity tiers, promo purchases
+- [x] `src/lib/authorization.ts` — added `commission.manage`, `promo.pricing.manage`, `promo.purchase.create`, `promo.purchase.approve`, `promo.purchase.reject`
+- [x] Seed data: GLOBAL 30% commission, REFERRAL 15%, baseFee=2, perHourFee=0.5, 5 validity tiers (1mo/3mo/6mo/12mo + custom 2-week)
+- [x] `src/actions/verify-financial-policy.ts` — 10 unit tests for promo pricing formula + commission resolution
+- [x] `src/app/dev/verify-financial-policy/page.tsx` — verification page
+- [x] TypeScript strict compilation — zero errors
+- [x] `npx next build` — passes (56 routes, zero errors)
+
+## Phase 15: Super Admin Dashboard (COMPLETE)
+
+- [x] **Super Admin route separation** — `/dashboard/super-admin` is completely separate from `/dashboard/admin`, with its own layout, sidebar, and purple accent color scheme
+- [x] `src/lib/authorization.ts` — 6 new SUPER_ADMIN-only actions: `superadmin.admin.manage`, `superadmin.audit.export`, `superadmin.reports.generate`, `superadmin.analytics.view`, `superadmin.certificates.registry`, `superadmin.volunteer.oversight`
+- [x] `prisma/schema.prisma` — added FK relations to CommissionRule (instructor→User via `CommissionRuleInstructor`, createdBy→User via `CommissionRuleCreator`)
+- [x] `src/actions/super-admin.ts` — listAdmins, getAdminActivity, promoteToAdmin, demoteFromAdmin, listAllCertificates, getCertificateStats, listCommitteesWithHeads, appointHeadOfVolunteers, removeHeadOfVolunteers, createCommitteeForSuperAdmin, deleteCommitteeForSuperAdmin, listCommissionRules, createCommissionRuleForSuperAdmin, updatePricingSettingsForSuperAdmin, getPricingSettingsForSuperAdmin, listValidityTiersForSuperAdmin, createValidityTierForSuperAdmin, updateValidityTierForSuperAdmin, deleteValidityTierForSuperAdmin
+- [x] `src/actions/reports.ts` — generatePlatformOverviewReport, generateInstructorReport, generateCourseReport, generateFinancialReport, generateCommunityReport — all return base64 PDF
+- [x] `src/actions/analytics.ts` — getGrowthTrends, getRevenueTrends, getEngagementTrends, getPlatformHealthMetrics
+- [x] `src/lib/pdf/reports.ts` — createPdfDocument, addHeader, addTable, addBarChart, addFooter, formatCurrency, formatDate utilities
+- [x] `src/components/layout/super-admin-sidebar.tsx` — 8-item nav (Overview, Admin Management, Audit Log, Financial Policy, Certificates, Volunteer Oversight, Reports, Analytics) with purple accent
+- [x] `src/app/dashboard/super-admin/layout.tsx` — server-side SUPER_ADMIN check + redirect to `/dashboard/admin` for non-SUPER_ADMIN
+- [x] `src/app/dashboard/super-admin/page.tsx` — overview dashboard with health metrics, stat cards, recent admin activity feed, quick links
+- [x] `src/app/dashboard/super-admin/admin-management/page.tsx` — admin account management table, view activity modal, promote/demote controls
+- [x] `src/app/dashboard/super-admin/audit-log/page.tsx` — full audit log with all filters, expandable JSON details, CSV export, pagination
+- [x] `src/app/dashboard/super-admin/financial-policy/page.tsx` — tabbed (Commission Rules / Pricing Settings / Validity Tiers) with CRUD forms
+- [x] `src/app/dashboard/super-admin/certificates/page.tsx` — certificate registry with search/filter, stats cards, paginated table
+- [x] `src/app/dashboard/super-admin/volunteer-oversight/page.tsx` — Head of Volunteers appoint/remove, committee CRUD cards
+- [x] `src/app/dashboard/super-admin/reports/page.tsx` — 5 report cards (Platform Overview, Instructor, Course, Financial, Community), date range picker, PDF preview iframe, download button
+- [x] `src/app/dashboard/super-admin/analytics/page.tsx` — growth/revenue/engagement mini-charts, platform health metrics, 7/30/90 day selector
+- [x] **Authorization enforced** — `requireSuperAdminSession()` checks `can(user, "admin.audit.view")` which maps to SUPER_ADMIN-only; layout also checks server-side and redirects non-SUPER_ADMIN
+- [x] **No direct service imports from client** — all DB access routed through `"use server"` actions (fixed promo-pricing dynamic import in financial-policy page)
+- [x] TypeScript strict compilation — zero errors
+- [x] `npx next build` — passes (62 routes, zero errors)
+
+## Phase 16: Admin Dashboard (COMPLETE)
+
+- [x] **Admin layout auth guard** — `src/app/dashboard/admin/layout.tsx` server-side check for `admin.users.manage`; redirects non-admins to `/dashboard`
+- [x] **Security fix** — `grantUserRole`/`revokeUserRole` now check ROLE_HIERARCHY: Admin cannot grant/revoke SUPER_ADMIN or roles at/above their own level
+- [x] **Unified approval queue** — `getUnifiedApprovalQueue` aggregates TopUpRequest, PayoutRequest, Course PENDING_REVIEW, RoleApplication INSTRUCTOR, PromoCodePurchase into single feed
+- [x] **Promo purchase approve/reject** — `approvePromoPurchase`/`rejectPromoPurchase` with notification + audit log
+- [x] **Course featuring** — `featureCourse`/`unfeatureCourse` actions; `Course.isFeatured` field added via migration
+- [x] **Admin commission bound** — `PlatformSetting("admin_max_commission_rate")` (default 0.5); `createInstructorCommissionOverride` validates rate ≤ max
+- [x] **Certificate viewer** — `listCertificatesForAdmin` with stats, search, pagination
+- [x] **Instructor list** — `listInstructorsForAdmin` with course counts
+- [x] **Affiliate list** — `listAffiliates` with wallet balance, enrollment count, referral count
+- [x] `src/actions/admin.ts` — dashboard stats updated (pendingPromoPurchases, pendingInstructorApps)
+- [x] `src/components/layout/sidebar.tsx` — ADMIN_NAV updated: Approval Queue, Commission, Certificates, Volunteer Oversight, Affiliates
+- [x] `src/app/dashboard/admin/approval-queue/page.tsx` — unified queue with type badges, filter tabs, inline approve/reject
+- [x] `src/app/dashboard/admin/commission/page.tsx` — current max rate display, rules table, instructor override modal (bounded)
+- [x] `src/app/dashboard/admin/certificates/page.tsx` — read-only certificate viewer with stats
+- [x] `src/app/dashboard/admin/volunteer-oversight/page.tsx` — operational committee view with expandable members
+- [x] `src/app/dashboard/admin/affiliates/page.tsx` — paginated affiliate table with search
+- [x] `src/app/dashboard/admin/courses/page.tsx` — updated with feature/unfeature toggle on PUBLISHED courses
+- [x] `src/app/dashboard/admin/page.tsx` — updated health indicators: all link to approval queue, include promo purchase + instructor app counts
+- [x] `prisma/schema.prisma` — added `isFeatured Boolean @default(false)` to Course model
+- [x] `prisma/seed.ts` — seeded `admin_max_commission_rate` PlatformSetting (default 0.5)
+- [x] Migration `20260727211009_add_course_featured_and_admin_commission_bound` applied
+- [x] `src/lib/services/notification.ts` — added `promo_purchase_approved`, `promo_purchase_rejected` notification types
+- [x] TypeScript strict compilation — zero errors
+- [x] `npx next build` — passes (64 routes including all new admin pages)
+
+## Approval Queue Deep-Links (COMPLETE)
+
+- [x] `getQueueItemDetail` server action in `src/actions/admin.ts` — fetches full context per type: TopUpRequest (user wallet, recent history), PayoutRequest (earnings ledger, payout history), Course (syllabus, reviews, instructor profile), InstructorApplication (payload, existing profile), PromoPurchase (pricing breakdown, course details)
+- [x] `QueueItemDetail` type exported for client consumption
+- [x] `/dashboard/admin/approval-queue/[type]/[id]/page.tsx` — type-specific detail pages: TopUp shows wallet balance + receipt + history; Payout shows earnings ledger + previous payouts; Course shows syllabus + reviews + instructor profile; Instructor Application shows full payload + CV link; Promo Purchase shows pricing formula breakdown
+- [x] Queue page Eye icon updated to link to detail pages (`/dashboard/admin/approval-queue/{type}/{id}`)
+- [x] "View" button for COURSE_REVIEW also updated to detail page
+- [x] Detail pages include inline approve/reject with redirect back to queue
+- [x] TypeScript strict compilation — zero errors
+- [x] `npx next build` — passes (65 routes)
+
+## Open Questions (from Architecture Plan)
+
+**ALL RESOLVED as of 2026-07-23.**
+
+| # | Question | Status | Decision |
+|---|---|---|---|
+| Q1 | Enrollment approval trigger | **RESOLVED** | Automatic activation — instant ACTIVE on wallet debit, no admin approval gate |
+| Q2 | Affiliate approval requirement | **RESOLVED** | Requires admin approval via shared RoleApplication entity |
+| Q3 | Currency display format | **RESOLVED** | Always "{amount} EGP" via shared formatPrice() utility, Unicode directional isolation in RTL |
+| Q4 | Video storage provider | **RESOLVED** | Local filesystem behind abstracted StorageProvider interface |
+| Q5 | Redis requirement | **RESOLVED** | Accepted — docker-compose brings it up alongside Postgres |
+| Q6 | Email provider | **RESOLVED** | Abstract NotificationTransport interface + ConsoleLogTransport for dev; real provider not yet wired (known gap) |
+| Q7 | Capstone rubric structure | **RESOLVED** | Simple numeric scale (1-5) per criterion via RubricCriterion table |

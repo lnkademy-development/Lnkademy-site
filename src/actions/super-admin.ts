@@ -1,0 +1,540 @@
+"use server";
+
+import { auth } from "@/lib/auth";
+import { headers } from "next/headers";
+import { db } from "@/lib/db";
+import { can, getUserWithRoles } from "@/lib/authorization";
+import { createAuditLog } from "@/lib/services/audit";
+import { createNotification } from "@/lib/services/notification";
+
+async function requireSuperAdminSession() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!can(user, "admin.audit.view")) throw new Error("FORBIDDEN: Super Admin role required");
+  return { userId: session.user.id, user };
+}
+
+// ─── Admin Management ────────────────────────────────────
+
+export async function listAdmins() {
+  await requireSuperAdminSession();
+
+  const admins = await db.roleAssignment.findMany({
+    where: {
+      role: { in: ["ADMIN", "SUPER_ADMIN"] },
+      revokedAt: null,
+    },
+    include: {
+      user: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          avatarUrl: true,
+          createdAt: true,
+        },
+      },
+      grantedBy: {
+        select: { id: true, name: true },
+      },
+    },
+    orderBy: { grantedAt: "desc" },
+  });
+
+  const adminIds = admins.map((a) => a.userId);
+
+  const auditCounts = await db.auditLog.groupBy({
+    by: ["actorUserId"],
+    where: { actorUserId: { in: adminIds } },
+    _count: { id: true },
+  });
+
+  const countMap = new Map(auditCounts.map((a) => [a.actorUserId, a._count.id]));
+
+  return admins.map((a) => ({
+    ...a,
+    actionsCount: countMap.get(a.userId) ?? 0,
+  }));
+}
+
+export async function getAdminActivity(adminUserId: string, page: number = 1, pageSize: number = 30) {
+  await requireSuperAdminSession();
+
+  const [logs, total] = await Promise.all([
+    db.auditLog.findMany({
+      where: { actorUserId: adminUserId },
+      include: {
+        actor: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: pageSize,
+      skip: (page - 1) * pageSize,
+    }),
+    db.auditLog.count({ where: { actorUserId: adminUserId } }),
+  ]);
+
+  return { logs, total, page, pageSize, totalPages: Math.ceil(total / pageSize) };
+}
+
+export async function promoteToAdmin(userId: string) {
+  const { userId: superAdminId } = await requireSuperAdminSession();
+
+  const targetUser = await db.user.findUnique({ where: { id: userId } });
+  if (!targetUser) throw new Error("NOT_FOUND: User not found");
+
+  const existing = await db.roleAssignment.findFirst({
+    where: { userId, role: "ADMIN", revokedAt: null },
+  });
+  if (existing) throw new Error("CONFLICT: User already has ADMIN role");
+
+  const assignment = await db.roleAssignment.create({
+    data: {
+      userId,
+      role: "ADMIN",
+      scopeType: "GLOBAL",
+      grantedByUserId: superAdminId,
+      notes: "Promoted to Admin by Super Admin",
+    },
+  });
+
+  await createNotification({
+    userId,
+    type: "role_granted",
+    title: "Admin Role Granted",
+    body: "You have been granted the Admin role by a Super Admin.",
+    link: "/dashboard/admin",
+  });
+
+  await createAuditLog({
+    actorUserId: superAdminId,
+    action: "superadmin.admin.promote",
+    targetType: "RoleAssignment",
+    targetId: assignment.id,
+    details: { userId, role: "ADMIN" },
+  });
+
+  return assignment;
+}
+
+export async function demoteFromAdmin(roleAssignmentId: string) {
+  const { userId: superAdminId } = await requireSuperAdminSession();
+
+  const assignment = await db.roleAssignment.findUnique({ where: { id: roleAssignmentId } });
+  if (!assignment) throw new Error("NOT_FOUND: Role assignment not found");
+  if (assignment.revokedAt) throw new Error("CONFLICT: Role already revoked");
+  if (assignment.role === "SUPER_ADMIN") throw new Error("FORBIDDEN: Cannot demote a Super Admin");
+
+  await db.roleAssignment.update({
+    where: { id: roleAssignmentId },
+    data: { revokedAt: new Date() },
+  });
+
+  await createNotification({
+    userId: assignment.userId,
+    type: "role_revoked",
+    title: "Admin Role Revoked",
+    body: "Your Admin role has been revoked by a Super Admin.",
+    link: "/dashboard",
+  });
+
+  await createAuditLog({
+    actorUserId: superAdminId,
+    action: "superadmin.admin.demote",
+    targetType: "RoleAssignment",
+    targetId: roleAssignmentId,
+    details: { userId: assignment.userId, role: assignment.role },
+  });
+}
+
+// ─── Certificate Registry ────────────────────────────────
+
+export async function listAllCertificates(filters: {
+  userId?: string;
+  courseId?: string;
+  startDate?: string;
+  endDate?: string;
+  page?: number;
+  pageSize?: number;
+} = {}) {
+  await requireSuperAdminSession();
+
+  const { userId, courseId, startDate, endDate, page = 1, pageSize = 30 } = filters;
+
+  const where = {
+    ...(userId ? { userId } : {}),
+    ...(courseId ? { courseId } : {}),
+    ...(startDate || endDate
+      ? {
+          issuedAt: {
+            ...(startDate ? { gte: new Date(startDate) } : {}),
+            ...(endDate ? { lte: new Date(endDate + "T23:59:59.999Z") } : {}),
+          },
+        }
+      : {}),
+  };
+
+  const [certificates, total] = await Promise.all([
+    db.certificate.findMany({
+      where,
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+        course: {
+          select: {
+            id: true,
+            title: true,
+            instructor: { select: { id: true, name: true } },
+          },
+        },
+      },
+      orderBy: { issuedAt: "desc" },
+      take: pageSize,
+      skip: (page - 1) * pageSize,
+    }),
+    db.certificate.count({ where }),
+  ]);
+
+  return { certificates, total, page, pageSize, totalPages: Math.ceil(total / pageSize) };
+}
+
+export async function getCertificateStats() {
+  await requireSuperAdminSession();
+
+  const [total, thisMonth, byCourse] = await Promise.all([
+    db.certificate.count(),
+    db.certificate.count({
+      where: {
+        issuedAt: { gte: new Date(new Date().getFullYear(), new Date().getMonth(), 1) },
+      },
+    }),
+    db.certificate.groupBy({
+      by: ["courseId"],
+      _count: { id: true },
+      orderBy: { _count: { id: "desc" } },
+      take: 10,
+    }),
+  ]);
+
+  const courseIds = byCourse.map((c) => c.courseId);
+  const courses = await db.course.findMany({
+    where: { id: { in: courseIds } },
+    select: { id: true, title: true },
+  });
+  const courseMap = new Map(courses.map((c) => [c.id, c.title]));
+
+  return {
+    total,
+    thisMonth,
+    topCourses: byCourse.map((c) => ({
+      courseId: c.courseId,
+      courseTitle: courseMap.get(c.courseId) ?? "Unknown",
+      count: c._count.id,
+    })),
+  };
+}
+
+// ─── Volunteer Oversight ─────────────────────────────────
+
+export async function listCommitteesWithHeads() {
+  await requireSuperAdminSession();
+
+  const committees = await db.committee.findMany({
+    include: {
+      head: { select: { id: true, name: true, email: true } },
+      viceHead: { select: { id: true, name: true, email: true } },
+      _count: { select: { members: true, tasks: true } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  const headOfVolunteers = await db.roleAssignment.findFirst({
+    where: { role: "HEAD_OF_VOLUNTEERS", revokedAt: null },
+    include: {
+      user: { select: { id: true, name: true, email: true } },
+    },
+  });
+
+  return { committees, headOfVolunteers };
+}
+
+export async function appointHeadOfVolunteers(userId: string) {
+  const { userId: superAdminId } = await requireSuperAdminSession();
+
+  const targetUser = await db.user.findUnique({ where: { id: userId } });
+  if (!targetUser) throw new Error("NOT_FOUND: User not found");
+
+  const existing = await db.roleAssignment.findFirst({
+    where: { role: "HEAD_OF_VOLUNTEERS", revokedAt: null },
+  });
+  if (existing) throw new Error("CONFLICT: A Head of Volunteers already exists. Remove them first.");
+
+  const volunteerRole = await db.roleAssignment.findFirst({
+    where: { userId, role: "VOLUNTEER", revokedAt: null },
+  });
+  if (!volunteerRole) {
+    await db.roleAssignment.create({
+      data: {
+        userId,
+        role: "VOLUNTEER",
+        scopeType: "GLOBAL",
+        grantedByUserId: superAdminId,
+      },
+    });
+  }
+
+  const assignment = await db.roleAssignment.create({
+    data: {
+      userId,
+      role: "HEAD_OF_VOLUNTEERS",
+      scopeType: "GLOBAL",
+      grantedByUserId: superAdminId,
+      notes: "Appointed Head of Volunteers by Super Admin",
+    },
+  });
+
+  await createNotification({
+    userId,
+    type: "role_granted",
+    title: "Head of Volunteers Appointed",
+    body: "You have been appointed as Head of Volunteers by a Super Admin.",
+    link: "/dashboard/volunteer",
+  });
+
+  await createAuditLog({
+    actorUserId: superAdminId,
+    action: "superadmin.volunteer.head_appoint",
+    targetType: "RoleAssignment",
+    targetId: assignment.id,
+    details: { userId, role: "HEAD_OF_VOLUNTEERS" },
+  });
+
+  return assignment;
+}
+
+export async function removeHeadOfVolunteers(roleAssignmentId: string) {
+  const { userId: superAdminId } = await requireSuperAdminSession();
+
+  const assignment = await db.roleAssignment.findUnique({ where: { id: roleAssignmentId } });
+  if (!assignment) throw new Error("NOT_FOUND: Role assignment not found");
+  if (assignment.revokedAt) throw new Error("CONFLICT: Role already revoked");
+  if (assignment.role !== "HEAD_OF_VOLUNTEERS") throw new Error("FORBIDDEN: Not a Head of Volunteers assignment");
+
+  await db.roleAssignment.update({
+    where: { id: roleAssignmentId },
+    data: { revokedAt: new Date() },
+  });
+
+  await createNotification({
+    userId: assignment.userId,
+    type: "role_revoked",
+    title: "Head of Volunteers Removed",
+    body: "Your Head of Volunteers role has been removed by a Super Admin.",
+    link: "/dashboard/volunteer",
+  });
+
+  await createAuditLog({
+    actorUserId: superAdminId,
+    action: "superadmin.volunteer.head_remove",
+    targetType: "RoleAssignment",
+    targetId: roleAssignmentId,
+    details: { userId: assignment.userId },
+  });
+}
+
+export async function createCommitteeForSuperAdmin(name: string, description?: string) {
+  const { userId: superAdminId } = await requireSuperAdminSession();
+
+  const committee = await db.committee.create({
+    data: {
+      name,
+      description: description ?? null,
+    },
+  });
+
+  await createAuditLog({
+    actorUserId: superAdminId,
+    action: "superadmin.committee.create",
+    targetType: "Committee",
+    targetId: committee.id,
+    details: { name },
+  });
+
+  return committee;
+}
+
+export async function deleteCommitteeForSuperAdmin(committeeId: string) {
+  const { userId: superAdminId } = await requireSuperAdminSession();
+
+  const committee = await db.committee.findUnique({
+    where: { id: committeeId },
+    include: { _count: { select: { members: true, tasks: true } } },
+  });
+  if (!committee) throw new Error("NOT_FOUND: Committee not found");
+  if (committee._count.members > 0) throw new Error("CONFLICT: Committee has members. Remove them first.");
+  if (committee._count.tasks > 0) throw new Error("CONFLICT: Committee has tasks. Delete them first.");
+
+  await db.committee.delete({ where: { id: committeeId } });
+
+  await createAuditLog({
+    actorUserId: superAdminId,
+    action: "superadmin.committee.delete",
+    targetType: "Committee",
+    targetId: committeeId,
+    details: { name: committee.name },
+  });
+}
+
+// ─── Financial Policy Management ─────────────────────────
+
+export async function listCommissionRules() {
+  await requireSuperAdminSession();
+
+  return db.commissionRule.findMany({
+    include: {
+      createdBy: { select: { id: true, name: true } },
+      instructor: { select: { id: true, name: true } },
+    },
+    orderBy: { effectiveFrom: "desc" },
+  });
+}
+
+export async function createCommissionRuleForSuperAdmin(params: {
+  scope: "GLOBAL" | "INSTRUCTOR" | "REFERRAL";
+  instructorId?: string;
+  rate: number;
+  effectiveFrom?: string;
+}) {
+  const { userId: superAdminId } = await requireSuperAdminSession();
+
+  const { createCommissionRule } = await import("@/lib/services/commission");
+
+  const ruleId = await createCommissionRule({
+    scope: params.scope,
+    instructorId: params.instructorId,
+    rate: params.rate,
+    effectiveFrom: params.effectiveFrom ? new Date(params.effectiveFrom) : undefined,
+    createdByUserId: superAdminId,
+  });
+
+  await createAuditLog({
+    actorUserId: superAdminId,
+    action: "superadmin.commission.create",
+    targetType: "CommissionRule",
+    targetId: ruleId,
+    details: { scope: params.scope, rate: params.rate, instructorId: params.instructorId },
+  });
+
+  return ruleId;
+}
+
+export async function updatePricingSettingsForSuperAdmin(params: {
+  baseFee: number;
+  perHourFee: number;
+}) {
+  const { userId: superAdminId } = await requireSuperAdminSession();
+
+  const existing = await db.promoCodePricingSetting.findFirst();
+  if (existing) {
+    await db.promoCodePricingSetting.update({
+      where: { id: existing.id },
+      data: {
+        baseFee: params.baseFee,
+        perHourFee: params.perHourFee,
+        updatedByUserId: superAdminId,
+      },
+    });
+  } else {
+    await db.promoCodePricingSetting.create({
+      data: {
+        baseFee: params.baseFee,
+        perHourFee: params.perHourFee,
+        updatedByUserId: superAdminId,
+      },
+    });
+  }
+
+  await createAuditLog({
+    actorUserId: superAdminId,
+    action: "superadmin.pricing.update",
+    targetType: "PromoCodePricingSetting",
+    targetId: existing?.id ?? "new",
+    details: { baseFee: params.baseFee, perHourFee: params.perHourFee },
+  });
+}
+
+export async function getPricingSettingsForSuperAdmin() {
+  await requireSuperAdminSession();
+  return db.promoCodePricingSetting.findFirst();
+}
+
+export async function listValidityTiersForSuperAdmin() {
+  await requireSuperAdminSession();
+  return db.promoCodeValidityTier.findMany({ orderBy: { sortOrder: "asc" } });
+}
+
+export async function createValidityTierForSuperAdmin(params: {
+  label: string;
+  months: number;
+  multiplier: number;
+  sortOrder?: number;
+}) {
+  const { userId: superAdminId } = await requireSuperAdminSession();
+
+  const tier = await db.promoCodeValidityTier.create({
+    data: {
+      label: params.label,
+      months: params.months,
+      multiplier: params.multiplier,
+      sortOrder: params.sortOrder ?? 0,
+    },
+  });
+
+  await createAuditLog({
+    actorUserId: superAdminId,
+    action: "superadmin.tier.create",
+    targetType: "PromoCodeValidityTier",
+    targetId: tier.id,
+    details: { label: params.label, months: params.months, multiplier: params.multiplier },
+  });
+
+  return tier;
+}
+
+export async function updateValidityTierForSuperAdmin(
+  tierId: string,
+  params: { label?: string; months?: number; multiplier?: number; sortOrder?: number; isActive?: boolean }
+) {
+  const { userId: superAdminId } = await requireSuperAdminSession();
+
+  const tier = await db.promoCodeValidityTier.update({
+    where: { id: tierId },
+    data: params,
+  });
+
+  await createAuditLog({
+    actorUserId: superAdminId,
+    action: "superadmin.tier.update",
+    targetType: "PromoCodeValidityTier",
+    targetId: tierId,
+    details: params,
+  });
+
+  return tier;
+}
+
+export async function deleteValidityTierForSuperAdmin(tierId: string) {
+  const { userId: superAdminId } = await requireSuperAdminSession();
+
+  const purchases = await db.promoCodePurchase.count({ where: { validityTierId: tierId } });
+  if (purchases > 0) throw new Error("CONFLICT: Tier has existing purchases. Deactivate instead.");
+
+  await db.promoCodeValidityTier.delete({ where: { id: tierId } });
+
+  await createAuditLog({
+    actorUserId: superAdminId,
+    action: "superadmin.tier.delete",
+    targetType: "PromoCodeValidityTier",
+    targetId: tierId,
+  });
+}

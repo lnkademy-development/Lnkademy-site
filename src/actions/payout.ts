@@ -1,0 +1,209 @@
+"use server";
+
+import { auth } from "@/lib/auth";
+import { headers } from "next/headers";
+import { db } from "@/lib/db";
+import { can, getUserWithRoles } from "@/lib/authorization";
+import { createWalletEntry } from "@/lib/services/wallet";
+import { createAuditLog } from "@/lib/services/audit";
+import { createNotification } from "@/lib/services/notification";
+import { getNumberSetting } from "@/lib/services/settings";
+import { payoutReviewSchema, requestPayoutSchema, type PayoutReviewInput } from "@/lib/validations/wallet";
+import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+
+// ─── Session Helpers ───────────────────────────────────
+
+async function requireInstructorSession() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!can(user, "payout.request")) throw new Error("FORBIDDEN: Instructor role required");
+  return { userId: session.user.id, user };
+}
+
+async function requireAdminSession() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!can(user, "payout.approve")) throw new Error("FORBIDDEN: Admin role required");
+  return { userId: session.user.id, user };
+}
+
+// ─── Instructor: Request Payout ────────────────────────
+
+export async function requestPayout(input: { amount: number; paymentMethod: string; paymentDetails: string }) {
+  const { userId } = await requireInstructorSession();
+  const parsed = requestPayoutSchema.parse(input);
+
+  const { allowed } = await checkRateLimit(`payout:${userId}`, RATE_LIMITS.PAYOUT);
+  if (!allowed) throw new Error("RATE_LIMITED: Too many payout requests. Please wait.");
+
+  const minAmount = await getNumberSetting("min_payout_amount_egp", 500);
+  if (parsed.amount < minAmount) {
+    throw new Error(`CONFLICT: Minimum payout amount is ${minAmount} EGP`);
+  }
+
+  const wallet = await db.wallet.findUnique({ where: { userId } });
+  if (!wallet) throw new Error("NOT_FOUND: Wallet not found");
+
+  const walletBalance = Number(wallet.balance);
+  if (walletBalance < parsed.amount) {
+    throw new Error("INSUFFICIENT_BALANCE: Insufficient wallet balance for payout");
+  }
+
+  const slaDays = await getNumberSetting("payout_sla_days", 7);
+  const dueBy = new Date();
+  dueBy.setDate(dueBy.getDate() + slaDays);
+
+  const payoutRequest = await db.payoutRequest.create({
+    data: {
+      userId,
+      walletId: wallet.id,
+      amount: parsed.amount,
+      paymentMethod: parsed.paymentMethod,
+      paymentDetails: parsed.paymentDetails,
+      status: "PENDING_APPROVAL",
+      dueBy,
+    },
+  });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "payout.request",
+    targetType: "PayoutRequest",
+    targetId: payoutRequest.id,
+    details: { amount: parsed.amount, paymentMethod: parsed.paymentMethod, dueBy: dueBy.toISOString() },
+  });
+
+  await createNotification({
+    userId,
+    type: "payout_requested",
+    title: "Payout Requested",
+    body: `Your payout request for ${parsed.amount} EGP has been submitted. You will be notified once it is reviewed.`,
+    link: "/dashboard/payouts",
+  });
+
+  return payoutRequest;
+}
+
+// ─── Admin: Approve Payout Request ─────────────────────
+
+export async function approvePayoutRequest(input: PayoutReviewInput) {
+  const { userId: adminUserId } = await requireAdminSession();
+  const parsed = payoutReviewSchema.parse(input);
+
+  const payoutRequest = await db.payoutRequest.findUnique({
+    where: { id: parsed.payoutRequestId },
+  });
+  if (!payoutRequest) throw new Error("NOT_FOUND: Payout request not found");
+  if (payoutRequest.status !== "PENDING_APPROVAL") {
+    throw new Error(`CONFLICT: Cannot approve ${payoutRequest.status} request`);
+  }
+
+  // Debit wallet
+  const debitEntry = await createWalletEntry({
+    walletId: payoutRequest.walletId,
+    amount: -Number(payoutRequest.amount),
+    type: "PAYOUT",
+    description: `Payout processed for request`,
+    referenceType: "PayoutRequest",
+    referenceId: payoutRequest.id,
+    createdByUserId: adminUserId,
+    reason: `Payout approved by admin`,
+  });
+
+  await db.payoutRequest.update({
+    where: { id: parsed.payoutRequestId },
+    data: {
+      status: "APPROVED",
+      reviewedByUserId: adminUserId,
+      reviewedAt: new Date(),
+    },
+  });
+
+  await createAuditLog({
+    actorUserId: adminUserId,
+    action: "payout.approve",
+    targetType: "PayoutRequest",
+    targetId: parsed.payoutRequestId,
+    details: { amount: Number(payoutRequest.amount), userId: payoutRequest.userId, debitEntryId: debitEntry.id },
+  });
+
+  await createNotification({
+    userId: payoutRequest.userId,
+    type: "payout_approved",
+    title: "Payout Approved",
+    body: `Your payout request for ${Number(payoutRequest.amount)} EGP has been approved. The amount has been debited from your wallet.`,
+    link: "/dashboard/payouts",
+  });
+
+  return { payoutRequest, debitEntry };
+}
+
+// ─── Admin: Reject Payout Request ──────────────────────
+
+export async function rejectPayoutRequest(input: PayoutReviewInput) {
+  const { userId: adminUserId } = await requireAdminSession();
+  const parsed = payoutReviewSchema.parse(input);
+
+  if (!parsed.reason) throw new Error("VALIDATION: Rejection reason is required");
+
+  const payoutRequest = await db.payoutRequest.findUnique({
+    where: { id: parsed.payoutRequestId },
+  });
+  if (!payoutRequest) throw new Error("NOT_FOUND: Payout request not found");
+  if (payoutRequest.status !== "PENDING_APPROVAL") {
+    throw new Error(`CONFLICT: Cannot reject ${payoutRequest.status} request`);
+  }
+
+  await db.payoutRequest.update({
+    where: { id: parsed.payoutRequestId },
+    data: {
+      status: "REJECTED",
+      reviewedByUserId: adminUserId,
+      rejectionReason: parsed.reason,
+      reviewedAt: new Date(),
+    },
+  });
+
+  await createAuditLog({
+    actorUserId: adminUserId,
+    action: "payout.reject",
+    targetType: "PayoutRequest",
+    targetId: parsed.payoutRequestId,
+    details: { amount: Number(payoutRequest.amount), userId: payoutRequest.userId, reason: parsed.reason },
+  });
+
+  await createNotification({
+    userId: payoutRequest.userId,
+    type: "payout_rejected",
+    title: "Payout Rejected",
+    body: `Your payout request for ${Number(payoutRequest.amount)} EGP has been rejected. Reason: ${parsed.reason}`,
+    link: "/dashboard/payouts",
+  });
+
+  return payoutRequest;
+}
+
+// ─── Admin: List Pending Payout Requests ───────────────
+
+export async function getPendingPayoutRequests() {
+  await requireAdminSession();
+  return db.payoutRequest.findMany({
+    where: { status: "PENDING_APPROVAL" },
+    orderBy: { createdAt: "asc" },
+    include: { user: { select: { id: true, name: true, email: true, username: true } } },
+  });
+}
+
+// ─── Instructor: Get Own Payout Requests ───────────────
+
+export async function getMyPayoutRequests() {
+  const { userId } = await requireInstructorSession();
+  return db.payoutRequest.findMany({
+    where: { userId },
+    orderBy: { createdAt: "desc" },
+  });
+}
