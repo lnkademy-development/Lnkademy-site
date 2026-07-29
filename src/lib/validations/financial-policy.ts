@@ -48,13 +48,25 @@ export const deleteValidityTierSchema = z.object({
 
 export const purchasePromoCodeSchema = z.object({
   courseId: z.string().min(1),
+  courseHours: z.number().positive("Course hours must be positive"),
   validityTierId: z.string().min(1),
   studentCount: z.number().int().positive("Student count must be at least 1"),
+  proposedCode: z
+    .string()
+    .min(2, "Code must be at least 2 characters")
+    .max(30, "Code must be at most 30 characters")
+    .transform((s) => s.toUpperCase().replace(/[^A-Z0-9_-]/g, "")),
 });
 
 export const reviewPromoPurchaseSchema = z.object({
   promoPurchaseId: z.string().min(1),
   reason: z.string().min(1, "Reason is required").max(500).optional(),
+  editedCode: z
+    .string()
+    .min(2, "Code must be at least 2 characters")
+    .max(30, "Code must be at most 30 characters")
+    .transform((s) => s.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))
+    .optional(),
 });
 
 export const calculatePromoPriceSchema = z.object({

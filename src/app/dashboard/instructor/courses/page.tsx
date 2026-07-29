@@ -11,6 +11,7 @@ import {
   Archive,
   Edit,
   Star,
+  DollarSign,
 } from "lucide-react";
 import { getMyCourses } from "@/actions/instructor";
 
@@ -21,6 +22,7 @@ interface Course {
   status: string;
   enrolledCount: number;
   averageRating: number;
+  price: number | null;
   createdAt: Date;
 }
 
@@ -112,14 +114,20 @@ export default function InstructorCoursesPage() {
                     <Star className="w-3 h-3" />
                     {course.averageRating.toFixed(1)}
                   </span>
+                  <span className="flex items-center gap-1">
+                    <DollarSign className="w-3 h-3" />
+                    {course.price
+                      ? `${(Number(course.price) * course.enrolledCount).toLocaleString()} EGP`
+                      : "Free"}
+                  </span>
                 </div>
               </div>
               <Link
-                href={`/dashboard/instructor/courses/${course.id}/edit`}
+                href={`/dashboard/instructor/courses/${course.id}`}
                 className="flex items-center gap-2 px-3 py-2 border border-border rounded-lg text-sm text-text hover:bg-surface-muted transition-colors"
               >
                 <Edit className="w-4 h-4" />
-                Edit
+                Manage
               </Link>
             </div>
           ))}

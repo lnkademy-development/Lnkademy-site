@@ -2,7 +2,11 @@
 
 import { useState, useRef, useCallback, useEffect } from "react";
 import Link from "next/link";
-import { ChevronDown, Compass } from "lucide-react";
+import {
+  ChevronDown, Compass, TrendingUp, BookOpen, ArrowRight,
+  Globe, Smartphone, BarChart3, Brain, Palette, Briefcase,
+  Megaphone, Shield, Server, Database, Sparkles, Star,
+} from "lucide-react";
 import { getCategories } from "@/actions/category";
 
 interface MegaCategory {
@@ -12,6 +16,32 @@ interface MegaCategory {
   icon: string | null;
   _count: { courses: number };
 }
+
+const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+  Globe, Smartphone, BarChart3, Brain, Palette, Briefcase,
+  Megaphone, Shield, Server, Database,
+};
+
+function getIcon(name: string | null) {
+  if (!name) return BookOpen;
+  return ICON_MAP[name] ?? BookOpen;
+}
+
+const POPULAR_SEARCHES = [
+  { label: "Web Development", href: "/courses?category=web-development" },
+  { label: "Data Science", href: "/courses?category=data-science" },
+  { label: "AI & ML", href: "/courses?category=ai-machine-learning" },
+  { label: "Design", href: "/courses?category=design" },
+  { label: "Mobile", href: "/courses?category=mobile-development" },
+  { label: "Business", href: "/courses?category=business" },
+];
+
+const TRENDING_CATEGORIES = [
+  { label: "AI & Machine Learning", href: "/courses?category=ai-machine-learning", badge: "Hot" },
+  { label: "Web Development", href: "/courses?category=web-development", badge: "Popular" },
+  { label: "Data Science", href: "/courses?category=data-science", badge: null },
+  { label: "Mobile Development", href: "/courses?category=mobile-development", badge: null },
+];
 
 export function ExploreMegaMenu() {
   const [open, setOpen] = useState(false);
@@ -28,7 +58,7 @@ export function ExploreMegaMenu() {
       setCategories(cats);
       setLoaded(true);
     } catch {
-      // Silent fail — menu will show empty state
+      // Silent fail
     }
   }, [loaded]);
 
@@ -55,25 +85,17 @@ export function ExploreMegaMenu() {
   }, []);
 
   const toggleMenu = useCallback(() => {
-    if (open) {
-      setOpen(false);
-    } else {
-      openMenu();
-    }
+    if (open) setOpen(false);
+    else openMenu();
   }, [open, openMenu]);
 
-  // Keyboard handling
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    },
-    []
-  );
+  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
+      setOpen(false);
+      triggerRef.current?.focus();
+    }
+  }, []);
 
-  // Close on outside click
   useEffect(() => {
     if (!open) return;
     const handler = (e: MouseEvent) => {
@@ -90,7 +112,6 @@ export function ExploreMegaMenu() {
     return () => document.removeEventListener("mousedown", handler);
   }, [open]);
 
-  // Cleanup timeout on unmount
   useEffect(() => {
     return () => {
       if (closeTimeoutRef.current) clearTimeout(closeTimeoutRef.current);
@@ -114,7 +135,7 @@ export function ExploreMegaMenu() {
         }}
         aria-expanded={open}
         aria-haspopup="true"
-        className="flex items-center gap-1 text-sm font-medium text-text hover:text-primary transition-colors py-2"
+        className="flex items-center gap-1.5 text-sm font-semibold text-text hover:text-primary transition-colors py-2"
       >
         <Compass className="w-4 h-4" />
         Explore
@@ -129,51 +150,95 @@ export function ExploreMegaMenu() {
         <div
           ref={panelRef}
           role="menu"
-          aria-label="Explore categories"
+          aria-label="Explore courses and categories"
           onKeyDown={handleKeyDown}
           onMouseEnter={cancelClose}
           onMouseLeave={closeMenu}
-          className="absolute top-full left-1/2 -translate-x-1/2 mt-0 w-[560px] bg-surface border border-border rounded-b-lg shadow-xl z-50 py-5 px-6 animate-in fade-in slide-in-from-top-2 duration-150"
+          className="absolute top-full left-1/2 -translate-x-1/2 mt-0 w-[740px] bg-surface border border-border rounded-b-xl shadow-xl z-50 py-6 px-6 animate-in fade-in slide-in-from-top-2 duration-150"
         >
-          <div className="flex items-center gap-2 mb-4 pb-3 border-b border-border">
-            <Compass className="w-4 h-4 text-primary" />
-            <span className="text-sm font-semibold text-text">
-              Browse Categories
-            </span>
-          </div>
-
-          {categories.length === 0 ? (
-            <p className="text-sm text-text-muted py-4 text-center">
-              {loaded ? "No categories available yet." : "Loading..."}
-            </p>
-          ) : (
-            <div className="grid grid-cols-2 gap-1">
-              {categories.map((cat) => (
+          {/* ─── Trending strip ─────────────────────────── */}
+          <div className="mb-5 pb-4 border-b border-border">
+            <div className="flex items-center gap-2 mb-3">
+              <TrendingUp className="w-4 h-4 text-primary" />
+              <span className="text-xs font-semibold text-text-muted uppercase tracking-wider">
+                Trending Categories
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {TRENDING_CATEGORIES.map((cat) => (
                 <Link
-                  key={cat.id}
-                  href={`/courses?category=${cat.slug}`}
+                  key={cat.label}
+                  href={cat.href}
                   role="menuitem"
                   onClick={() => setOpen(false)}
-                  className="flex items-center justify-between px-3 py-2.5 rounded-md text-sm text-text hover:bg-primary/5 hover:text-primary transition-colors group"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary/5 rounded-full text-xs font-medium text-primary hover:bg-primary/10 transition-colors"
                 >
-                  <span className="font-medium">{cat.name}</span>
-                  <span className="text-xs text-text-muted group-hover:text-primary/70">
-                    {cat._count.courses} course
-                    {cat._count.courses !== 1 ? "s" : ""}
-                  </span>
+                  <Sparkles className="w-3 h-3" />
+                  {cat.label}
+                  {cat.badge && (
+                    <span className="text-[10px] px-1 py-0.5 bg-primary/10 rounded-full">
+                      {cat.badge}
+                    </span>
+                  )}
                 </Link>
               ))}
             </div>
-          )}
+          </div>
 
-          <div className="mt-4 pt-3 border-t border-border">
+          {/* ─── Categories grid ────────────────────────── */}
+          <div className="mb-4">
+            <div className="flex items-center gap-2 mb-3">
+              <Compass className="w-4 h-4 text-primary" />
+              <span className="text-xs font-semibold text-text-muted uppercase tracking-wider">
+                All Categories
+              </span>
+            </div>
+
+            {categories.length === 0 ? (
+              <p className="text-sm text-text-muted py-4 text-center">
+                {loaded ? "No categories available yet." : "Loading..."}
+              </p>
+            ) : (
+              <div className="grid grid-cols-3 gap-1">
+                {categories.map((cat) => {
+                  const Icon = getIcon(cat.icon);
+                  return (
+                    <Link
+                      key={cat.id}
+                      href={`/courses?category=${cat.slug}`}
+                      role="menuitem"
+                      onClick={() => setOpen(false)}
+                      className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-text hover:bg-primary/5 hover:text-primary transition-colors group"
+                    >
+                      <Icon className="w-4 h-4 text-text-muted group-hover:text-primary flex-shrink-0" />
+                      <div className="flex-1 min-w-0">
+                        <span className="font-medium truncate block">{cat.name}</span>
+                        <span className="text-[11px] text-text-muted">
+                          {cat._count.courses} course{cat._count.courses !== 1 ? "s" : ""}
+                        </span>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* ─── Bottom row ─────────────────────────────── */}
+          <div className="mt-4 pt-4 border-t border-border flex items-center justify-between">
+            <div className="flex items-center gap-3 text-xs text-text-muted">
+              <Star className="w-3.5 h-3.5" />
+              <span>Discover courses from expert instructors</span>
+            </div>
             <Link
               href="/courses"
               role="menuitem"
               onClick={() => setOpen(false)}
-              className="block text-center text-sm font-medium text-primary hover:text-primary/80 transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-dark transition-colors"
             >
-              View All Courses →
+              <BookOpen className="w-4 h-4" />
+              View All Courses
+              <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
         </div>

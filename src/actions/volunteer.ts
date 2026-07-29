@@ -321,6 +321,7 @@ export async function getMyVolunteerProfile() {
     where: { userId: session.user.id },
     include: {
       committee: true,
+      user: { select: { id: true, name: true, email: true, avatarUrl: true } },
     },
   });
 }
@@ -706,4 +707,63 @@ export async function getVolunteerDashboardSummary() {
     pointsBalance: profile.pointsBalance,
     recentTasks,
   };
+}
+
+// ─── Volunteer-Facing Committee Info ─────────────────────
+
+export async function getMyCommitteeInfo() {
+  const { userId } = await requireVolunteerSession();
+
+  const profile = await db.volunteerProfile.findUnique({
+    where: { userId },
+    include: {
+      committee: {
+        include: {
+          head: { select: { id: true, name: true, avatarUrl: true } },
+          viceHead: { select: { id: true, name: true, avatarUrl: true } },
+          _count: { select: { members: true, tasks: true } },
+        },
+      },
+    },
+  });
+
+  if (!profile) return null;
+  return profile.committee;
+}
+
+export async function getVolunteerCommitteeActivity(limit = 10) {
+  const { userId } = await requireVolunteerSession();
+
+  const profile = await db.volunteerProfile.findUnique({
+    where: { userId },
+    select: { committeeId: true },
+  });
+
+  if (!profile) return { recentTasks: [], recentPoints: [] };
+
+  const [recentTasks, recentPoints] = await Promise.all([
+    db.task.findMany({
+      where: { committeeId: profile.committeeId },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+      include: {
+        assignedTo: { select: { id: true, name: true } },
+        createdBy: { select: { id: true, name: true } },
+      },
+    }),
+    db.pointsLedgerEntry.findMany({
+      where: { volunteerProfile: { committeeId: profile.committeeId } },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+      include: {
+        volunteerProfile: {
+          include: { user: { select: { id: true, name: true } } },
+        },
+        task: { select: { id: true, title: true } },
+        awardedBy: { select: { id: true, name: true } },
+      },
+    }),
+  ]);
+
+  return { recentTasks, recentPoints };
 }

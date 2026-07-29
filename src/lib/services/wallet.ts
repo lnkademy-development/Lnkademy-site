@@ -33,7 +33,7 @@ export async function createWalletEntry(params: WalletOperationParams) {
         walletId: params.walletId,
         amount: params.amount,
         balanceAfter: newBalance,
-        type: params.type as "TOP_UP" | "ENROLLMENT_PURCHASE" | "ENROLLMENT_REFUND" | "ADMIN_ADJUSTMENT" | "INSTRUCTOR_EARNING" | "PAYOUT" | "SPONSORED_PLACEMENT" | "PROMO_DISCOUNT",
+        type: params.type as "TOP_UP" | "ENROLLMENT_PURCHASE" | "ENROLLMENT_REFUND" | "ADMIN_ADJUSTMENT" | "INSTRUCTOR_EARNING" | "PAYOUT" | "SPONSORED_PLACEMENT" | "PROMO_DISCOUNT" | "AFFILIATE_COMMISSION",
         referenceType: params.referenceType ?? null,
         referenceId: params.referenceId ?? null,
         description: params.description,
@@ -92,7 +92,7 @@ export async function getWalletLedger(walletId: string, options: {
   return db.walletLedgerEntry.findMany({
     where: {
       walletId,
-      ...(type ? { type: type as "TOP_UP" | "ENROLLMENT_PURCHASE" | "ENROLLMENT_REFUND" | "ADMIN_ADJUSTMENT" | "INSTRUCTOR_EARNING" | "PAYOUT" | "SPONSORED_PLACEMENT" | "PROMO_DISCOUNT" } : {}),
+      ...(type ? { type: type as "TOP_UP" | "ENROLLMENT_PURCHASE" | "ENROLLMENT_REFUND" | "ADMIN_ADJUSTMENT" | "INSTRUCTOR_EARNING" | "PAYOUT" | "SPONSORED_PLACEMENT" | "PROMO_DISCOUNT" | "AFFILIATE_COMMISSION" } : {}),
     },
     orderBy: { createdAt: "desc" },
     take: limit,

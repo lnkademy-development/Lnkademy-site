@@ -16,6 +16,8 @@ import {
   Clock,
   AlertCircle,
   BarChart3,
+  Palette,
+  Tag,
 } from "lucide-react";
 import { getInstructorDashboardSummary, getInstructorAnalytics, getInstructorEarnings } from "@/actions/instructor";
 import { formatPrice } from "@/lib/format";
@@ -132,13 +134,27 @@ export default function InstructorDashboardPage() {
           <div className="w-14 h-14 rounded-2xl bg-primary/15 flex items-center justify-center">
             <GraduationCap className="w-7 h-7 text-primary" />
           </div>
-          <div>
+          <div className="flex-1">
             <h1 className="text-2xl font-bold text-text">Instructor Dashboard</h1>
             <p className="text-sm text-text-muted mt-0.5">
               {summary?.totalCourses ?? 0} courses &middot; {summary?.totalEnrollments ?? 0} students &middot;{" "}
               {formatPrice(earnings?.totalEarnings ?? 0)} earned
             </p>
           </div>
+          <Link
+            href="/dashboard/instructor/promo-codes"
+            className="flex items-center gap-2 px-4 py-2 bg-primary/15 text-primary rounded-xl text-sm font-medium hover:bg-primary/25 transition-colors"
+          >
+            <Tag className="w-4 h-4" />
+            Promo Codes
+          </Link>
+          <Link
+            href="/dashboard/instructor/profile-customize"
+            className="flex items-center gap-2 px-4 py-2 bg-primary/15 text-primary rounded-xl text-sm font-medium hover:bg-primary/25 transition-colors"
+          >
+            <Palette className="w-4 h-4" />
+            Customize Profile
+          </Link>
         </div>
       </div>
 
@@ -357,6 +373,22 @@ export default function InstructorDashboardPage() {
               >
                 <TrendingUp className="w-5 h-5 text-primary" />
                 <span className="text-sm font-medium text-text">View Analytics</span>
+                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
+              </Link>
+              <Link
+                href="/dashboard/instructor/profile-customize"
+                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+              >
+                <Palette className="w-5 h-5 text-primary" />
+                <span className="text-sm font-medium text-text">Customize Profile</span>
+                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
+              </Link>
+              <Link
+                href="/dashboard/instructor/promo-codes/new"
+                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+              >
+                <Tag className="w-5 h-5 text-primary" />
+                <span className="text-sm font-medium text-text">Create Promo Code</span>
                 <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
               </Link>
             </div>

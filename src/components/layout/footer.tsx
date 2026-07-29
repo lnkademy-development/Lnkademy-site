@@ -56,18 +56,8 @@ export function Footer() {
             <h3 className="font-semibold text-text text-sm mb-3">Company</h3>
             <ul className="space-y-2 text-sm text-text-muted">
               <li>
-                <Link href="/about" className="hover:text-primary transition-colors">
-                  About
-                </Link>
-              </li>
-              <li>
                 <Link href="/for-instructors" className="hover:text-primary transition-colors">
                   For Instructors
-                </Link>
-              </li>
-              <li>
-                <Link href="/careers" className="hover:text-primary transition-colors">
-                  Careers
                 </Link>
               </li>
             </ul>

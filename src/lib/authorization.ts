@@ -68,6 +68,10 @@ export type Action =
   | "committee.member.approve"
   | "committee.member.remove"
   | "committee.view.all"
+  | "committee.member.add"
+  | "volunteer.register"
+  | "ambassador.manage"
+  | "volunteer.certificate.issue"
   // Notification
   | "notification.view.own"
   // Certificate
@@ -181,6 +185,10 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
   "committee.member.approve": { roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"], requireScope: "COMMITTEE" },
   "committee.member.remove": { roles: ["COMMITTEE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"], requireScope: "COMMITTEE" },
   "committee.view.all": { roles: ["HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
+  "committee.member.add": { roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"], requireScope: "COMMITTEE" },
+  "volunteer.register": { roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
+  "ambassador.manage": { roles: ["HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
+  "volunteer.certificate.issue": { roles: ["COMMITTEE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
 
   "notification.view.own": { roles: ["STUDENT", "INSTRUCTOR", "VOLUNTEER", "AFFILIATE", "ADMIN", "SUPER_ADMIN"] },
 

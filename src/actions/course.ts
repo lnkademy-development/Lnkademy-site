@@ -116,6 +116,8 @@ export async function updateCourse(input: UpdateCourseInput) {
       ...(parsed.language !== undefined && { language: parsed.language }),
       ...(parsed.thumbnailUrl !== undefined && { thumbnailUrl: parsed.thumbnailUrl }),
       ...(parsed.previewVideoUrl !== undefined && { previewVideoUrl: parsed.previewVideoUrl }),
+      ...(parsed.aiAssistantEnabled !== undefined && { aiAssistantEnabled: parsed.aiAssistantEnabled }),
+      ...(parsed.communityEnabled !== undefined && { communityEnabled: parsed.communityEnabled }),
       slug,
     },
   });
@@ -352,7 +354,8 @@ export async function getCoursesByInstructor(instructorId: string) {
     where: { instructorId },
     orderBy: { createdAt: "desc" },
     select: {
-      id: true, title: true, slug: true, status: true, enrolledCount: true, averageRating: true, createdAt: true,
+      id: true, title: true, slug: true, status: true, enrolledCount: true, averageRating: true,
+      price: true, isFeatured: true, aiAssistantEnabled: true, communityEnabled: true, createdAt: true,
     },
   });
 }
@@ -371,4 +374,60 @@ export async function getReviewStats(courseId: string) {
   });
 
   return { total, distribution };
+}
+
+export async function toggleCourseAiAssistant(courseId: string, enabled: boolean) {
+  const { userId, user } = await requireInstructorSession();
+  await assertCourseOwner(courseId, user);
+
+  const course = await db.course.update({
+    where: { id: courseId },
+    data: { aiAssistantEnabled: enabled },
+  });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "course.update",
+    targetType: "Course",
+    targetId: courseId,
+    details: { field: "aiAssistantEnabled", before: !enabled, after: enabled },
+  });
+
+  return course;
+}
+
+export async function toggleCourseCommunity(courseId: string, enabled: boolean) {
+  const { userId, user } = await requireInstructorSession();
+  await assertCourseOwner(courseId, user);
+
+  const course = await db.course.update({
+    where: { id: courseId },
+    data: { communityEnabled: enabled },
+  });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "course.update",
+    targetType: "Course",
+    targetId: courseId,
+    details: { field: "communityEnabled", before: !enabled, after: enabled },
+  });
+
+  return course;
+}
+
+export async function getCourseForInstructor(courseId: string) {
+  const { user } = await requireInstructorSession();
+  await assertCourseOwner(courseId, user);
+
+  const course = await db.course.findUnique({
+    where: { id: courseId },
+    include: {
+      category: { select: { id: true, name: true, slug: true } },
+      _count: { select: { modules: true, enrollments: true, reviews: true } },
+    },
+  });
+
+  if (!course) throw new Error("NOT_FOUND: Course not found");
+  return course;
 }

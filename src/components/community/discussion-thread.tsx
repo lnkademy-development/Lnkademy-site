@@ -44,9 +44,10 @@ interface DiscussionThreadProps {
   courseId: string;
   courseSlug: string;
   currentUserId: string;
+  instructorId?: string;
 }
 
-export function DiscussionThread({ courseId, courseSlug, currentUserId }: DiscussionThreadProps) {
+export function DiscussionThread({ courseId, courseSlug, currentUserId, instructorId }: DiscussionThreadProps) {
   const [channels, setChannels] = useState<Channel[]>([]);
   const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -162,6 +163,8 @@ export function DiscussionThread({ courseId, courseSlug, currentUserId }: Discus
               currentUserId={currentUserId}
               onReply={handleSendMessage}
               courseSlug={courseSlug}
+              isInstructor={instructorId ? msg.authorId === instructorId : false}
+              instructorId={instructorId}
             />
           ))
         )}

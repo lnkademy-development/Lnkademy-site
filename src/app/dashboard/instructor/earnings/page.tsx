@@ -19,6 +19,8 @@ interface EarningsData {
   totalEarnings: number;
   totalPaidOut: number;
   availableForPayout: number;
+  pendingPayoutAmount: number;
+  completedPayoutAmount: number;
   ledgerEntries: {
     id: string;
     amount: number;
@@ -129,10 +131,15 @@ export default function InstructorEarningsPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <div className="bg-surface border border-border rounded-lg p-4">
           <p className="text-xs font-medium text-text-muted uppercase mb-1">Available Balance</p>
           <p className="text-2xl font-bold text-green-600">{data?.availableForPayout.toFixed(2)} EGP</p>
+        </div>
+        <div className="bg-surface border border-border rounded-lg p-4">
+          <p className="text-xs font-medium text-text-muted uppercase mb-1">Pending Payouts</p>
+          <p className="text-2xl font-bold text-yellow-600">{data?.pendingPayoutAmount.toFixed(2)} EGP</p>
+          <p className="text-[10px] text-text-muted mt-0.5">Awaiting admin approval</p>
         </div>
         <div className="bg-surface border border-border rounded-lg p-4">
           <p className="text-xs font-medium text-text-muted uppercase mb-1">Total Earned</p>
@@ -140,7 +147,7 @@ export default function InstructorEarningsPage() {
         </div>
         <div className="bg-surface border border-border rounded-lg p-4">
           <p className="text-xs font-medium text-text-muted uppercase mb-1">Total Paid Out</p>
-          <p className="text-2xl font-bold text-text">{data?.totalPaidOut.toFixed(2)} EGP</p>
+          <p className="text-2xl font-bold text-text">{data?.completedPayoutAmount.toFixed(2)} EGP</p>
         </div>
       </div>
 

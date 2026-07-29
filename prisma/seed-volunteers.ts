@@ -1,9 +1,48 @@
 import "dotenv/config";
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, type Role, type ScopeType } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { hashPassword } from "better-auth/crypto";
 
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
 const db = new PrismaClient({ adapter });
+
+async function upsertAccount(userId: string, password: string) {
+  const existing = await db.account.findFirst({
+    where: { userId, providerId: "credential" },
+  });
+  if (!existing) {
+    const hashed = await hashPassword(password);
+    await db.account.create({
+      data: { userId, providerId: "credential", accountId: userId, password: hashed },
+    });
+  }
+}
+
+async function upsertUser(email: string, name: string, username: string, password: string) {
+  const user = await db.user.upsert({
+    where: { email },
+    update: {},
+    create: { email, name, username, emailVerified: true, locale: "en" },
+  });
+  await upsertAccount(user.id, password);
+
+  const existingWallet = await db.wallet.findUnique({ where: { userId: user.id } });
+  if (!existingWallet) {
+    await db.wallet.create({ data: { userId: user.id, balance: 0, currency: "EGP" } });
+  }
+  return user;
+}
+
+async function ensureRole(userId: string, role: Role, scopeType: ScopeType, scopeId: string | null, grantedByUserId: string) {
+  const existing = await db.roleAssignment.findFirst({
+    where: { userId, role, revokedAt: null, scopeType, scopeId: scopeId ?? undefined },
+  });
+  if (!existing) {
+    await db.roleAssignment.create({
+      data: { userId, role, scopeType, scopeId, grantedByUserId },
+    });
+  }
+}
 
 async function main() {
   console.log("Seeding committees, volunteers, tasks, and points...");
@@ -17,15 +56,40 @@ async function main() {
     return;
   }
 
-  const test3 = await db.user.findUnique({
-    where: { email: "test3@test.com" },
-    select: { id: true },
-  });
+  // ─── Create leadership test accounts ──────────────────
 
-  // Create committees
+  const headOfVolunteers = await upsertUser(
+    "hov@lnkademy.com", "Head of Volunteers", "head-of-volunteers", "Hov123!",
+  );
+  await ensureRole(headOfVolunteers.id, "HEAD_OF_VOLUNTEERS", "GLOBAL", null, superAdmin.id);
+
+  const committeeHead = await upsertUser(
+    "chead@lnkademy.com", "Committee Head", "committee-head", "Chead123!",
+  );
+  await ensureRole(committeeHead.id, "COMMITTEE_HEAD", "COMMITTEE", null, superAdmin.id);
+
+  const viceHead = await upsertUser(
+    "vicehead@lnkademy.com", "Vice Committee Head", "vice-committee-head", "Vice123!",
+  );
+  await ensureRole(viceHead.id, "COMMITTEE_VICE_HEAD", "COMMITTEE", null, superAdmin.id);
+
+  const volunteer2 = await upsertUser(
+    "volunteer@lnkademy.com", "Alice Volunteer", "alice-volunteer", "Vol123!",
+  );
+
+  const volunteer3 = await upsertUser(
+    "vol2@lnkademy.com", "Bob Volunteer", "bob-volunteer", "Vol2123!",
+  );
+
+  const test3 = await upsertUser(
+    "test3@test.com", "Test Volunteer", "test-volunteer", "Test123!",
+  );
+
+  // ─── Create committees ────────────────────────────────
+
   const eventsCommittee = await db.committee.upsert({
     where: { id: "seed-events-committee" },
-    update: {},
+    update: { headUserId: superAdmin.id },
     create: {
       id: "seed-events-committee",
       name: "Events Committee",
@@ -36,30 +100,50 @@ async function main() {
 
   const contentCommittee = await db.committee.upsert({
     where: { id: "seed-content-committee" },
-    update: {},
+    update: { headUserId: committeeHead.id, viceHeadUserId: viceHead.id },
     create: {
       id: "seed-content-committee",
       name: "Content Committee",
       description: "Creates educational content and tutorials",
-      headUserId: superAdmin.id,
+      headUserId: committeeHead.id,
+      viceHeadUserId: viceHead.id,
     },
   });
 
-  // Create volunteer profile for test3
-  let volunteerProfile = null;
-  if (test3) {
-    volunteerProfile = await db.volunteerProfile.upsert({
-      where: { userId: test3.id },
+  // ─── Volunteer profiles ───────────────────────────────
+
+  const eventsProfiles = [test3?.id, volunteer3.id].filter(Boolean);
+  const contentProfiles = [volunteer2.id];
+
+  for (const uid of eventsProfiles) {
+    if (!uid) continue;
+    const volunteerProfile = await db.volunteerProfile.upsert({
+      where: { userId: uid },
       update: {},
-      create: {
-        userId: test3.id,
-        committeeId: eventsCommittee.id,
-        pointsBalance: 150,
-      },
+      create: { userId: uid, committeeId: eventsCommittee.id, pointsBalance: 0 },
     });
+    await ensureRole(uid, "VOLUNTEER", "COMMITTEE", eventsCommittee.id, superAdmin.id);
+
+    if (uid === test3?.id) {
+      await db.volunteerProfile.update({
+        where: { userId: uid },
+        data: { pointsBalance: 150 },
+      });
+    }
   }
 
-  // Create tasks
+  for (const uid of contentProfiles) {
+    if (!uid) continue;
+    await db.volunteerProfile.upsert({
+      where: { userId: uid },
+      update: {},
+      create: { userId: uid, committeeId: contentCommittee.id, pointsBalance: 0 },
+    });
+    await ensureRole(uid, "VOLUNTEER", "COMMITTEE", contentCommittee.id, superAdmin.id);
+  }
+
+  // ─── Tasks ────────────────────────────────────────────
+
   const task1 = await db.task.upsert({
     where: { id: "seed-task-1" },
     update: {},
@@ -89,7 +173,7 @@ async function main() {
     },
   });
 
-  const task3 = await db.task.upsert({
+  await db.task.upsert({
     where: { id: "seed-task-3" },
     update: {},
     create: {
@@ -104,78 +188,57 @@ async function main() {
     },
   });
 
-  // Create points ledger entries
-  if (volunteerProfile) {
-    const existingEntry = await db.pointsLedgerEntry.findFirst({
-      where: {
-        volunteerProfileId: volunteerProfile.id,
-        taskId: task3.id,
-      },
-    });
+  await db.task.upsert({
+    where: { id: "seed-task-4" },
+    update: {},
+    create: {
+      id: "seed-task-4",
+      committeeId: contentCommittee.id,
+      title: "Create Social Media Content",
+      description: "Design graphics for upcoming event promotion",
+      pointValue: 60,
+      assignedToUserId: volunteer2.id,
+      status: "TO_DO",
+      createdByUserId: committeeHead.id,
+    },
+  });
 
-    if (!existingEntry) {
-      await db.pointsLedgerEntry.create({
-        data: {
-          volunteerProfileId: volunteerProfile.id,
-          amount: 75,
-          balanceAfter: 75,
-          type: "TASK_COMPLETION",
-          taskId: task3.id,
-          awardedByUserId: superAdmin.id,
-          reason: "Completed blog post task",
-        },
-      });
+  // ─── Points ledger entries ────────────────────────────
 
-      await db.pointsLedgerEntry.create({
-        data: {
-          volunteerProfileId: volunteerProfile.id,
-          amount: 50,
-          balanceAfter: 125,
-          type: "BONUS",
-          awardedByUserId: superAdmin.id,
-          reason: "Bonus for early completion",
-        },
-      });
-
-      await db.pointsLedgerEntry.create({
-        data: {
-          volunteerProfileId: volunteerProfile.id,
-          amount: 25,
-          balanceAfter: 150,
-          type: "TASK_COMPLETION",
-          taskId: task1.id,
-          awardedByUserId: superAdmin.id,
-          reason: "Partial credit for workshop planning",
-        },
-      });
-    }
-  }
-
-  // Assign roles for test3 if not already
   if (test3) {
-    const existingRole = await db.roleAssignment.findFirst({
-      where: {
-        userId: test3.id,
-        role: "VOLUNTEER",
-        scopeType: "COMMITTEE",
-        scopeId: eventsCommittee.id,
-      },
+    const volunteerProfile = await db.volunteerProfile.findUnique({
+      where: { userId: test3.id },
     });
-
-    if (!existingRole) {
-      await db.roleAssignment.create({
-        data: {
-          userId: test3.id,
-          role: "VOLUNTEER",
-          scopeType: "COMMITTEE",
-          scopeId: eventsCommittee.id,
-          grantedByUserId: superAdmin.id,
-        },
+    if (volunteerProfile) {
+      const existingEntry = await db.pointsLedgerEntry.findFirst({
+        where: { volunteerProfileId: volunteerProfile.id, taskId: task1.id },
       });
+      if (!existingEntry) {
+        await db.pointsLedgerEntry.createMany({
+          data: [
+            { volunteerProfileId: volunteerProfile.id, amount: 75, balanceAfter: 75, type: "TASK_COMPLETION", taskId: task1.id, awardedByUserId: superAdmin.id, reason: "Completed blog post task" },
+            { volunteerProfileId: volunteerProfile.id, amount: 50, balanceAfter: 125, type: "BONUS", awardedByUserId: superAdmin.id, reason: "Bonus for early completion" },
+            { volunteerProfileId: volunteerProfile.id, amount: 25, balanceAfter: 150, type: "TASK_COMPLETION", taskId: task1.id, awardedByUserId: superAdmin.id, reason: "Partial credit for workshop planning" },
+          ],
+        });
+      }
     }
   }
 
-  console.log(`Created ${2} committees, ${1} volunteer profile, ${3} tasks, ${3} points entries`);
+  console.log(`
+Leadership test accounts created:
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Role                    Email                   Password
+─────────────────────────────────────────────────────────
+Head of Volunteers      hov@lnkademy.com        Hov123!
+Committee Head          chead@lnkademy.com      Chead123!
+Committee Vice Head     vicehead@lnkademy.com   Vice123!
+Volunteer (Content)     volunteer@lnkademy.com  Vol123!
+Volunteer (Events)      vol2@lnkademy.com       Vol2123!
+Volunteer (Events)      test3@test.com          Test123!
+Admin (committees lead) admin@lnkademy.com      Admin123!
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Created 2 committees, 5 volunteer profiles, 4 tasks, points entries.`);
 }
 
 main()

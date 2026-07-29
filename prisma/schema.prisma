@@ -61,6 +61,7 @@ enum WalletLedgerType {
   PAYOUT
   SPONSORED_PLACEMENT
   PROMO_DISCOUNT
+  AFFILIATE_COMMISSION
 }
 
 enum PaymentMethod {
@@ -108,6 +109,14 @@ enum CommitteeTaskStatus {
   DONE
 }
 
+enum AmbassadorMetricType {
+  SIGNUPS_REFERRED
+  EVENTS_HOSTED
+  COURSES_PROMOTED
+  SOCIAL_CAMPAIGNS
+  CUSTOM
+}
+
 enum PointsLedgerType {
   TASK_COMPLETION
   BONUS
@@ -150,6 +159,12 @@ enum PromoPurchaseStatus {
   PENDING_APPROVAL
   APPROVED
   REJECTED
+}
+
+enum GoalType {
+  COMPLETE_COURSE
+  STUDY_MINUTES_WEEKLY
+  COMPLETE_LESSONS
 }
 
 // ─── CORE IDENTITY ──────────────────────────────────────
@@ -202,12 +217,16 @@ model User {
   recommendationScores RecommendationScore[]
   referralsReceived ReferralTracking[] @relation("ReferredUser")
   courseReviews     CourseReview[]
+  learningGoals     LearningGoal[]
   headedCommittees  Committee[]     @relation("CommitteeHead")
   viceHeadedCommittees Committee[]  @relation("CommitteeViceHead")
   promoPurchases    PromoCodePurchase[]
   reviewedPromoPurchases PromoCodePurchase[] @relation("PromoPurchaseReviewer")
   commissionRulesCreated CommissionRule[] @relation("CommissionRuleCreator")
   commissionRulesInstructed CommissionRule[] @relation("CommissionRuleInstructor")
+  ambassadorProfile AmbassadorProfile?
+  volunteerCertificates VolunteerCertificate[]
+  issuedCertificates VolunteerCertificate[] @relation("CertificateIssuer")
 }
 
 model Session {
@@ -313,6 +332,8 @@ model Course {
   status          CourseStatus @default(DRAFT)
   publishedAt     DateTime?
   isFeatured      Boolean      @default(false)
+  aiAssistantEnabled Boolean   @default(true)
+  communityEnabled Boolean    @default(true)
   enrolledCount   Int          @default(0)
   averageRating   Float        @default(0)
   createdAt       DateTime     @default(now())
@@ -329,6 +350,7 @@ model Course {
   rubricCriteria       RubricCriterion[]
   recommendationScores RecommendationScore[]
   promoPurchases      PromoCodePurchase[]
+  learningGoals       LearningGoal[]
 
   @@index([slug])
   @@index([instructorId])
@@ -520,6 +542,24 @@ model LessonProgress {
   @@index([lessonId])
 }
 
+model LearningGoal {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goalType     GoalType
+  title        String
+  courseId      String?
+  course       Course?  @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  targetDate   DateTime?
+  targetValue  Int      @default(1)
+  currentValue Int      @default(0)
+  isComplete   Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId])
+}
+
 model Certificate {
   id               String   @id @default(cuid())
   userId           String
@@ -630,6 +670,7 @@ model Committee {
 
   members VolunteerProfile[]
   tasks   Task[]
+  volunteerCertificates VolunteerCertificate[]
 
   @@index([headUserId])
   @@index([viceHeadUserId])
@@ -645,6 +686,8 @@ model VolunteerProfile {
   joinedAt       DateTime @default(now())
 
   pointsLedger PointsLedgerEntry[]
+  ambassadorProfile AmbassadorProfile?
+  certificates VolunteerCertificate[]
 
   @@index([committeeId])
 }
@@ -691,6 +734,57 @@ model PointsLedgerEntry {
   @@index([volunteerProfileId, createdAt])
 }
 
+model AmbassadorProfile {
+  id              String   @id @default(cuid())
+  volunteerProfileId String @unique
+  volunteerProfile VolunteerProfile @relation(fields: [volunteerProfileId], references: [id], onDelete: Cascade)
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  institutionName String
+  createdAt       DateTime @default(now())
+
+  targets AmbassadorTarget[]
+
+  @@index([userId])
+}
+
+model AmbassadorTarget {
+  id              String              @id @default(cuid())
+  ambassadorId    String
+  ambassador      AmbassadorProfile   @relation(fields: [ambassadorId], references: [id], onDelete: Cascade)
+  metricType      AmbassadorMetricType
+  metricTypeCustom String?             @default("custom")
+  targetNumber    Float
+  currentValue    Float               @default(0)
+  deadline        DateTime?
+  label           String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@index([ambassadorId])
+}
+
+model VolunteerCertificate {
+  id                String   @id @default(cuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  volunteerProfileId String
+  volunteerProfile  VolunteerProfile @relation(fields: [volunteerProfileId], references: [id], onDelete: Cascade)
+  committeeId       String
+  committee         Committee @relation(fields: [committeeId], references: [id], onDelete: Cascade)
+  issuedByUserId    String
+  issuedBy          User     @relation("CertificateIssuer", fields: [issuedByUserId], references: [id], onDelete: Restrict)
+  verificationCode  String   @unique
+  title             String
+  message           String?
+  issuedAt          DateTime @default(now())
+  pdfUrl            String?
+
+  @@index([userId])
+  @@index([volunteerProfileId])
+  @@index([verificationCode])
+}
+
 // ─── INSTRUCTOR MODULE ──────────────────────────────────
 
 model InstructorProfile {
@@ -731,12 +825,14 @@ model ReferralTracking {
   referredUserId   String
   referredUser     User         @relation("ReferredUser", fields: [referredUserId], references: [id], onDelete: Restrict)
   courseId          String?
+  enrollmentId      String?
   commissionAmount Decimal      @db.Decimal(10, 2)
   status           ReferralStatus @default(PENDING)
   createdAt        DateTime     @default(now())
 
   @@index([affiliateId])
   @@index([referredUserId])
+  @@index([enrollmentId])
 }
 
 model RoleApplication {
@@ -947,7 +1043,10 @@ model PromoCodePurchase {
   validityTierId  String
   validityTier    PromoCodeValidityTier @relation(fields: [validityTierId], references: [id], onDelete: Restrict)
   studentCount    Int
+  courseHours     Float                @default(0)
   packagePrice    Decimal              @db.Decimal(10, 2)
+  proposedCode    String?
+  activatedCode   String?
   status          PromoPurchaseStatus  @default(PENDING_APPROVAL)
   reviewedByUserId String?
   reviewedBy      User?                @relation("PromoPurchaseReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)

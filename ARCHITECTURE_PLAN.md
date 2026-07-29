@@ -1,5 +1,5 @@
 # LNKADEMY — Architecture Plan (v2.0)
-**Date:** 2026-07-22 (updated 2026-07-23)  
+**Date:** 2026-07-22 (updated 2026-07-28)  
 **Status:** APPROVED — All open questions resolved. Implementation in progress.
 
 ---
@@ -213,6 +213,22 @@ PromoCode
   courseId           FK → Course?       (null = platform-wide)
   isActive          Boolean
   createdByUserId   FK → User
+  createdAt         DateTime
+
+PromoCodePurchase
+  id                UUID (PK)
+  instructorId      FK → User
+  courseId           FK → Course
+  validityTierId    FK → PromoCodeValidityTier
+  studentCount      Int
+  courseHours       Float
+  packagePrice      Decimal (server-computed)
+  proposedCode      String? (instructor's suggested code)
+  activatedCode     String? (actual code activated, may differ if admin edited)
+  status            Enum [PENDING_APPROVAL, APPROVED, REJECTED]
+  reviewedByUserId  FK → User?
+  rejectionReason   String?
+  reviewedAt        DateTime?
   createdAt         DateTime
 
 Enrollment
@@ -541,6 +557,8 @@ SponsoredPlacementRate
 | `/dashboard/instructor/analytics` | Page | Analytics dashboard |
 | `/dashboard/instructor/earnings` | Page | Earnings & payouts |
 | `/dashboard/instructor/assistants` | Page | Manage assistants |
+| `/dashboard/instructor/promo-codes` | Page | Promo code purchases list |
+| `/dashboard/instructor/promo-codes/new` | Page | Create promo code package |
 
 ### Protected Routes — Volunteer
 | Route | Type | Description |
@@ -635,6 +653,7 @@ Most mutations will be implemented as Next.js Server Actions (typed, co-located 
 - Assistant appointment (scoped to instructor's courses)
 - Analytics dashboard (charts, earnings ledger)
 - Profile customization (brand-safe token constraints)
+- Promo code purchase flow (calculator → purchase request → admin approve/reject)
 - Acceptance criteria: unapproved instructor blocked server-side from dashboard routes
 
 ### Module 9: Volunteer / Committee / HR

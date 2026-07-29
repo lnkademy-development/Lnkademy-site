@@ -15,7 +15,7 @@ export default async function LearnPage(props: LearnPageProps) {
   const courseData = await db.course.findUnique({
     where: { slug },
     select: {
-      id: true, title: true, slug: true, instructorId: true, status: true,
+      id: true, title: true, slug: true, instructorId: true, status: true, aiAssistantEnabled: true, communityEnabled: true,
       instructor: { select: { id: true, name: true, username: true } },
       modules: {
         orderBy: { sortOrder: "asc" },
@@ -24,7 +24,7 @@ export default async function LearnPage(props: LearnPageProps) {
           lessons: {
             orderBy: { sortOrder: "asc" },
             select: {
-              id: true, title: true, type: true, videoUrl: true,
+              id: true, title: true,               type: true, videoUrl: true, content: true,
               videoDurationSec: true, isPreview: true, sortOrder: true,
               attachments: { select: { id: true, fileName: true, fileUrl: true, fileSize: true } },
             },
@@ -62,6 +62,8 @@ export default async function LearnPage(props: LearnPageProps) {
         slug: courseData.slug,
         instructorId: courseData.instructorId,
         instructor: { name: courseData.instructor.name, username: courseData.instructor.username },
+        aiAssistantEnabled: courseData.aiAssistantEnabled,
+        communityEnabled: courseData.communityEnabled,
       }}
       modules={courseData.modules.map((m) => ({
         id: m.id,
@@ -71,6 +73,7 @@ export default async function LearnPage(props: LearnPageProps) {
           id: l.id,
           title: l.title,
           type: l.type as "VIDEO" | "TEXT" | "ATTACHMENT" | "ASSIGNMENT",
+          content: l.content,
           videoUrl: l.videoUrl,
           videoDurationSec: l.videoDurationSec,
           isPreview: l.isPreview,

@@ -27,8 +27,14 @@ import {
   Percent,
   Eye,
   Heart,
+  User,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  ADMIN_ROLES,
+  INSTRUCTOR_ROLES,
+  VOLUNTEER_ROLES,
+} from "@/lib/routes";
 
 interface NavItem {
   label: string;
@@ -46,15 +52,19 @@ const STUDENT_NAV: NavItem[] = [
 ];
 
 const INSTRUCTOR_NAV: NavItem[] = [
-  { label: "Instructor Home", href: "/dashboard/instructor", icon: GraduationCap, roles: ["INSTRUCTOR"] },
-  { label: "My Courses", href: "/dashboard/instructor/courses", icon: BookOpen, roles: ["INSTRUCTOR"] },
+  { label: "Instructor Home", href: "/dashboard/instructor", icon: GraduationCap, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
+  { label: "My Courses", href: "/dashboard/instructor/courses", icon: BookOpen, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
   { label: "Analytics", href: "/dashboard/instructor/analytics", icon: BarChart3, roles: ["INSTRUCTOR"] },
   { label: "Earnings", href: "/dashboard/instructor/earnings", icon: DollarSign, roles: ["INSTRUCTOR"] },
   { label: "Assistants", href: "/dashboard/instructor/assistants", icon: Users, roles: ["INSTRUCTOR"] },
+  { label: "Promo Codes", href: "/dashboard/instructor/promo-codes", icon: Tag, roles: ["INSTRUCTOR"] },
+  { label: "Customize Profile", href: "/dashboard/instructor/profile-customize", icon: Palette, roles: ["INSTRUCTOR"] },
 ];
 
 const VOLUNTEER_NAV: NavItem[] = [
   { label: "Volunteer Home", href: "/dashboard/volunteer", icon: ClipboardList, roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD"] },
+  { label: "Profile", href: "/dashboard/volunteer/profile", icon: User, roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS"] },
+  { label: "Leadership", href: "/dashboard/volunteer/leadership", icon: Users, roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS"] },
   { label: "Tasks", href: "/dashboard/volunteer/tasks", icon: FileText, roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD"] },
   { label: "Points", href: "/dashboard/volunteer/points", icon: Star, roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD"] },
 ];
@@ -87,9 +97,9 @@ export function Sidebar() {
   };
 
   const showStudent = true;
-  const showInstructor = hasRole("INSTRUCTOR");
-  const showVolunteer = hasRole("VOLUNTEER") || hasRole("COMMITTEE_HEAD") || hasRole("COMMITTEE_VICE_HEAD");
-  const showAdmin = hasRole("ADMIN") || hasRole("SUPER_ADMIN");
+  const showInstructor = INSTRUCTOR_ROLES.some(hasRole);
+  const showVolunteer = VOLUNTEER_ROLES.some(hasRole);
+  const showAdmin = ADMIN_ROLES.some(hasRole);
 
   return (
     <aside className="w-64 bg-surface border-r border-border min-h-screen p-4">

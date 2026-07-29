@@ -1,5 +1,5 @@
 # LNKADEMY — PROJECT_MAP.md
-**Last updated:** 2026-07-28 (Approval Queue Deep-Links)
+**Last updated:** 2026-07-28 (Base Volunteer Dashboard)
 
 ---
 
@@ -120,6 +120,7 @@ See `ARCHITECTURE_PLAN.md` Section 2 for full Prisma schema specification.
 - HomepageLayoutConfig, SponsoredPlacement, SponsoredPlacementRate
 - PlatformSetting, Notification, AuditLog, PromoCode
 - CommissionRule, PromoCodePricingSetting, PromoCodeValidityTier, PromoCodePurchase
+- LearningGoal (GoalType: COMPLETE_COURSE / STUDY_MINUTES_WEEKLY / COMPLETE_LESSONS)
 
 ---
 
@@ -401,11 +402,102 @@ See `ARCHITECTURE_PLAN.md` Section 2 for full Prisma schema specification.
 - **Queue Deep-Links:** `/dashboard/admin/approval-queue/[type]/[id]` — type-specific detail pages with full context (wallet balances, earnings ledgers, syllabus, reviews, pricing breakdowns); inline approve/reject from detail page
 - TypeScript: zero errors; build: 65 routes, zero errors
 
+### Prompt 4: Instructor Dashboard Rebuild (COMPLETE)
+- **Schema:** `Course.aiAssistantEnabled` (Boolean, default true), `Course.communityEnabled` (Boolean, default true) — migration `20260728002236_add_course_feature_toggles`
+- **Feature Toggles:** `toggleCourseAiAssistant`, `toggleCourseCommunity` server actions; `updateCourse` accepts both fields; `getCoursesByInstructor` returns all toggle values
+- **Player Enforcement:** AI panel hidden when `aiAssistantEnabled === false`; Discussion tab hidden when `communityEnabled === false`; enforced at `/courses/[slug]/learn/page.tsx` + `src/components/learning/player.tsx`
+- **Per-Course Control Center:** `/dashboard/instructor/courses/[id]` — course overview (title, status, enrollment, rating, price, modules), feature toggles (AI assistant, community) with live ToggleSwitch, quick actions (edit content, edit details, submit for review, preview)
+- **My Courses List:** Updated to link to control center instead of directly to module editor; shows revenue (price × enrolledCount)
+- **Metadata Edit Form:** `/dashboard/instructor/courses/[id]/edit/details` — edit title, description, category, price, level, language, thumbnail URL, preview video URL; fetches existing data via `getCourseForInstructor`, saves via `updateCourse`
+- **Discussion UI:** `isInstructor` prop on MessageItem; instructor badge + highlight for instructor messages; prominent pin indicator with "Pinned by instructor" label; reply threading shows instructor distinction
+- **Earnings View:** `getInstructorEarnings` returns `pendingPayoutAmount` + `completedPayoutAmount` breakdown; earnings page shows 4-card layout (Available Balance, Pending Payouts, Total Earned, Total Paid Out)
+- **Sidebar:** INSTRUCTOR_NAV updated with "Customize Profile" link (Palette icon)
+- TypeScript: zero errors; build: 65 routes, zero errors
+
+### Prompt 5/6: Instructor Profile Page Builder (COMPLETE)
+- **Validation:** `src/lib/validations/profile-layout.ts` — Zod schemas for `ProfileSection` (8 types: hero, stats, bio, courses, social, testimonials, faq, why_learn), `ProfileTheme` (12-color enum, 4-font enum, 3 banner styles), `saveProfileLayoutSchema`; defaults defined
+- **Server Actions:** `src/actions/instructor-profile-layout.ts` — `getMyProfileLayout` (self), `getProfileLayout` (public), `saveProfileLayout` (Zod-validated, writes to `InstructorProfile.themeConfig` Json, audit log), `uploadProfileImage` (MIME/5MB validation, storage upload, theme update)
+- **ProfileRenderer:** `src/components/instructor/profile-renderer.tsx` — Dynamic renderer switching on section.type; hero (banner gradient/solid/image, avatar, domains, social icons via ProfileActions), stats (4-card grid: courses, students, rating, experience), bio (bio + experience), courses (CourseCard grid), social (link buttons), testimonials (quote cards with avatar), faq (question/answer expandable list), why_learn (heading + points); theme colors/font via inline styles
+- **Editor:** `/dashboard/instructor/profile-customize` — @hello-pangea/dnd DnD reorder, Eye/EyeOff visibility toggles, section addition from ALL 8 types grouped (Content + Custom) with duplicate prevention and descriptions, "Reset to defaults" button, inline bio/experience/domains/socialLinks editing via `updateMyProfile()`, custom section editors (testimonials/FAQ/why_learn), ThemeColorPicker (12 swatches), ThemeFontPicker (4 fonts), ImageUploader (FileReader → base64 → server action), Save/Publish; HTML/JS sanitized server-side via `stripHtml()`
+- **Public Profile:** `/instructors/[id]` — Uses ProfileRenderer; parses `themeConfig` for sections/theme, falls back to defaults; JSON-LD preserved
+- **Data:** `getInstructorProfile` selects + returns `themeConfig`
+- **Sidebar:** "Customize Profile" link with Palette icon in INSTRUCTOR_NAV
+- **Homepage Editor:** `/dashboard/admin/homepage-editor` — Upgraded from arrow-button reordering to @hello-pangea/dnd drag-and-drop with grip handle; Eye/EyeOff visibility icons
+- **Security:** No raw HTML/CSS/JS input; colors from enum, fonts from enum, custom sections store typed JSON only; content limited by Zod max lengths
+- **TypeScript:** zero errors; build: 65 routes, zero errors
+
+### Promo Code Purchase Flow (COMPLETE)
+- **Schema extended:** `PromoCodePurchase` now has `proposedCode` (instructor's input), `activatedCode` (the code that actually activated, may differ if admin edited), `courseHours` (for audit)
+- **Server actions:** `src/actions/promo-purchase.ts` — `calculatePromoPrice` (server-authoritative DB-driven calculation), `createPromoPurchaseRequest` (creates PENDING_APPROVAL with uniqueness check on proposed code), `getMyPromoPurchases` (instructor's list with statuses), `getMyCoursesForPromo` (published courses with computed hours from lesson `videoDurationSec`), `getActiveTiers`
+- **Atomic approval:** `approvePromoPurchase` rewritten as single `$transaction` — validates wallet balance, creates PROMO_DISCOUNT ledger entry (wallet debit), creates PromoCode entity (100% PERCENTAGE, maxUses=studentCount, expiresAt from validityTier.months), updates purchase status to APPROVED with `activatedCode`; admin's `editedCode` override supported; rejects if code already taken
+- **Instructor UI:** `/dashboard/instructor/promo-codes` (list with status badges), `/dashboard/instructor/promo-codes/new` (form with course selector, student count, validity tier, proposed code input, live server-side price calculator, pricing breakdown display)
+- **Admin detail page:** `PromoPurchaseDetail` now shows proposed code with editable admin override field; approve action passes `editedCode`
+- **Navigation:** "Promo Codes" link with Tag icon added to INSTRUCTOR_NAV sidebar; "Promo Codes" button in instructor dashboard hero banner; "Create Promo Code" link in Quick Actions
+- TypeScript: zero errors; build: 67 routes (was 65), zero errors
+
+### Base Volunteer Dashboard (COMPLETE)
+- **Routing audit:** `ROLE_PRIORITY["VOLUNTEER"]` = `/dashboard/volunteer` confirmed; plain VOLUNTEER role reaches the route correctly
+- **Server actions:** `getMyCommitteeInfo` (committee with head/vice-head names, member/task counts), `getVolunteerCommitteeActivity` (recent task creations + points ledger entries in volunteer's committee)
+- **Dashboard rewrite:** `/dashboard/volunteer/page.tsx` — hero banner, 4 stat cards, Kanban board (TO_DO / IN_PROGRESS / DONE columns with color-coded cards), task cards with inline status transitions + expandable submission URL/notes form, points summary with recent ledger, committee info card (head/vice-head), available unassigned tasks section, committee activity feed, volunteer certificates placeholder, ambassador program placeholder
+- **Key design:** Only assigned tasks are actionable (matches `updateTaskStatus` auth); unassigned tasks shown as "available" with guidance to ask head for assignment; certificates + ambassador are empty-state placeholders for Prompt 11 integration
+- TypeScript: zero errors; build: 67 routes, zero errors
+
+### Leadership Dashboard — Server Actions (SHIPPED)
+- **Prisma schema additions:** `AmbassadorMetricType` enum, `AmbassadorProfile` model (volunteerProfileId+userId+institutionName), `AmbassadorTarget` model (ambassadorId+metricType+targetNumber+currentValue+deadline+label), `VolunteerCertificate` model (userId+volunteerProfileId+committeeId+issuedByUserId+verificationCode+title+message+pdfUrl)
+- **Validation:** `src/lib/validations/leadership.ts` — 7 Zod schemas: registerVolunteerSchema, createAmbassadorSchema, setAmbassadorTargetSchema, updateAmbassadorTargetProgressSchema, issueVolunteerCertificateSchema, addCommitteeMemberSchema, removeCommitteeMemberSchema
+- **Authorization:** `src/lib/authorization.ts` — 5 new actions: `committee.member.add`, `volunteer.register`, `ambassador.manage`, `volunteer.certificate.issue` with role mappings
+- **Server actions:** `src/actions/leadership.ts` — 14 actions:
+  - **Volunteer registration:** `registerVolunteer` creates User + Account (credential provider) with temp password; `addCommitteeMember`/`removeCommitteeMemberAction` manage membership on existing users
+  - **Task Kanban:** `createLeadershipTask` with assigned-user notification; `updateTaskKanban` for drag-and-drop status changes
+  - **Dashboard:** `getLeadershipDashboardSummary` returns committees, tasks, members, ambassadors scoped by role
+  - **Points:** `awardPointsForTask` atomically creates PointsLedgerEntry and updates balance
+  - **Ambassadors:** `getAmbassadors`, `createAmbassador`, `setAmbassadorTarget`, `updateAmbassadorProgress` — HoV-only creation; targets with enum+optional-custom metric
+  - **Certificates:** `issueVolunteerCertificate` (unique verification code, PDF-ready), `getVolunteerCertificates`, `getAllLeadershipCertificates`
+- **Scope enforcement:** All actions use `isCommitteeLeader()` — COMMITTEE_HEAD/VICE_HEAD scoped to own committee, HEAD_OF_VOLUNTEERS scoped globally
+- **Password hashing:** Uses `@better-auth/utils/password` hashPassword with Node.js scrypt for invite-flow credential creation
+- Build: zero errors
+
+### Leadership Dashboard — Full UI (SHIPPED)
+- **Route:** `/dashboard/volunteer/leadership/page.tsx` — 5-tab "use client" dashboard:
+  - **Overview tab:** Committee cards with head/vice-head, task breakdown by status (To Do / In Progress / Done), member count, ambassador count; recent 10-task activity feed
+  - **Members tab:** Inline volunteer registration form (name + email + committee select, returns temp password in green success panel), members table (name, email, points, ambassador status, join date)
+  - **Tasks tab:** Create-task form (title, description, point value, committee, assignee), 3-column Kanban board with inline TO_DO→IN_PROGRESS→DONE→TO_DO cycle buttons, card details (assignee, committee, points)
+  - **Ambassadors tab:** Assign-ambassador form (select volunteer + institution name), ambassador cards with target progress bars, target-setting modal (metric type, custom metric name, target number, label, deadline)
+  - **Certificates tab:** Issue-certificate form (select volunteer + title + message), issued certificates table (volunteer, title, committee, issuer, verification code, date)
+  - Committee filter dropdown (all committees or specific) for HoV cross-committee view
+  - Hero banner, 4 stat cards (Members/Tasks/Points/Ambassadors), tab navigation
+- **Sidebar:** `src/components/layout/sidebar.tsx` — Added "Leadership" link with Users icon for COMMITTEE_HEAD/COMMITTEE_VICE_HEAD/HEAD_OF_VOLUNTEERS; added `HEAD_OF_VOLUNTEERS` to visibility check
+- Build: zero errors (68 routes)
+
+### Role→Route Mapping Consolidation (COMPLETE)
+- **Root cause:** Four independent copies of role→route logic (`dashboard/page.tsx`, `workspace-switcher.tsx`, `sidebar.tsx`, `header.tsx`) — each hardcoded with different role subsets. Every time a new role was added to the system, at most one or two of the four were updated, causing wrong redirects or missing workspace entries.
+- **Fix:** Created `src/lib/routes.ts` as the single source of truth for:
+  - `ROLE_PRIORITY` — every role from the `Role` type mapped to its correct dashboard route
+  - `ROLE_PRIORITY_ORDERED` — priority-sorted array (SUPER_ADMIN highest, STUDENT lowest) for deterministic multi-role redirect
+  - `getDashboardRoute(roles)` — helper that returns the highest-priority route from a set of roles
+  - `ADMIN_ROLES`, `INSTRUCTOR_ROLES`, `VOLUNTEER_ROLES`, `LEADERSHIP_ROLES` — role group constants used by sidebar section gates
+  - `WORKSPACES` — workspace definitions consumed by the Workspace Switcher
+- **Bugs fixed:**
+  - SUPER_ADMIN now redirects to `/dashboard/super-admin` (was `/dashboard/admin`)
+  - HEAD_OF_VOLUNTEERS now redirects to `/dashboard/volunteer/leadership` (was `/dashboard/volunteer`)
+  - COMMITTEE_HEAD now redirects to `/dashboard/volunteer/leadership` (was `/dashboard/volunteer`)
+  - COMMITTEE_VICE_HEAD now redirects to `/dashboard/volunteer/leadership` (was `/dashboard/volunteer`)
+  - AFFILIATE and INSTRUCTOR_ASSOCIATE now have explicit entries (→ `/dashboard`, student fallback) instead of silently falling through
+  - Workspace Switcher now has separate "Leadership" and "Super Admin" workspaces (were lumped into Volunteer/Admin)
+  - Sidebar section gates now use shared role group constants from `@/lib/routes`
+- **Consumers updated:**
+  1. `src/app/dashboard/page.tsx` — uses `getDashboardRoute()` from shared source
+  2. `src/components/layout/workspace-switcher.tsx` — imports `WORKSPACES` from shared source
+  3. `src/components/layout/sidebar.tsx` — section gates use shared `ADMIN_ROLES`, `INSTRUCTOR_ROLES`, `VOLUNTEER_ROLES`
+  4. `src/components/layout/header.tsx` — volunteer check uses shared `VOLUNTEER_ROLES`
+
 ### Known Gaps
 - **Phase 13 (i18n) NOT implemented** — `next-intl` package installed and `src/app/[locale]/` skeleton created (empty directories only); no infrastructure (middleware, message files, provider, locale config) built; no UI strings internationalized
 - **Real email delivery not yet wired** — ConsoleLogTransport only; must integrate a real provider before production
 - **Real video CDN/DRM not yet implemented** — current storage is local filesystem; must integrate S3/CDN + DRM before production
 - **Real AI backend not yet implemented** — recommendation scoring is computed from DB; AI assistant panel on learning player shows static "still in development" response; must integrate LLM-based personalization before production
+- **No dedicated dashboard for AFFILIATE** — users with only the AFFILIATE role fall back to the Student dashboard (`/dashboard`). An Affiliate-specific dashboard (tracking referrals, commissions, payouts) has not been built.
+- **No dedicated dashboard for INSTRUCTOR_ASSOCIATE** — users with only the INSTRUCTOR_ASSOCIATE role fall back to the Student dashboard (`/dashboard`). They share some instructor pages (course builder for assigned courses) but have no dedicated overview page.
 
 ---
 

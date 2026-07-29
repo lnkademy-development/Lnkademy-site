@@ -2,6 +2,340 @@
 
 ---
 
+## 2026-07-28 23:59
+
+### Phase
+Bug Fix: Role→Route Mapping Consolidation — Systemic Redirect Bug
+
+### Type
+Bug Fix — Systemic: every time a new role was added to the system, the role→dashboard-route mapping was only partially updated because it existed in 4 independent copies. SUPER_ADMIN, HEAD_OF_VOLUNTEERS, COMMITTEE_HEAD, and COMMITTEE_VICE_HEAD all had wrong redirect destinations. AFFILIATE and INSTRUCTOR_ASSOCIATE had no mapping at all.
+
+### Description
+Created `src/lib/routes.ts` as the single source of truth for all role→route mappings, consumed by all 4 previously-independent mapping points. Every role from the `Role` type now has an explicit entry.
+
+### Files Changed
+1. `src/lib/routes.ts` — NEW: `ROLE_PRIORITY`, `ROLE_PRIORITY_ORDERED`, `getDashboardRoute()`, role group constants (`ADMIN_ROLES`, `INSTRUCTOR_ROLES`, `VOLUNTEER_ROLES`, `LEADERSHIP_ROLES`), `WORKSPACES` definitions
+2. `src/app/dashboard/page.tsx` — Rewritten redirect to use `getDashboardRoute()` from shared source with priority-ordered iteration (highest privilege first)
+3. `src/components/layout/workspace-switcher.tsx` — Replaced hardcoded `WORKSPACES` with import from `@/lib/routes`; added "Leadership" and "Super Admin" as separate workspaces; added INSTRUCTOR_ASSOCIATE and AFFILIATE to the Student workspace
+4. `src/components/layout/sidebar.tsx` — Section gates (`showInstructor`, `showVolunteer`, `showAdmin`) now use shared `INSTRUCTOR_ROLES`, `VOLUNTEER_ROLES`, `ADMIN_ROLES` constants; added INSTRUCTOR_ASSOCIATE to INSTRUCTOR_ROLES
+5. `src/components/layout/header.tsx` — `isVolunteer` check now uses shared `VOLUNTEER_ROLES` constant
+6. `PROJECT_MAP.md` — Documented consolidation; added AFFILIATE and INSTRUCTOR_ASSOCIATE no-dashboard-known-gap
+
+### Bugs Fixed
+| Role | Old destination | Correct destination |
+|---|---|---|
+| SUPER_ADMIN | `/dashboard/admin` | `/dashboard/super-admin` |
+| HEAD_OF_VOLUNTEERS | `/dashboard/volunteer` | `/dashboard/volunteer/leadership` |
+| COMMITTEE_HEAD | `/dashboard/volunteer` | `/dashboard/volunteer/leadership` |
+| COMMITTEE_VICE_HEAD | `/dashboard/volunteer` | `/dashboard/volunteer/leadership` |
+| AFFILIATE | missing → silent Student fallback | explicit → `/dashboard` |
+| INSTRUCTOR_ASSOCIATE | missing → silent Student fallback | explicit → `/dashboard` |
+
+### Root Cause
+The `Role` type in `src/lib/authorization.ts` defined 10 roles, but the role→route mapping was replicated independently in `dashboard/page.tsx` (8 roles), `workspace-switcher.tsx` (6 roles), `sidebar.tsx` (7 roles in section gates), and `header.tsx` (4 roles for volunteer check) — each with different subsets. Adding a new role required updating all 4 files, which was routinely forgotten.
+
+### Verification
+- TypeScript Passed (zero errors)
+- Next Build Passed (68 routes, zero errors)
+- PROJECT_MAP.md updated with known gaps for AFFILIATE and INSTRUCTOR_ASSOCIATE
+
+---
+
+### Phase
+Navbar Mega-Menu Overhaul — Expanded Explore as single discovery entry point
+
+### Type
+Feature
+
+### Description
+Redundant standalone "Courses" links removed from both desktop navbar and mobile menu. The Explore mega-menu is now the single primary discovery entry point with a richer layout: trending categories strip (4 pill-badges with Sparkles icon), 3-column category grid with icons and course counts, "Discover courses from expert instructors" footer, and prominent "View All Courses" CTA with BookOpen + ArrowRight icons.
+
+### Files Changed
+1. `src/components/layout/explore-mega-menu.tsx` — Rewritten: trending strip, icon-mapped 3-column grid, featured footer CTA, wider 740px panel
+2. `src/components/layout/header.tsx` — Removed standalone `<Link href="/courses">` from desktop `<nav>`
+3. `src/components/layout/mobile-menu.tsx` — Removed standalone "All Courses" nav link; cleaned up unused `BookOpen` import
+
+### Verification
+- TypeScript Passed
+- Next Build Passed (68 routes, zero errors)
+
+---
+
+### Phase
+Leadership Dashboard — Full UI (5-tab dashboard at `/dashboard/volunteer/leadership`)
+
+### Type
+Feature — Created the complete Leadership Dashboard UI page with 5 tabs (Overview, Members, Tasks, Ambassadors, Certificates). Updated sidebar to add "Leadership" nav link for COMMITTEE_HEAD, COMMITTEE_VICE_HEAD, and HEAD_OF_VOLUNTEERS roles.
+
+### Changed files
+
+**New files:**
+
+2. `src/app/dashboard/volunteer/leadership/page.tsx` — Full leadership dashboard with:
+   - **Overview tab:** Committee cards, task stats by status, recent activity feed
+   - **Members tab:** Volunteer registration form (invite flow — name + email + committee), member table with points/ambassador/joined info
+   - **Tasks tab:** Create-task form, 3-column Kanban board (TO_DO/IN_PROGRESS/DONE) with inline status transitions
+   - **Ambassadors tab:** Create-ambassador form, target-setting modal with metric type selector + progress bars
+   - **Certificates tab:** Issue-certificate form, issued certificates table with verification codes
+   - Committee filter dropdown (for HoV cross-committee oversight)
+   - Hero banner, stat cards (members/tasks/points/ambassadors), tab navigation
+
+**Modified files:**
+
+1. `src/components/layout/sidebar.tsx` — Added "Leadership" nav link (`Users` icon, `/dashboard/volunteer/leadership`) for COMMITTEE_HEAD/COMMITTEE_VICE_HEAD/HEAD_OF_VOLUNTEERS; added `HEAD_OF_VOLUNTEERS` to `showVolunteer` visibility check
+
+### Key Design Decisions
+
+**Tab-based layout:** Five tabs keep the dashboard organized without overwhelming the user — each section is self-contained with its own forms and action buttons.
+
+**Committee filter:** Dropdown select lets HoV switch between committees or view all; Committee Heads see only their own committee.
+
+**Inline invite flow:** Registration form appears inline in the Members tab with a success panel showing the temp password (one-time display, dismissible).
+
+**Target setting modal:** Creating ambassador targets uses a centered modal for a focused UX with metric type selector, custom metric name input, target number, label, and deadline.
+
+### Verification
+- TypeScript: zero errors
+- Build: zero errors (68 routes)
+
+---
+
+## 2026-07-28 23:00
+
+---
+
+## 2026-07-28 22:00
+
+### Phase
+Base Volunteer Dashboard — Kanban Task View, Committee Info, Points, Certificates, Ambassador Placeholder
+
+### Type
+Feature — Rebuilt the base Volunteer dashboard (plain VOLUNTEER role, not committee head/leadership) with a Kanban-style 3-column task board (To Do / In Progress / Done) matching the visual language of Prompt 11's leadership board. Dashboard integrates assigned tasks, unassigned committee tasks, inline status transitions with submission URL/notes support, points summary with recent ledger entries, committee info (head/vice-head names, member count), committee activity feed, and placeholder sections for volunteer certificates and ambassador assignments (future Prompt 11 integration).
+
+### Changed files
+
+**New files:**
+(none)
+
+**Modified files:**
+
+1. `src/actions/volunteer.ts` — Added `getMyCommitteeInfo()` (returns volunteer's committee with head/vice-head, member/task counts) and `getVolunteerCommitteeActivity(limit)` (returns recent tasks + points ledger entries in the volunteer's committee)
+2. `src/app/dashboard/volunteer/page.tsx` — Complete rewrite: hero banner, 4 stat cards, Kanban board with 3 columns (TO_DO / IN_PROGRESS / DONE), task cards with inline status transition buttons, expandable submission URL + notes form for completion, committee activity feed, points summary card, committee info card (head/vice-head), available unassigned tasks section, volunteer certificates placeholder, ambassador program placeholder
+
+### Key Design Decisions
+
+**Kanban matches leadership board visual language:** 3-column grid with color-coded top borders (yellow/blue/green), task cards with point badges, status-specific action buttons. This layout is designed to be consistent with Prompt 11's committee head board.
+
+**Only assigned tasks are actionable:** `updateTaskStatus` restricts status changes to the `assignedToUserId` owner. Unassigned committee-level tasks appear in a separate "Available Tasks" section with guidance to ask the head for assignment — consistent with Phase 9's authorization model.
+
+**Submission URL + notes integrated inline:** Expanding a task card shows a URL input and notes textarea, submitted atomically with status transition to DONE via the existing `updateTaskStatus` action (which already accepts `submissionUrl` and `notes`).
+
+**Volunteer certificates + ambassador are placeholder sections:** These entities don't exist in the schema yet. Empty-state placeholders show "coming from Prompt 11" messaging so the dashboard automatically populates when those features are built.
+
+### Verification
+- TypeScript: zero errors
+- Build: 67 routes, zero errors
+
+---
+
+## 2026-07-28 21:00
+
+### Phase
+Student Dashboard Enhancement — Streak, Heatmap, Goals, Badges, Continue Learning, Insight
+
+### Type
+Feature — Student dashboard now shows real streak counter (from LessonProgress timestamps), GitHub-contributions-style activity heatmap (90-day ping grid), persisted LearningGoal entities (COMPLETE_COURSE / STUDY_MINUTES_WEEKLY / COMPLETE_LESSONS with auto-progress), 6 measurable achievement badges, prominent continue-learning card with resume-to-lesson link, and a contextual insight line powered by real user activity data.
+
+### Changed files
+
+**New files:**
+
+1. `src/actions/student-dashboard.ts` — 11 server actions: `getLearningStreak` (consecutive-day computation from LessonProgress timestamps), `getActivityHeatmap` (90-day daily ping count grid), `getAchievementBadges` (6 badge types with real criteria), `getContinueLearning` / `getContinueLearningFull` (most recent active course with resume lesson), `getPersonalizedInsight` (contextual message by streak/inactivity/progress/achievements), `getLearningGoals` / `createLearningGoal` / `updateLearningGoal` / `deleteLearningGoal` / `recomputeGoalProgress`
+2. `src/lib/validations/goals.ts` — Zod schemas: `createGoalSchema`, `updateGoalSchema`, `deleteGoalSchema`
+3. `src/components/dashboard/streak-display.tsx` — Flame icon + counter card showing current streak days
+4. `src/components/dashboard/activity-heatmap.tsx` — GitHub-contributions-style 7×13 grid with date tooltip and color intensity
+5. `src/components/dashboard/goals-section.tsx` — Goal list with progress bars, add modal (type/date/value/course), delete button
+6. `src/components/dashboard/achievement-badges.tsx` — 6-badge grid (first lesson, first certificate, 5 courses, 7-day streak, first peer review, 10 lessons); earned badges colored, unearned dimmed
+7. `src/components/dashboard/continue-learning-card.tsx` — Prominent single-card with course thumbnail, progress bar, time-ago, and resume-to-exact-lesson link
+8. `src/components/dashboard/insight-line.tsx` — Contextual insight bar with per-type icon (streak/inactive/progress/achievement/empty)
+
+**Modified files:**
+
+9. `prisma/schema.prisma` — Added `GoalType` enum (COMPLETE_COURSE, STUDY_MINUTES_WEEKLY, COMPLETE_LESSONS) and `LearningGoal` model (userId, courseId?, goalType, targetDate?, targetValue?, currentValue, title, createdAt, updatedAt) with reverse relation on Course
+10. `src/components/dashboard/student-dashboard.tsx` — Complete rewrite: integrated streak, heatmap, goals, badges, continue-learning card, insight line; kept wallet summary, certificates, notifications, peer reviews, recommendations, and stat tilt cards
+
+### Key Design Decisions
+
+**Streak from timestamps, not stored counters:** `getLearningStreak` queries `LessonProgress.lastPingAt` and walks backwards counting consecutive days. No stored counter that could drift. Zero streak until first ping.
+
+**6 measurable badges with real criteria:** FirstLesson (any LessonProgress), FirstCertificate (any Certificate), FiveCourses (5 distinct completed enrollments), SevenDayStreak (computed streak ≥ 7), FirstPeerReview (any PeerReview), TenLessons (10+ lessons completed). Unearned badges shown dimmed — students see what's available.
+
+**Continue Learning = most recent in-progress course:** Uses max `LessonProgress.lastPingAt` across all courses to identify the current course. Resume link includes lesson ID query param for exact resumption.
+
+**Insight priority order:** Streak achievement > long inactivity > course progress near completion > recent badge earned > generic "keep going" empty state.
+
+**Goal auto-progress:** `recomputeGoalProgress` called from server actions; should also be wired into `recordWatchPing` / `markLessonComplete` in a future pass.
+
+### Verification
+- TypeScript: zero errors
+- Build: 67 routes, zero errors
+
+---
+
+## 2026-07-28 19:00
+
+### Phase
+Promo Code Purchase Flow — Full Instructor-to-Admin Approval Pipeline
+
+### Type
+Feature — Complete promo code purchase flow: instructor calculator + purchase request → Admin review/approve (atomic wallet debit + code activation) or reject. Server-authoritative pricing, admin code overrides, expiry from validity tier.
+
+### Changed files
+
+**New files:**
+
+1. `src/actions/promo-purchase.ts` — 5 server actions: `calculatePromoPrice` (DB-driven, server-authoritative), `createPromoPurchaseRequest` (PENDING_APPROVAL with unique code check), `getMyPromoPurchases` (instructor's list), `getMyCoursesForPromo` (course hours from lesson durations), `getActiveTiers`
+2. `src/app/dashboard/instructor/promo-codes/page.tsx` — Promo codes list: status badges (APPROVED/REJECTED/PENDING_APPROVAL), course links, price, activated code display, empty state
+3. `src/app/dashboard/instructor/promo-codes/new/page.tsx` — Purchase form: course dropdown with hours, student count, validity tier selector, proposed code input (auto-uppercase), live server-authoritative price calculation, pricing breakdown, submit
+
+**Modified files:**
+
+4. `prisma/schema.prisma` — Added `proposedCode String?`, `activatedCode String?`, `courseHours Float @default(0)` to `PromoCodePurchase` model
+5. `prisma/migrations/20260728163616_add_promo_purchase_code_fields/` — New migration
+6. `src/lib/validations/financial-policy.ts` — `purchasePromoCodeSchema`: added `courseHours`, `proposedCode` (2-30 chars, transform to uppercase + strip non-alphanumeric); `reviewPromoPurchaseSchema`: added optional `editedCode` (same transform)
+7. `src/actions/admin.ts` — `approvePromoPurchase` rewritten: atomic `$transaction` validates wallet balance, debits wallet (PROMO_DISCOUNT ledger entry), creates `PromoCode` entity (100% PERCENTAGE, maxUses=studentCount, expiresAt from tier), activates admin's `editedCode` or fallback to `proposedCode`, updates status to APPROVED with `activatedCode`; rejects if code already exists
+8. `src/components/layout/sidebar.tsx` — "Promo Codes" link (Tag icon) added to `INSTRUCTOR_NAV`
+9. `src/app/dashboard/admin/approval-queue/[type]/[id]/page.tsx` — `PromoPurchaseDetail`: shows proposed code with admin editable override field (auto-populated from proposed), passes `editedCode` to approve action; added Tag to lucide imports
+10. `src/app/dashboard/instructor/page.tsx` — "Promo Codes" button in hero banner, "Create Promo Code" in Quick Actions; Tag icon import added
+
+### Key Design Decisions
+
+**Server-authoritative price:** Client-side calculator fetches price via `calculatePromoPrice` server action (reads DB settings/tiers/course hours). Submission re-computes price independently — never trusts client-sent price.
+
+**Atomic approval:** Wallet debit, PromoCode creation, and status update happen in a single `$transaction`. Code never activates without wallet paid; wallet never debited without code activation. Expiry set from `validityTier.months` at approval time.
+
+**Admin code override:** The admin's edited code string is what activates, not the instructor's proposal. The purchase records both `proposedCode` and the admin's `activatedCode`.
+
+**Proposed code uniqueness checked on both sides:** `createPromoPurchaseRequest` checks uniqueness before creating PENDING_APPROVAL; `approvePromoPurchase` re-checks the activated code before transaction (race condition guard).
+
+### Verification
+- TypeScript: zero errors
+- Build: 67 routes (was 65), zero errors
+
+---
+
+## 2026-07-28 18:00
+
+### Phase
+Prompt 5/6 Follow-up — Flexible Section Adding + HTML Sanitization + Reset Button
+
+### Type
+Feature / Security — "Add Section" dropdown now lists all 8 section types (including built-in hero/stats/bio/courses/social) with duplicate prevention via disabled options and "(added)" label; sections grouped into "Content Sections" and "Custom Sections" with descriptions; "Reset to defaults" button restores DEFAULT_SECTIONS; HTML/JS sanitization (stripHtml) applied on both profile layout content and profile bio/experience/domains/socialLinks in server actions
+
+### Changed files
+
+1. `src/app/dashboard/instructor/profile-customize/page.tsx` — `customTypes` replaced with `ALL_TYPES` (8), `CONTENT_TYPES` (5), `CUSTOM_TYPES` (3); `SECTION_DESCRIPTIONS` map added; dropdown uses `<optgroup>` with grouped options; already-added types disabled + `(added)` label; selected type shows description below; `existingTypes` set prevents duplicate adds; `canAddType` guard in button; "Reset to defaults" button resets to `DEFAULT_SECTIONS`
+2. `src/actions/instructor-profile-layout.ts` — `stripHtml()` utility + `sanitizeSection()` function applied in `saveProfileLayout` before Zod parse; all section titles, testimonial quote/author/role, FAQ question/answer, why_learn heading/points sanitized
+3. `src/actions/profile.ts` — `stripHtml()` utility applied in `updateMyProfile` to name, bio, experience, domains, socialLinks before Zod parse
+
+---
+
+## 2026-07-28 17:00
+
+### Phase
+Prompt 5/6 Follow-up — Profile Customize Enhancements + Dashboard Entry Point
+
+### Type
+Feature — Added inline profile content editing (bio, experience, domains, social links) to the profile customize page; added "Customize Profile" button to instructor dashboard hero and quick actions
+
+### Changed files
+
+1. `src/app/dashboard/instructor/profile-customize/page.tsx` — Added `Profile Content` card with editable bio textarea, experience input, domain tag editor (Enter key + visual chips with ×), and social link key-value fields (twitter, linkedin, youtube, github, website); saves via `updateMyProfile()` from profile actions; loads data via `getMyProfile()` alongside layout config
+2. `src/app/dashboard/instructor/page.tsx` — Added "Customize Profile" button (Palette icon) in the dashboard hero banner (right-aligned, `bg-primary/15`) and a "Customize Profile" link in the Quick Actions section
+
+---
+
+## 2026-07-28 02:00
+
+### Phase
+Prompt 5/6 — Instructor Profile Page Builder + Homepage Editor DnD Upgrade
+
+### Type
+Feature — Drag-and-drop page builder for instructor public profiles: 8 section types, brand-safe theme picker, image upload, custom section editors (testimonials, FAQ, why_learn); homepage editor upgraded from arrow buttons to @hello-pangea/dnd
+
+### Changes
+
+**New files:**
+
+1. `src/lib/validations/profile-layout.ts` — Zod schemas: `ProfileSection`, `ProfileTheme` (12-color enum, 4-font enum), `saveProfileLayoutSchema`; `DEFAULT_SECTIONS`, `DEFAULT_PROFILE_THEME`; `ALLOWED_SECTION_TYPES` (8 types), `ALLOWED_COLORS` (12 hex values), `ALLOWED_FONTS` (4 names)
+2. `src/actions/instructor-profile-layout.ts` — Server actions: `getMyProfileLayout` (self, session-gated), `getProfileLayout(instructorId)` (public), `saveProfileLayout(sections, theme)` (Zod-validated, writes to `InstructorProfile.themeConfig` as JSON, creates audit log), `uploadProfileImage(dataBase64, contentType, imageType)` (MIME/JPEG/PNG/WebP, 5MB limit, storage upload, theme update)
+3. `src/components/instructor/profile-renderer.tsx` — Dynamic section renderer: HeroSection (gradient/solid/image banner, avatar, domains, social icons), StatsSection (4-card grid), BioSection, CoursesSection (CourseCard grid), SocialSection (link buttons), TestimonialsSection (quote cards with avatar), FaqSection (question/answer list), WhyLearnSection (heading + points); theme-aware colors/font
+4. `src/app/dashboard/instructor/profile-customize/page.tsx` — Profile editor: @hello-pangea/dnd DragDropContext/Droppable/Draggable for reordering; section visibility toggles (Eye/EyeOff); section addition from template library; CustomSectionEditor sub-components (testimonials quote/author/role, FAQ question/answer, why_learn heading + points); ThemeColorPicker (12 swatches), ThemeFontPicker (4 options), ImageUploader (FileReader → base64 → server action); Save/Publish
+
+**Modified files:**
+
+5. `src/actions/profile.ts` — `getInstructorProfile` now selects + returns `themeConfig`; `InstructorProfileData` type extended with `themeConfig?: unknown`
+6. `src/app/instructors/[id]/page.tsx` — Rewritten to use `ProfileRenderer`; parses `themeConfig` for sections and theme; falls back to `DEFAULT_SECTIONS` + `DEFAULT_PROFILE_THEME`; JSON-LD schema preserved
+7. `src/components/layout/sidebar.tsx` — "Customize Profile" link (Palette icon) added to INSTRUCTOR_NAV
+8. `src/app/dashboard/admin/homepage-editor/page.tsx` — Upgraded from arrow-button reordering (moveUp/moveDown) to @hello-pangea/dnd DragDropContext + Droppable + Draggable with grip handle; replaced visible/hidden text toggle with Eye/EyeOff icons
+
+### Key Design Decisions
+
+**Profile config on existing InstructorProfile.themeConfig:** Rather than a new model, stores `{ sections, theme }` JSON on the existing Json field — same pattern as HomepageLayoutConfig but scoped per-instructor.
+
+**Brand-safe palette:** 12 colors from CSS design tokens, validated via `z.enum()` server-side. 4 fonts (Inter, Poppins, Playfair Display, Cairo) — Cairo enables RTL support. No raw HTML/CSS/JS input.
+
+**No HTML injection:** Instructors can only input structured data (strings, numbers, arrays). Custom sections store typed JSON. Content limited by Zod with max lengths.
+
+**Reuses @hello-pangea/dnd:** Library was already installed but unused. Profile editor uses it for drag-and-drop section reordering. Homepage editor also upgraded to use it.
+
+### Verification
+- TypeScript: zero errors
+- Build: 65 routes, zero errors
+
+### Phase
+Prompt 4 — Instructor Dashboard Rebuild
+
+### Type
+Feature — Per-course feature toggles (AI/community), control center, metadata editing, improved discussion UI, earnings pending/paid breakdown
+
+### Changes
+
+**Schema:**
+
+1. `prisma/schema.prisma` — Added `aiAssistantEnabled Boolean @default(true)` and `communityEnabled Boolean @default(true)` to Course model
+2. `prisma/migrations/20260728002236_add_course_feature_toggles/` — New migration
+
+**Modified files:**
+
+9. `src/actions/instructor.ts` — `getMyCourses` now returns `price`; `getInstructorEarnings` returns `pendingPayoutAmount`, `completedPayoutAmount`
+10. `src/app/dashboard/instructor/courses/page.tsx` — Links to control center; shows revenue (price × enrolledCount) + DollarSign icon
+11. `src/components/community/message-item.tsx` — Added `instructorId` prop; fixed reply instructor detection (was comparing against parent message author, now correctly compares against course instructor)
+12. `src/components/community/discussion-thread.tsx` — Passes `instructorId` to MessageItem for correct reply badge detection
+
+**New files:**
+
+11. `src/app/dashboard/instructor/courses/[id]/page.tsx` — Per-course control center (overview, feature toggles, quick actions)
+12. `src/app/dashboard/instructor/courses/[id]/edit/details/page.tsx` — Course metadata edit form (title, description, category, price, level, language, thumbnail, preview video)
+
+**Docs:**
+
+13. `TODO.md`, `CHANGELOG.md`, `PROJECT_MAP.md` — Updated
+
+### Key Design Decisions
+
+**Feature toggles default true:** `aiAssistantEnabled` and `communityEnabled` default to `true` on Course model — existing courses get full functionality; instructors must explicitly disable.
+
+**Control center over direct edit:** My Courses links to per-course control center (`/courses/[id]`) instead of directly to module editor; control center provides overview, toggles, and links to content/metadata editors.
+
+**Separate metadata edit page:** Course metadata editing lives at `/courses/[id]/edit/details` rather than adding tabs to the complex module/lesson editor.
+
+### Verification
+- TypeScript: zero errors
+- Build: 65 routes, zero errors
+
+---
+
 ## 2026-07-28 00:00
 
 ### Phase
@@ -825,3 +1159,65 @@ None
 ### Verification
 - TypeScript Passed
 - Next Build Passed (55 routes, zero errors)
+
+---
+
+## 2026-07-29
+
+### Phase
+Phase 15 — Link/Route Audit & Security Hardening
+
+### Type
+Audit + Bug Fix — Systematic link audit across all layout/dashboard components, security hardening for rate limiting, authorization, XSS sanitization, audit logging, and `/dev/*` gating.
+
+### Description
+Systematic audit of every `href`/`Link`/programmatic navigation target against the actual App Router route tree; security review covering rate limiting, authorization, XSS sanitization, secrets exposure, audit logging completeness, and `/dev/*` production gating.
+
+### Files Changed
+
+**New pages (6):**
+1. `src/app/instructors/page.tsx` — Instructor listing page (was linked from homepage InstructorsRail but route did not exist)
+2. `src/app/faq/page.tsx` — Static FAQ page with 8 common questions
+3. `src/app/contact/page.tsx` — Contact page with email/social/FAQ links
+4. `src/app/terms/page.tsx` — Terms of Service page
+5. `src/app/privacy/page.tsx` — Privacy Policy page
+
+**Bug fixes:**
+6. `src/components/layout/footer.tsx` — Removed broken `/about` and `/careers` links (pages don't exist — marketing content not ready)
+7. `src/components/learning/player.tsx` — Fixed Lesson interface (added missing `content` field); fixed `dangerouslySetInnerHTML` using `videoUrl` instead of `content` for TEXT lessons
+8. `src/app/courses/[slug]/learn/page.tsx` — Added `content: true` to Prisma lesson select; added `content` to lesson mapping for Player component
+
+**Security hardening:**
+9. `src/lib/rate-limit.ts` — Added `ADMIN_ACTION` (10/60s) and `LEADERSHIP_ACTION` (20/60s) rate limit configs
+10. `src/actions/super-admin.ts` — Rate-limited `promoteToAdmin`, `demoteFromAdmin` with `ADMIN_ACTION`
+11. `src/actions/admin.ts` — Rate-limited `grantUserRole`, `revokeUserRole`, `approvePromoPurchase` with `ADMIN_ACTION`
+12. `src/actions/student-dashboard.ts` — Added missing audit log to `updateLearningGoal`
+
+### Link Audit Results
+
+| Source | Target | Status | Notes |
+|--------|--------|--------|-------|
+| Footer | `/about` | REMOVED | Marketing page not ready |
+| Footer | `/careers` | REMOVED | Marketing page not ready |
+| Footer | `/faq` | FIXED | Created static page |
+| Footer | `/contact` | FIXED | Created static page |
+| Footer | `/terms` | FIXED | Created TOS page |
+| Footer | `/privacy` | FIXED | Created Privacy page |
+| Homepage InstructorsRail | `/instructors` | FIXED | Created listing page |
+| Player | `videoUrl`→`content` | FIXED | Bug: videoUrl used as HTML content |
+| All other links (85+) | — | VERIFIED OK | Cross-checked against route tree |
+
+### Security Audit Summary
+
+| Check | Status | Details |
+|-------|--------|---------|
+| Rate limiting (post-Phase-14 mutations) | PARTIALLY FIXED | 5 high-risk admin actions now rate-limited; remaining 70+ mutations are lower-risk/user-scoped |
+| Authorization (can() coverage) | VERIFIED OK | All mutation actions have `can()` guards; student-dashboard & notification-dashboard are user-scoped (acceptable) |
+| XSS sanitization | FIXED | Player TEXT lesson content now properly sanitized via DOMPurify; discussion messages use React default escaping |
+| Secrets (NEXT_PUBLIC_) | VERIFIED OK | Only public base URLs exposed — no secrets |
+| Audit logging | FIXED | `updateLearningGoal` now fires audit log; all admin/super-admin/leadership mutations already logged |
+| `/dev/*` production gating | VERIFIED OK | No production UI links to `/dev/*`; `robots.txt` disallows `/dev/` |
+
+### Verification
+- TypeScript Passed
+- Next Build Passed (75 routes, zero errors)

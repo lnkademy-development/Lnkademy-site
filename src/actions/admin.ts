@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
+import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { getAllSettings, getSetting, getNumberSetting, setSetting, type SettingValueType } from "@/lib/services/settings";
 import {
   updateUserRoleSchema,
@@ -171,6 +172,8 @@ export async function getUserDetail(userId: string) {
 
 export async function grantUserRole(input: UpdateUserRoleInput) {
   const { userId: adminId, user: adminUser } = await requireAdminSession();
+  const { allowed } = await checkRateLimit(`adminAction:${adminId}`, RATE_LIMITS.ADMIN_ACTION);
+  if (!allowed) throw new Error("RATE_LIMITED: Too many admin actions. Please wait.");
   const parsed = updateUserRoleSchema.parse(input);
 
   const ROLE_HIERARCHY: Record<string, number> = {
@@ -224,11 +227,32 @@ export async function grantUserRole(input: UpdateUserRoleInput) {
     details: { userId: parsed.userId, role: parsed.role, scopeType: parsed.scopeType, scopeId: parsed.scopeId },
   });
 
+  if (parsed.role === "AFFILIATE") {
+    const existingProfile = await db.affiliateProfile.findUnique({
+      where: { userId: parsed.userId },
+    });
+    if (!existingProfile) {
+      const nameTag = (targetUser.name ?? targetUser.email)
+        .replace(/[^a-zA-Z0-9]/g, "").substring(0, 4).toUpperCase();
+      const randomTag = Math.random().toString(36).substring(2, 8).toUpperCase();
+      const referralCode = `${nameTag}-${randomTag}`;
+
+      await db.affiliateProfile.create({
+        data: {
+          userId: parsed.userId,
+          referralCode,
+        },
+      });
+    }
+  }
+
   return assignment;
 }
 
 export async function revokeUserRole(input: { roleAssignmentId: string }) {
   const { userId: adminId, user: adminUser } = await requireAdminSession();
+  const { allowed } = await checkRateLimit(`adminAction:${adminId}`, RATE_LIMITS.ADMIN_ACTION);
+  if (!allowed) throw new Error("RATE_LIMITED: Too many admin actions. Please wait.");
   const parsed = revokeUserRoleSchema.parse(input);
 
   const assignment = await db.roleAssignment.findUnique({ where: { id: parsed.roleAssignmentId } });
@@ -438,6 +462,8 @@ export async function listPendingPromoPurchases() {
 
 export async function approvePromoPurchase(input: ReviewPromoPurchaseInput) {
   const { userId: adminId } = await requireAdminSession();
+  const { allowed } = await checkRateLimit(`adminAction:${adminId}`, RATE_LIMITS.ADMIN_ACTION);
+  if (!allowed) throw new Error("RATE_LIMITED: Too many admin actions. Please wait.");
   const parsed = reviewPromoPurchaseSchema.parse(input);
 
   const purchase = await db.promoCodePurchase.findUnique({
@@ -445,25 +471,84 @@ export async function approvePromoPurchase(input: ReviewPromoPurchaseInput) {
     include: {
       instructor: { select: { id: true, name: true } },
       course: { select: { title: true } },
+      validityTier: true,
     },
   });
   if (!purchase) throw new Error("NOT_FOUND: Purchase not found");
   if (purchase.status !== "PENDING_APPROVAL") throw new Error("CONFLICT: Purchase already reviewed");
 
-  await db.promoCodePurchase.update({
-    where: { id: parsed.promoPurchaseId },
-    data: {
-      status: "APPROVED",
-      reviewedByUserId: adminId,
-      reviewedAt: new Date(),
-    },
+  const wallet = await db.wallet.findUnique({
+    where: { userId: purchase.instructorId },
+  });
+  if (!wallet) throw new Error("CONFLICT: Instructor has no wallet");
+  if (Number(wallet.balance) < Number(purchase.packagePrice)) {
+    throw new Error("CONFLICT: Insufficient wallet balance");
+  }
+
+  const activatedCode = parsed.editedCode || purchase.proposedCode;
+  if (!activatedCode) throw new Error("BAD_REQUEST: No promo code provided or proposed");
+
+  const existing = await db.promoCode.findUnique({ where: { code: activatedCode } });
+  if (existing) throw new Error("CONFLICT: Promo code is already taken");
+
+  const price = Number(purchase.packagePrice);
+  const expiresAt = new Date(Date.now() + purchase.validityTier.months * 30 * 24 * 60 * 60 * 1000);
+
+  await db.$transaction(async (tx) => {
+    const w = await tx.wallet.findUnique({ where: { id: wallet.id } });
+    if (!w) throw new Error("CONFLICT: Wallet disappeared");
+    const currentBalance = Number(w.balance);
+    const newBalance = currentBalance - price;
+    if (newBalance < 0) throw new Error("CONFLICT: Insufficient wallet balance");
+
+    await tx.walletLedgerEntry.create({
+      data: {
+        walletId: wallet.id,
+        amount: -price,
+        balanceAfter: newBalance,
+        type: "PROMO_DISCOUNT",
+        referenceType: "PromoCodePurchase",
+        referenceId: purchase.id,
+        description: `Promo package debit for "${purchase.course.title}" — code: ${activatedCode}`,
+        createdByUserId: adminId,
+        reason: "Promo package purchase",
+      },
+    });
+
+    await tx.wallet.update({
+      where: { id: wallet.id },
+      data: { balance: newBalance },
+    });
+
+    await tx.promoCode.create({
+      data: {
+        code: activatedCode,
+        discountType: "PERCENTAGE",
+        discountValue: 100,
+        maxUses: purchase.studentCount,
+        expiresAt,
+        courseId: purchase.courseId,
+        isActive: true,
+        createdByUserId: adminId,
+      },
+    });
+
+    await tx.promoCodePurchase.update({
+      where: { id: parsed.promoPurchaseId },
+      data: {
+        status: "APPROVED",
+        activatedCode,
+        reviewedByUserId: adminId,
+        reviewedAt: new Date(),
+      },
+    });
   });
 
   await createNotification({
     userId: purchase.instructorId,
     type: "promo_purchase_approved",
     title: "Promo Package Approved",
-    body: `Your promo package for "${purchase.course.title}" has been approved.`,
+    body: `Your promo package for "${purchase.course.title}" has been approved. Code: ${activatedCode}`,
     link: "/dashboard/instructor",
   });
 
@@ -472,7 +557,7 @@ export async function approvePromoPurchase(input: ReviewPromoPurchaseInput) {
     action: "promo.purchase.approve",
     targetType: "PromoCodePurchase",
     targetId: parsed.promoPurchaseId,
-    details: { instructorId: purchase.instructorId, courseId: purchase.courseId, price: Number(purchase.packagePrice) },
+    details: { instructorId: purchase.instructorId, courseId: purchase.courseId, price, activatedCode },
   });
 }
 

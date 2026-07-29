@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
 import { createWalletEntry, getWalletBalance } from "@/lib/services/wallet";
+import { resolveTransactionCommission } from "@/lib/services/commission";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { getNumberSetting } from "@/lib/services/settings";
@@ -60,7 +61,20 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
   if (existing) throw new Error("CONFLICT: Already enrolled in this course");
 
   const priceNum = Number(course.price);
-  const instructorEarningPercent = await getNumberSetting("instructor_earning_percent", 70);
+
+  // ─── Resolve referral code (if provided) ────────────────
+  let affiliateProfile: { id: string; userId: string } | null = null;
+  let isReferral = false;
+  if (parsed.referralCode) {
+    const profile = await db.affiliateProfile.findUnique({
+      where: { referralCode: parsed.referralCode },
+      select: { id: true, userId: true },
+    });
+    if (profile) {
+      affiliateProfile = profile;
+      isReferral = true;
+    }
+  }
 
   // ─── Free course (or zero after promo) — instant ACTIVE ───
   if (priceNum === 0) {
@@ -187,12 +201,26 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
     return { enrollment, ledgerEntry };
   });
 
-  // ─── Accrue instructor earnings (after enrollment) ────────
+  // ─── Resolve instructor share via commission engine ──────
+  let instructorShare: number;
+  let commissionRuleId: string | undefined;
+  let commissionScope: string | undefined;
+  try {
+    const commission = await resolveTransactionCommission(course.instructorId, isReferral);
+    instructorShare = commission.rate;
+    commissionRuleId = commission.ruleId;
+    commissionScope = commission.scope;
+  } catch {
+    const fallback = await getNumberSetting("instructor_earning_percent", 70);
+    instructorShare = fallback / 100;
+  }
+
+  // ─── Accrue instructor earnings ─────────────────────────
   const instructorWallet = await db.wallet.findUnique({
     where: { userId: course.instructorId },
   });
   if (instructorWallet) {
-    const earningAmount = Math.round(finalPrice * (instructorEarningPercent / 100));
+    const earningAmount = Math.round(finalPrice * instructorShare);
     if (earningAmount > 0) {
       await createWalletEntry({
         walletId: instructorWallet.id,
@@ -202,7 +230,7 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
         referenceType: "Course",
         referenceId: course.id,
         createdByUserId: userId,
-        reason: `Instructor earning: ${instructorEarningPercent}% of ${finalPrice} EGP`,
+        reason: `Instructor earning: ${(instructorShare * 100).toFixed(1)}% of ${finalPrice} EGP`,
       });
 
       await createNotification({
@@ -210,6 +238,56 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
         type: "instructor_earning",
         title: "New Earning",
         body: `You earned ${earningAmount} EGP from a new enrollment in "${course.title}".`,
+        link: "/dashboard/earnings",
+      });
+    }
+  }
+
+  // ─── Affiliate commission (if referred) ─────────────────
+  if (affiliateProfile && finalPrice > 0) {
+    const referralAffiliatePercent = await getNumberSetting("referral_affiliate_percent", 5);
+    const affiliateAmount = Math.round(finalPrice * (referralAffiliatePercent / 100));
+    if (affiliateAmount > 0) {
+      const affiliateWallet = await db.wallet.findUnique({
+        where: { userId: affiliateProfile.userId },
+      });
+      if (affiliateWallet) {
+        await createWalletEntry({
+          walletId: affiliateWallet.id,
+          amount: affiliateAmount,
+          type: "AFFILIATE_COMMISSION",
+          description: `Commission from referred enrollment in: ${course.title}`,
+          referenceType: "Enrollment",
+          referenceId: result.enrollment.id,
+          createdByUserId: userId,
+          reason: `Affiliate commission: ${referralAffiliatePercent}% of ${finalPrice} EGP`,
+        });
+      }
+
+      await db.referralTracking.create({
+        data: {
+          affiliateId: affiliateProfile.id,
+          referredUserId: userId,
+          courseId: course.id,
+          enrollmentId: result.enrollment.id,
+          commissionAmount: affiliateAmount,
+          status: "PAID",
+        },
+      });
+
+      await db.affiliateProfile.update({
+        where: { id: affiliateProfile.id },
+        data: {
+          totalReferrals: { increment: 1 },
+          totalCommission: { increment: affiliateAmount },
+        },
+      });
+
+      await createNotification({
+        userId: affiliateProfile.userId,
+        type: "affiliate_commission",
+        title: "Commission Earned",
+        body: `You earned ${affiliateAmount} EGP commission from a referral enrollment in "${course.title}".`,
         link: "/dashboard/earnings",
       });
     }
@@ -226,6 +304,10 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
       discount: discountAmount,
       finalPrice,
       promoCodeId,
+      referralCode: parsed.referralCode ?? null,
+      instructorShare,
+      commissionRuleId: commissionRuleId ?? null,
+      commissionScope: commissionScope ?? null,
       walletDebitEntryId: result.ledgerEntry.id,
     },
   });

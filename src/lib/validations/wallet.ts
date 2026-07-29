@@ -27,6 +27,7 @@ export const rejectTopUpSchema = z.object({
 export const enrollCourseSchema = z.object({
   courseId: z.string().min(1),
   promoCode: z.string().optional(),
+  referralCode: z.string().optional(),
 });
 
 export const requestPayoutSchema = z.object({

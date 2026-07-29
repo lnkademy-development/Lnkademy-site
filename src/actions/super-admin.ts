@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { can, getUserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
+import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 
 async function requireSuperAdminSession() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -80,6 +81,8 @@ export async function getAdminActivity(adminUserId: string, page: number = 1, pa
 
 export async function promoteToAdmin(userId: string) {
   const { userId: superAdminId } = await requireSuperAdminSession();
+  const { allowed } = await checkRateLimit(`adminAction:${superAdminId}`, RATE_LIMITS.ADMIN_ACTION);
+  if (!allowed) throw new Error("RATE_LIMITED: Too many admin actions. Please wait.");
 
   const targetUser = await db.user.findUnique({ where: { id: userId } });
   if (!targetUser) throw new Error("NOT_FOUND: User not found");
@@ -120,6 +123,8 @@ export async function promoteToAdmin(userId: string) {
 
 export async function demoteFromAdmin(roleAssignmentId: string) {
   const { userId: superAdminId } = await requireSuperAdminSession();
+  const { allowed } = await checkRateLimit(`adminAction:${superAdminId}`, RATE_LIMITS.ADMIN_ACTION);
+  if (!allowed) throw new Error("RATE_LIMITED: Too many admin actions. Please wait.");
 
   const assignment = await db.roleAssignment.findUnique({ where: { id: roleAssignmentId } });
   if (!assignment) throw new Error("NOT_FOUND: Role assignment not found");

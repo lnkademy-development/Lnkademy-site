@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   X,
   Compass,
-  BookOpen,
   ChevronDown,
   LogOut,
   LayoutDashboard,
@@ -35,7 +34,7 @@ export function MobileMenu({
   onClose,
   session,
   onSignOut,
-  profileHref = "/u/me",
+  profileHref = "/dashboard",
 }: MobileMenuProps) {
   const [exploreOpen, setExploreOpen] = useState(false);
   const [categories, setCategories] = useState<MegaCategory[]>([]);
@@ -164,16 +163,6 @@ export function MobileMenu({
               </div>
             )}
           </div>
-
-          {/* Courses link */}
-          <Link
-            href="/courses"
-            onClick={onClose}
-            className="flex items-center gap-2 px-4 py-3 text-sm font-medium text-text hover:bg-surface-muted transition-colors"
-          >
-            <BookOpen className="w-4 h-4 text-text-muted" />
-            All Courses
-          </Link>
 
           {/* Divider */}
           <div className="my-2 border-t border-border" />

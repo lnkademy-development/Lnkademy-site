@@ -1,97 +1,67 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import {
-  GraduationCap,
-  Wallet,
-  Award,
-  Bell,
-  BookOpen,
-  ArrowRight,
-  Loader2,
-  Clock,
-  FileText,
-  Trophy,
+  GraduationCap, Wallet, Bell, BookOpen, ArrowRight, Loader2, Clock, Award,
 } from "lucide-react";
 import { getMyEnrollments } from "@/actions/enrollment";
 import { getMyCertificates } from "@/actions/certificate";
 import { getMyWalletBalance, getMyWalletLedger } from "@/actions/wallet";
 import { getUnreadCount, getMyNotifications } from "@/actions/notification-dashboard";
+import { getRecommendedCoursesForDashboard, getMyPendingPeerReviews } from "@/actions/recommendation";
 import {
-  getRecommendedCoursesForDashboard,
-  getMyPendingPeerReviews,
-} from "@/actions/recommendation";
+  getLearningStreak, getActivityHeatmap, getAchievementBadges,
+  getContinueLearningFull, getPersonalizedInsight,
+  getLearningGoals, createLearningGoal, deleteLearningGoal, recomputeGoalProgress,
+} from "@/actions/student-dashboard";
+import type { ContinueLearningData, GoalData, Badge, HeatmapDay, InsightLine as InsightData } from "@/actions/student-dashboard";
 import { formatPrice } from "@/lib/format";
 import { StatRing } from "@/components/dashboard/stat-ring";
 import { TiltCard } from "@/components/dashboard/tilt-card";
 import { RecommendationRail } from "@/components/dashboard/recommendation-rail";
+import { StreakDisplay } from "@/components/dashboard/streak-display";
+import { ActivityHeatmap } from "@/components/dashboard/activity-heatmap";
+import { GoalsSection } from "@/components/dashboard/goals-section";
+import { AchievementBadges } from "@/components/dashboard/achievement-badges";
+import { ContinueLearningCard } from "@/components/dashboard/continue-learning-card";
+import { InsightLine } from "@/components/dashboard/insight-line";
 
 interface Enrollment {
-  id: string;
-  status: string;
-  enrolledAt: Date;
-  progressPercent: number;
-  lastActivityAt: Date | null;
-  course: {
-    id: string;
-    title: string;
-    slug: string;
-    thumbnailUrl: string | null;
-    averageRating: number;
-    enrolledCount: number;
-  };
+  id: string; status: string; enrolledAt: Date;
+  progressPercent: number; lastActivityAt: Date | null;
+  course: { id: string; title: string; slug: string; thumbnailUrl: string | null; averageRating: number; enrolledCount: number };
 }
-
-interface Certificate {
-  id: string;
-  verificationCode: string;
-  issuedAt: Date;
-  course: { title: string; slug: string; instructor: { name: string } };
-}
-
-interface RecommendedCourse {
-  id: string;
-  title: string;
-  slug: string;
-  thumbnailUrl: string | null;
-  averageRating: number;
-  enrolledCount: number;
-  price: number | null;
-  categoryName: string | null;
-}
-
-interface PendingReview {
-  id: string;
-  title: string;
-  submittedAt: Date;
-  courseTitle: string;
-  authorName: string;
-  reviewCount: number;
-}
-
-interface Notification {
-  id: string;
-  title: string;
-  body: string;
-  read: boolean;
-  createdAt: Date;
-  link: string | null;
-}
+interface CertificateItem { id: string; verificationCode: string; issuedAt: Date; course: { title: string; slug: string; instructor: { name: string } } }
+interface WalletBalance { balance: number; currency: string }
+interface LedgerEntry { id: string; amount: number; type: string; description: string | null; createdAt: Date }
+interface NotifItem { id: string; title: string; body: string; read: boolean; createdAt: Date; link: string | null }
+interface RecCourse { id: string; title: string; slug: string; thumbnailUrl: string | null; averageRating: number; enrolledCount: number; price: number | null; categoryName: string | null }
+interface PendingReview { id: string; title: string; submittedAt: Date; courseTitle: string; authorName: string; reviewCount: number }
 
 export function StudentDashboard() {
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
-  const [certificates, setCertificates] = useState<Certificate[]>([]);
-  const [wallet, setWallet] = useState<{ balance: number; currency: string } | null>(null);
-  const [recentLedger, setRecentLedger] = useState<{ id: string; amount: number; type: string; description: string | null; createdAt: Date }[]>([]);
+  const [certificates, setCertificates] = useState<CertificateItem[]>([]);
+  const [wallet, setWallet] = useState<WalletBalance | null>(null);
+  const [recentLedger, setRecentLedger] = useState<LedgerEntry[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [recommendations, setRecommendations] = useState<RecommendedCourse[]>([]);
+  const [notifications, setNotifications] = useState<NotifItem[]>([]);
+  const [recommendations, setRecommendations] = useState<RecCourse[]>([]);
   const [pendingReviews, setPendingReviews] = useState<PendingReview[]>([]);
+
+  const [streak, setStreak] = useState(0);
+  const [heatmap, setHeatmap] = useState<HeatmapDay[]>([]);
+  const [badges, setBadges] = useState<Badge[]>([]);
+  const [continueLearning, setContinueLearning] = useState<ContinueLearningData | null>(null);
+  const [insight, setInsight] = useState<InsightData | null>(null);
+  const [goals, setGoals] = useState<GoalData[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    Promise.all([
+  const load = useCallback(async () => {
+    const [
+      e, c, w, l, n, notif, recs, pr,
+      s, h, b, cl, ins, g,
+    ] = await Promise.all([
       getMyEnrollments().catch(() => []),
       getMyCertificates().catch(() => []),
       getMyWalletBalance().catch(() => null),
@@ -100,19 +70,44 @@ export function StudentDashboard() {
       getMyNotifications(4).catch(() => []),
       getRecommendedCoursesForDashboard(6).catch(() => []),
       getMyPendingPeerReviews().catch(() => []),
-    ])
-      .then(([e, c, w, l, n, notif, recs, pr]) => {
-        setEnrollments(e as Enrollment[]);
-        setCertificates(c as Certificate[]);
-        setWallet(w);
-        setRecentLedger(l as never[]);
-        setUnreadCount(n);
-        setNotifications(notif as Notification[]);
-        setRecommendations(recs);
-        setPendingReviews(pr as PendingReview[]);
-      })
-      .finally(() => setLoading(false));
+      getLearningStreak().catch(() => 0),
+      getActivityHeatmap().catch(() => []),
+      getAchievementBadges().catch(() => []),
+      getContinueLearningFull().catch(() => null),
+      getPersonalizedInsight().catch(() => null),
+      getLearningGoals().catch(() => []),
+    ]);
+    setEnrollments(e as Enrollment[]);
+    setCertificates(c as CertificateItem[]);
+    setWallet(w);
+    setRecentLedger(l as LedgerEntry[]);
+    setUnreadCount(n);
+    setNotifications(notif as NotifItem[]);
+    setRecommendations(recs);
+    setPendingReviews(pr as PendingReview[]);
+    setStreak(s);
+    setHeatmap(h);
+    setBadges(b);
+    setContinueLearning(cl);
+    setInsight(ins);
+    setGoals(g);
   }, []);
+
+  useEffect(() => {
+    load().finally(() => setLoading(false));
+  }, [load]);
+
+  const handleCreateGoal = async (input: { goalType: "COMPLETE_COURSE" | "STUDY_MINUTES_WEEKLY" | "COMPLETE_LESSONS"; title: string; courseId?: string; targetDate?: string; targetValue?: number }) => {
+    await createLearningGoal(input);
+    await recomputeGoalProgress();
+    const updated = await getLearningGoals();
+    setGoals(updated);
+  };
+
+  const handleDeleteGoal = async (id: string) => {
+    await deleteLearningGoal({ id });
+    setGoals((prev) => prev.filter((g) => g.id !== id));
+  };
 
   if (loading) {
     return (
@@ -126,8 +121,11 @@ export function StudentDashboard() {
   const completedEnrollments = enrollments.filter((e) => e.status === "COMPLETED");
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-8">
-      {/* ─── Hero Banner ─────────────────────────────────── */}
+    <div className="p-6 max-w-7xl mx-auto space-y-6">
+      {/* ─── Insight Line ──────────────────────────────── */}
+      {insight && <InsightLine insight={insight} />}
+
+      {/* ─── Hero Banner ───────────────────────────────── */}
       <div className="bg-gradient-to-r from-accent/10 via-accent/5 to-primary/10 rounded-2xl p-6 border border-accent/20">
         <div className="flex items-center gap-4">
           <div className="w-14 h-14 rounded-2xl bg-accent/20 flex items-center justify-center">
@@ -144,7 +142,7 @@ export function StudentDashboard() {
         </div>
       </div>
 
-      {/* ─── Stat Cards (Tilt) ───────────────────────────── */}
+      {/* ─── Stat Cards (Tilt) ─────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <TiltCard className="bg-surface border border-border rounded-xl p-5">
           <div className="flex items-center gap-3 mb-3">
@@ -160,7 +158,7 @@ export function StudentDashboard() {
         <TiltCard className="bg-surface border border-border rounded-xl p-5">
           <div className="flex items-center gap-3 mb-3">
             <div className="w-10 h-10 rounded-xl bg-success/10 flex items-center justify-center">
-              <Trophy className="w-5 h-5 text-success" />
+              <Award className="w-5 h-5 text-success" />
             </div>
             <span className="text-xs font-medium text-text-muted uppercase tracking-wide">Completed</span>
           </div>
@@ -196,12 +194,15 @@ export function StudentDashboard() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* ─── Left Column: Continue Learning + Peer Reviews ── */}
+        {/* ─── Left Column (2/3) ───────────────────────── */}
         <div className="lg:col-span-2 space-y-6">
-          {/* Continue Learning with Progress Rings */}
+          {/* Continue Learning Card (prominent) */}
+          {continueLearning && <ContinueLearningCard data={continueLearning} />}
+
+          {/* Continue Learning List */}
           <div className="bg-surface border border-border rounded-2xl p-6">
             <div className="flex items-center justify-between mb-5">
-              <h2 className="text-lg font-bold text-text">Continue Learning</h2>
+              <h2 className="text-lg font-bold text-text">All Courses</h2>
               <Link href="/dashboard/enrollments" className="text-sm text-primary hover:underline flex items-center gap-1">
                 View all <ArrowRight className="w-3.5 h-3.5" />
               </Link>
@@ -249,7 +250,7 @@ export function StudentDashboard() {
             )}
           </div>
 
-          {/* Pending Peer Reviews */}
+          {/* Peer Reviews Due */}
           {pendingReviews.length > 0 && (
             <div className="bg-surface border border-border rounded-2xl p-6">
               <div className="flex items-center justify-between mb-4">
@@ -260,11 +261,7 @@ export function StudentDashboard() {
               </div>
               <div className="space-y-3">
                 {pendingReviews.slice(0, 3).map((review) => (
-                  <div
-                    key={review.id}
-                    className="flex items-start gap-3 p-3 rounded-xl bg-warning/5 border border-warning/10"
-                  >
-                    <FileText className="w-4 h-4 text-warning mt-0.5 flex-shrink-0" />
+                  <div key={review.id} className="flex items-start gap-3 p-3 rounded-xl bg-warning/5 border border-warning/10">
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-text">{review.title}</p>
                       <p className="text-xs text-text-muted mt-0.5">
@@ -288,29 +285,65 @@ export function StudentDashboard() {
           )}
         </div>
 
-        {/* ─── Right Column: Certificates + Wallet + Notifications ── */}
+        {/* ─── Right Column (1/3) ───────────────────────── */}
         <div className="space-y-6">
-          {/* Certificates */}
-          <div className="bg-surface border border-border rounded-2xl p-6">
+          {/* Streak */}
+          <StreakDisplay streak={streak} />
+
+          {/* Activity Heatmap */}
+          <ActivityHeatmap data={heatmap} />
+
+          {/* Goals */}
+          <GoalsSection goals={goals} onCreate={handleCreateGoal} onDelete={handleDeleteGoal} />
+
+          {/* Achievement Badges */}
+          <AchievementBadges badges={badges} />
+
+          {/* Wallet Activity */}
+          <div className="bg-surface border border-border rounded-2xl p-5">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-text">Certificates</h2>
-              <Link href="/dashboard/certificates" className="text-sm text-primary hover:underline">
-                View all
-              </Link>
+              <h3 className="text-sm font-bold text-text">Wallet Activity</h3>
+              <Link href="/dashboard/wallet" className="text-xs text-primary hover:underline">View all</Link>
+            </div>
+            {recentLedger.length === 0 ? (
+              <div className="text-center py-6">
+                <Wallet className="w-8 h-8 text-text-muted mx-auto mb-2" />
+                <p className="text-xs text-text-muted">No transactions yet</p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {recentLedger.slice(0, 4).map((entry) => (
+                  <div key={entry.id} className="flex items-center gap-3 py-2">
+                    <div className={`w-2 h-2 rounded-full flex-shrink-0 ${entry.amount > 0 ? "bg-success" : "bg-error"}`} />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm text-text truncate">{entry.description ?? entry.type.replace(/_/g, " ")}</p>
+                      <p className="text-xs text-text-muted">{new Date(entry.createdAt).toLocaleDateString()}</p>
+                    </div>
+                    <span className={`text-sm font-semibold flex-shrink-0 ${entry.amount > 0 ? "text-success" : "text-error"}`}>
+                      {entry.amount > 0 ? "+" : ""}{formatPrice(entry.amount)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Certificates */}
+          <div className="bg-surface border border-border rounded-2xl p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-bold text-text">Certificates</h3>
+              <Link href="/dashboard/certificates" className="text-xs text-primary hover:underline">View all</Link>
             </div>
             {certificates.length === 0 ? (
               <div className="text-center py-6">
-                <Award className="w-10 h-10 text-text-muted mx-auto mb-2" />
+                <Award className="w-8 h-8 text-text-muted mx-auto mb-2" />
                 <p className="text-xs text-text-muted">No certificates yet</p>
               </div>
             ) : (
               <div className="space-y-2">
                 {certificates.slice(0, 4).map((cert) => (
-                  <Link
-                    key={cert.id}
-                    href={`/verify/${cert.verificationCode}`}
-                    className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
-                  >
+                  <Link key={cert.id} href={`/verify/${cert.verificationCode}`}
+                    className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-surface-muted transition-colors">
                     <div className="w-9 h-9 rounded-lg bg-success/10 flex items-center justify-center flex-shrink-0">
                       <Award className="w-4 h-4 text-success" />
                     </div>
@@ -324,72 +357,24 @@ export function StudentDashboard() {
             )}
           </div>
 
-          {/* Recent Wallet Activity */}
-          <div className="bg-surface border border-border rounded-2xl p-6">
+          {/* Notifications */}
+          <div className="bg-surface border border-border rounded-2xl p-5">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-text">Wallet Activity</h2>
-              <Link href="/dashboard/wallet" className="text-sm text-primary hover:underline">
-                View all
-              </Link>
-            </div>
-            {recentLedger.length === 0 ? (
-              <div className="text-center py-6">
-                <Wallet className="w-10 h-10 text-text-muted mx-auto mb-2" />
-                <p className="text-xs text-text-muted">No transactions yet</p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {recentLedger.slice(0, 4).map((entry) => (
-                  <div key={entry.id} className="flex items-center gap-3 py-2">
-                    <div
-                      className={`w-2 h-2 rounded-full flex-shrink-0 ${
-                        entry.amount > 0 ? "bg-success" : "bg-error"
-                      }`}
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm text-text truncate">{entry.description ?? entry.type.replace(/_/g, " ")}</p>
-                      <p className="text-xs text-text-muted">{new Date(entry.createdAt).toLocaleDateString()}</p>
-                    </div>
-                    <span
-                      className={`text-sm font-semibold flex-shrink-0 ${
-                        entry.amount > 0 ? "text-success" : "text-error"
-                      }`}
-                    >
-                      {entry.amount > 0 ? "+" : ""}{formatPrice(entry.amount)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Recent Notifications */}
-          <div className="bg-surface border border-border rounded-2xl p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-text">Notifications</h2>
-              <Link href="/dashboard/notifications" className="text-sm text-primary hover:underline">
-                View all
-              </Link>
+              <h3 className="text-sm font-bold text-text">Notifications</h3>
+              <Link href="/dashboard/notifications" className="text-xs text-primary hover:underline">View all</Link>
             </div>
             {notifications.length === 0 ? (
               <div className="text-center py-6">
-                <Bell className="w-10 h-10 text-text-muted mx-auto mb-2" />
+                <Bell className="w-8 h-8 text-text-muted mx-auto mb-2" />
                 <p className="text-xs text-text-muted">No notifications yet</p>
               </div>
             ) : (
               <div className="space-y-2">
                 {notifications.map((notif) => (
-                  <Link
-                    key={notif.id}
-                    href={notif.link ?? "#"}
-                    className={`block p-3 rounded-xl transition-colors ${
-                      notif.read ? "hover:bg-surface-muted" : "bg-primary/5 hover:bg-primary/10"
-                    }`}
-                  >
+                  <Link key={notif.id} href={notif.link ?? "#"}
+                    className={`block p-2.5 rounded-xl transition-colors ${notif.read ? "hover:bg-surface-muted" : "bg-primary/5 hover:bg-primary/10"}`}>
                     <div className="flex items-start gap-2">
-                      {!notif.read && (
-                        <div className="w-2 h-2 rounded-full bg-primary mt-1.5 flex-shrink-0" />
-                      )}
+                      {!notif.read && <div className="w-2 h-2 rounded-full bg-primary mt-1.5 flex-shrink-0" />}
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-text">{notif.title}</p>
                         <p className="text-xs text-text-muted mt-0.5 line-clamp-2">{notif.body}</p>
@@ -407,9 +392,9 @@ export function StudentDashboard() {
 }
 
 function timeAgo(date: Date | string): string {
-  const now = new Date();
-  const d = new Date(date);
-  const diffMs = now.getTime() - d.getTime();
+  const now = Date.now();
+  const d = new Date(date).getTime();
+  const diffMs = now - d;
   const diffMin = Math.floor(diffMs / 60000);
   if (diffMin < 1) return "just now";
   if (diffMin < 60) return `${diffMin}m ago`;

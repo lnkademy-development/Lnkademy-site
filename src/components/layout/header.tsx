@@ -8,6 +8,7 @@ import { useState, useCallback, useEffect } from "react";
 import { ExploreMegaMenu } from "./explore-mega-menu";
 import { MobileMenu } from "./mobile-menu";
 import { getUserRoles, type UserRole } from "@/actions/auth";
+import { VOLUNTEER_ROLES } from "@/lib/routes";
 
 export function Header() {
   const { data: session } = useSession();
@@ -23,9 +24,13 @@ export function Header() {
   }, [session?.user?.id]);
 
   const profileHref = (() => {
-    if (!session?.user) return "/u/me";
+    if (!session?.user) return "/dashboard";
     const hasInstructorRole = roles.some((r) => r.role === "INSTRUCTOR");
     if (hasInstructorRole) return `/instructors/${session.user.id}`;
+    const isVolunteer = roles.some((r) =>
+      (VOLUNTEER_ROLES as readonly string[]).includes(r.role)
+    );
+    if (isVolunteer) return "/dashboard/volunteer/profile";
     return `/u/${(session.user as Record<string, unknown>).username}`;
   })();
 
@@ -57,12 +62,6 @@ export function Header() {
             {/* Desktop nav */}
             <nav className="hidden md:flex items-center gap-6">
               <ExploreMegaMenu />
-              <Link
-                href="/courses"
-                className="text-sm font-medium text-text-muted hover:text-text transition-colors py-2"
-              >
-                Courses
-              </Link>
             </nav>
 
             <div className="flex items-center gap-4">

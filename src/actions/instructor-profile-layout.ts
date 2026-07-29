@@ -1,0 +1,177 @@
+"use server";
+
+import { db } from "@/lib/db";
+import { Prisma } from "@prisma/client";
+import { auth } from "@/lib/auth";
+import { headers } from "next/headers";
+import { can, getUserWithRoles } from "@/lib/authorization";
+import { storage } from "@/lib/storage";
+import { createAuditLog } from "@/lib/services/audit";
+import {
+  saveProfileLayoutSchema,
+  DEFAULT_PROFILE_THEME,
+  DEFAULT_SECTIONS,
+  type ProfileSection,
+  type ProfileTheme,
+} from "@/lib/validations/profile-layout";
+
+export interface ProfileLayoutConfig {
+  userId: string;
+  sections: ProfileSection[];
+  theme: ProfileTheme;
+}
+
+async function requireInstructorSession() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!can(user, "course.create")) throw new Error("FORBIDDEN: Instructor role required");
+  return { userId: session.user.id, user };
+}
+
+function parseLayoutConfig(raw: unknown, userId?: string): ProfileLayoutConfig {
+  if (!raw || typeof raw !== "object") {
+    return { userId: userId ?? "", sections: DEFAULT_SECTIONS, theme: DEFAULT_PROFILE_THEME };
+  }
+  const obj = raw as Record<string, unknown>;
+  const sections = Array.isArray(obj.sections)
+    ? (obj.sections as ProfileSection[]).filter((s) => s && typeof s.type === "string")
+    : DEFAULT_SECTIONS;
+  const theme =
+    obj.theme && typeof obj.theme === "object"
+      ? { ...DEFAULT_PROFILE_THEME, ...(obj.theme as Partial<ProfileTheme>) }
+      : DEFAULT_PROFILE_THEME;
+  return { userId: userId ?? "", sections, theme };
+}
+
+export async function getMyProfileLayout(): Promise<ProfileLayoutConfig> {
+  const { userId } = await requireInstructorSession();
+  const profile = await db.instructorProfile.findUnique({
+    where: { userId },
+    select: { userId: true, themeConfig: true },
+  });
+  if (!profile) throw new Error("NOT_FOUND: Instructor profile not found");
+  return parseLayoutConfig(profile.themeConfig, profile.userId);
+}
+
+export async function getProfileLayout(instructorId: string): Promise<ProfileLayoutConfig> {
+  const profile = await db.instructorProfile.findUnique({
+    where: { userId: instructorId },
+    select: { userId: true, themeConfig: true },
+  });
+  if (!profile) throw new Error("NOT_FOUND: Instructor profile not found");
+  return parseLayoutConfig(profile.themeConfig, profile.userId);
+}
+
+function stripHtml(input: string): string {
+  return input.replace(/<[^>]*>/g, "").replace(/[<>]/g, "");
+}
+
+function sanitizeSection(s: ProfileSection): ProfileSection {
+  return {
+    ...s,
+    title: stripHtml(s.title),
+    data: s.data
+      ? (() => {
+          if (s.type === "testimonials") {
+            const d = s.data as { type: "testimonials"; items: { quote: string; author: string; role?: string }[] };
+            return { ...d, items: d.items.map((it) => ({ ...it, quote: stripHtml(it.quote), author: stripHtml(it.author), role: it.role ? stripHtml(it.role) : undefined })) };
+          }
+          if (s.type === "faq") {
+            const d = s.data as { type: "faq"; items: { question: string; answer: string }[] };
+            return { ...d, items: d.items.map((it) => ({ question: stripHtml(it.question), answer: stripHtml(it.answer) })) };
+          }
+          if (s.type === "why_learn") {
+            const d = s.data as { type: "why_learn"; heading: string; points: string[] };
+            return { ...d, heading: stripHtml(d.heading), points: d.points.map(stripHtml) };
+          }
+          return s.data;
+        })()
+      : undefined,
+  };
+}
+
+export async function saveProfileLayout(
+  sections: ProfileSection[],
+  theme: ProfileTheme,
+): Promise<ProfileLayoutConfig> {
+  const { userId } = await requireInstructorSession();
+  const sanitized = sections.map(sanitizeSection);
+  const parsed = saveProfileLayoutSchema.parse({ sections: sanitized, theme });
+
+  const existing = await db.instructorProfile.findUnique({
+    where: { userId },
+    select: { id: true },
+  });
+  if (!existing) throw new Error("NOT_FOUND: Instructor profile not found");
+
+  const config = { sections: parsed.sections, theme: parsed.theme };
+
+  await db.instructorProfile.update({
+    where: { userId },
+    data: { themeConfig: config as unknown as Prisma.InputJsonValue },
+  });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "profile.layout.update",
+    targetType: "InstructorProfile",
+    targetId: existing.id,
+    details: { sectionCount: parsed.sections.length },
+  });
+
+  return { userId, ...config };
+}
+
+export async function uploadProfileImage(
+  dataBase64: string,
+  contentType: string,
+  imageType: "banner" | "logo",
+): Promise<string> {
+  const { userId } = await requireInstructorSession();
+
+  const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+  if (!allowedTypes.includes(contentType)) {
+    throw new Error("VALIDATION: Only JPEG, PNG, and WebP images are allowed");
+  }
+
+  const buffer = Buffer.from(dataBase64, "base64");
+  const maxSize = 5 * 1024 * 1024;
+  if (buffer.length > maxSize) {
+    throw new Error("VALIDATION: Image must be under 5MB");
+  }
+
+  const ext = contentType.split("/")[1] ?? "jpg";
+  const key = `profiles/${userId}/${imageType}.${ext}`;
+  await storage.upload(key, buffer, contentType);
+
+  const url = `/api/storage/signed?key=${encodeURIComponent(key)}`;
+
+  const existing = await db.instructorProfile.findUnique({
+    where: { userId },
+    select: { themeConfig: true },
+  });
+  const parsed = parseLayoutConfig(existing?.themeConfig, userId);
+  if (imageType === "banner") {
+    parsed.theme.bannerImageUrl = url;
+    parsed.theme.bannerStyle = "image";
+  } else {
+    parsed.theme.logoUrl = url;
+  }
+
+  await db.instructorProfile.update({
+    where: { userId },
+    data: { themeConfig: { sections: parsed.sections, theme: parsed.theme } as unknown as Prisma.InputJsonValue },
+  });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "profile.image.upload",
+    targetType: "InstructorProfile",
+    targetId: userId,
+    details: { imageType, key },
+  });
+
+  return url;
+}

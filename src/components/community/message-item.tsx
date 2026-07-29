@@ -34,6 +34,8 @@ interface MessageItemProps {
   currentUserId: string;
   onReply: (content: string, parentMessageId: string) => void;
   courseSlug: string;
+  isInstructor?: boolean;
+  instructorId?: string;
 }
 
 function formatTimeAgo(date: Date): string {
@@ -48,7 +50,7 @@ function formatTimeAgo(date: Date): string {
   return `${days}d ago`;
 }
 
-export function MessageItem({ message, currentUserId, onReply, courseSlug }: MessageItemProps) {
+export function MessageItem({ message, currentUserId, onReply, courseSlug, isInstructor, instructorId }: MessageItemProps) {
   const [showReplies, setShowReplies] = useState(message.replies.length <= 2);
   const [replying, setReplying] = useState(false);
   const [replyContent, setReplyContent] = useState("");
@@ -63,21 +65,34 @@ export function MessageItem({ message, currentUserId, onReply, courseSlug }: Mes
   };
 
   return (
-    <div className={`group ${message.isPinned ? "bg-primary/5 border border-primary/20 rounded-lg p-3" : ""}`}>
+    <div className={`group rounded-lg p-3 transition-colors ${
+      message.isPinned
+        ? "bg-primary/5 border border-primary/20"
+        : isInstructor
+        ? "bg-purple-50/50 border border-purple-100"
+        : "hover:bg-surface-muted/50"
+    }`}>
       {message.isPinned && (
-        <div className="flex items-center gap-1 text-xs text-primary mb-1.5 font-medium">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-primary mb-2 bg-primary/10 w-fit px-2 py-0.5 rounded-full">
           <Pin className="w-3 h-3" />
-          Pinned
+          Pinned by instructor
         </div>
       )}
 
       <div className="flex items-start gap-3">
-        <div className="w-8 h-8 rounded-full bg-primary/15 flex items-center justify-center text-primary text-sm font-bold flex-shrink-0">
+        <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold flex-shrink-0 ${
+          isInstructor ? "bg-purple-150 text-purple-700" : "bg-primary/15 text-primary"
+        }`}>
           {message.author.name.charAt(0).toUpperCase()}
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium text-text">{message.author.name}</span>
+            {isInstructor && (
+              <span className="px-1.5 py-0.5 bg-purple-100 text-purple-700 text-[10px] font-semibold rounded uppercase tracking-wide">
+                Instructor
+              </span>
+            )}
             <span className="text-xs text-text-muted">@{message.author.username ?? "user"}</span>
             <span className="text-xs text-text-muted">{formatTimeAgo(message.createdAt)}</span>
           </div>
@@ -118,30 +133,40 @@ export function MessageItem({ message, currentUserId, onReply, courseSlug }: Mes
 
           {/* Replies */}
           {message.replies.length > 0 && (
-            <div className="mt-2">
+            <div className="mt-3">
               <button
                 onClick={() => setShowReplies(!showReplies)}
-                className="flex items-center gap-1 text-xs text-text-muted hover:text-text transition-colors"
+                className="flex items-center gap-1 text-xs font-medium text-primary hover:text-primary/80 transition-colors"
               >
                 {showReplies ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
                 {message.replies.length} {message.replies.length === 1 ? "reply" : "replies"}
               </button>
               {showReplies && (
-                <div className="mt-2 ml-2 pl-3 border-l-2 border-border space-y-2">
-                  {message.replies.map((reply) => (
-                    <div key={reply.id} className="flex items-start gap-2">
-                      <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center text-primary text-xs font-bold flex-shrink-0">
-                        {reply.author.name.charAt(0).toUpperCase()}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-medium text-text">{reply.author.name}</span>
-                          <span className="text-xs text-text-muted">{formatTimeAgo(reply.createdAt)}</span>
+                <div className="mt-2 ml-2 pl-3 border-l-2 border-primary/20 space-y-3">
+                  {message.replies.map((reply) => {
+                    const replyIsInstructor = instructorId ? reply.authorId === instructorId : false;
+                    return (
+                      <div key={reply.id} className="flex items-start gap-2">
+                        <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ${
+                          replyIsInstructor ? "bg-purple-100 text-purple-700" : "bg-primary/10 text-primary"
+                        }`}>
+                          {reply.author.name.charAt(0).toUpperCase()}
                         </div>
-                        <p className="text-xs text-text mt-0.5 whitespace-pre-wrap">{reply.content}</p>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-medium text-text">{reply.author.name}</span>
+                            {replyIsInstructor && (
+                              <span className="px-1 py-0.5 bg-purple-100 text-purple-700 text-[9px] font-semibold rounded uppercase">
+                                Instructor
+                              </span>
+                            )}
+                            <span className="text-xs text-text-muted">{formatTimeAgo(reply.createdAt)}</span>
+                          </div>
+                          <p className="text-xs text-text mt-0.5 whitespace-pre-wrap">{reply.content}</p>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

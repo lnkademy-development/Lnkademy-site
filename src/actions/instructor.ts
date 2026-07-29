@@ -309,11 +309,21 @@ export async function getInstructorEarnings() {
     .filter((e) => e.type === "PAYOUT")
     .reduce((sum, e) => sum + Math.abs(Number(e.amount)), 0);
 
+  const pendingPayoutAmount = payoutRequests
+    .filter((pr) => pr.status === "PENDING_APPROVAL" || pr.status === "APPROVED")
+    .reduce((sum, pr) => sum + Number(pr.amount), 0);
+
+  const completedPayoutAmount = payoutRequests
+    .filter((pr) => pr.status === "COMPLETED")
+    .reduce((sum, pr) => sum + Number(pr.amount), 0);
+
   return {
     balance: Number(wallet.balance),
     totalEarnings,
     totalPaidOut,
     availableForPayout: Number(wallet.balance),
+    pendingPayoutAmount,
+    completedPayoutAmount,
     ledgerEntries: ledgerEntries.map((e) => ({ ...e, amount: Number(e.amount) })),
     payoutRequests: payoutRequests.map((pr) => ({ ...pr, amount: Number(pr.amount) })),
   };
@@ -438,7 +448,8 @@ export async function getMyCourses() {
     where: { instructorId: userId },
     orderBy: { createdAt: "desc" },
     select: {
-      id: true, title: true, slug: true, status: true, enrolledCount: true, averageRating: true, createdAt: true,
+      id: true, title: true, slug: true, status: true, enrolledCount: true, averageRating: true,
+      price: true, createdAt: true,
     },
   });
 }

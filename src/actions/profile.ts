@@ -23,6 +23,7 @@ export interface InstructorProfileData {
     socialLinks: Record<string, string>;
     verified: boolean;
   };
+  themeConfig: unknown;
   stats: {
     totalStudents: number;
     publishedCourses: number;
@@ -61,6 +62,7 @@ export async function getInstructorProfile(instructorId: string): Promise<Instru
           domains: true,
           socialLinks: true,
           verified: true,
+          themeConfig: true,
         },
       },
     },
@@ -150,6 +152,7 @@ export async function getInstructorProfile(instructorId: string): Promise<Instru
       socialLinks,
       verified: user.instructorProfile.verified,
     },
+    themeConfig: user.instructorProfile.themeConfig,
     stats: {
       totalStudents: enrollmentStats._count,
       publishedCourses: publishedCourses.length,
@@ -315,6 +318,10 @@ export async function getMyProfile(): Promise<MyProfileData | null> {
   };
 }
 
+function stripHtml(input: string): string {
+  return input.replace(/<[^>]*>/g, "").replace(/[<>]/g, "");
+}
+
 export async function updateMyProfile(formData: {
   name?: string;
   bio?: string;
@@ -331,7 +338,20 @@ export async function updateMyProfile(formData: {
     return { success: false, error: "Not authenticated" };
   }
 
-  const parsed = updateProfileSchema.safeParse(formData);
+  const sanitized: typeof formData = {
+    ...formData,
+    name: formData.name ? stripHtml(formData.name) : undefined,
+    bio: formData.bio ? stripHtml(formData.bio) : undefined,
+    experience: formData.experience != null ? stripHtml(formData.experience) : formData.experience,
+    domains: formData.domains?.map(stripHtml),
+    socialLinks: formData.socialLinks
+      ? Object.fromEntries(
+          Object.entries(formData.socialLinks).map(([k, v]) => [k, stripHtml(v)]),
+        )
+      : undefined,
+  };
+
+  const parsed = updateProfileSchema.safeParse(sanitized);
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
   }

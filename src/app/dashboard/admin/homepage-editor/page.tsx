@@ -8,7 +8,10 @@ import {
   Plus,
   Trash2,
   GripVertical,
+  Eye,
+  EyeOff,
 } from "lucide-react";
+import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
 import { getHomepageLayout, saveHomepageLayout, type Section } from "@/actions/homepage";
 
 interface LayoutConfig {
@@ -53,74 +56,67 @@ function LayoutEditor({
     setSections(sections.map((s) => (s.id === id ? { ...s, title } : s)));
   };
 
-  const moveUp = (index: number) => {
-    if (index === 0) return;
+  const handleDragEnd = (result: DropResult) => {
+    if (!result.destination) return;
     const next = [...sections];
-    [next[index - 1], next[index]] = [next[index], next[index - 1]];
-    setSections(next);
-  };
-
-  const moveDown = (index: number) => {
-    if (index >= sections.length - 1) return;
-    const next = [...sections];
-    [next[index], next[index + 1]] = [next[index + 1], next[index]];
+    const [removed] = next.splice(result.source.index, 1);
+    next.splice(result.destination.index, 0, removed);
     setSections(next);
   };
 
   return (
     <div>
-      <div className="space-y-2 mb-6">
-        {sections.length === 0 && (
-          <p className="text-sm text-text-muted py-4">No sections configured. Add one below.</p>
-        )}
-        {sections.map((section, i) => (
-          <div
-            key={section.id}
-            className="flex items-center gap-3 bg-surface-muted rounded-lg p-3"
-          >
-            <div className="flex flex-col gap-0.5">
-              <button
-                onClick={() => moveUp(i)}
-                disabled={i === 0}
-                className="text-text-muted hover:text-text disabled:opacity-30 text-xs"
-              >
-                ▲
-              </button>
-              <button
-                onClick={() => moveDown(i)}
-                disabled={i === sections.length - 1}
-                className="text-text-muted hover:text-text disabled:opacity-30 text-xs"
-              >
-                ▼
-              </button>
+      <DragDropContext onDragEnd={handleDragEnd}>
+        <Droppable droppableId="homepage-sections">
+          {(provided) => (
+            <div ref={provided.innerRef} {...provided.droppableProps} className="space-y-2 mb-6">
+              {sections.length === 0 && (
+                <p className="text-sm text-text-muted py-4">No sections configured. Add one below.</p>
+              )}
+              {sections.map((section, i) => (
+                <Draggable key={section.id} draggableId={section.id} index={i}>
+                  {(provided) => (
+                    <div
+                      ref={provided.innerRef}
+                      {...provided.draggableProps}
+                      className="flex items-center gap-3 bg-surface-muted rounded-lg p-3"
+                    >
+                      <div {...provided.dragHandleProps}>
+                        <GripVertical className="w-4 h-4 text-text-muted cursor-grab" />
+                      </div>
+                      <input
+                        type="text"
+                        value={section.title}
+                        onChange={(e) => updateTitle(section.id, e.target.value)}
+                        className="flex-1 px-2 py-1 border border-border rounded bg-surface text-text text-sm"
+                      />
+                      <span className="text-xs text-text-muted font-mono">{section.type}</span>
+                      <button
+                        onClick={() => toggleVisible(section.id)}
+                        className={`p-1.5 rounded-lg ${
+                          section.visible
+                            ? "text-green-600 hover:bg-green-50"
+                            : "text-gray-400 hover:bg-gray-100"
+                        }`}
+                        title={section.visible ? "Visible" : "Hidden"}
+                      >
+                        {section.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                      </button>
+                      <button
+                        onClick={() => removeSection(section.id)}
+                        className="p-1.5 text-text-muted hover:text-red-600 rounded-lg hover:bg-red-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </Draggable>
+              ))}
+              {provided.placeholder}
             </div>
-            <GripVertical className="w-4 h-4 text-text-muted" />
-            <input
-              type="text"
-              value={section.title}
-              onChange={(e) => updateTitle(section.id, e.target.value)}
-              className="flex-1 px-2 py-1 border border-border rounded bg-surface text-text text-sm"
-            />
-            <span className="text-xs text-text-muted font-mono">{section.type}</span>
-            <button
-              onClick={() => toggleVisible(section.id)}
-              className={`px-2 py-1 text-xs rounded font-medium ${
-                section.visible
-                  ? "bg-green-100 text-green-700"
-                  : "bg-gray-100 text-gray-500"
-              }`}
-            >
-              {section.visible ? "Visible" : "Hidden"}
-            </button>
-            <button
-              onClick={() => removeSection(section.id)}
-              className="p-1.5 text-text-muted hover:text-red-600 rounded-lg hover:bg-red-50"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        ))}
-      </div>
+          )}
+        </Droppable>
+      </DragDropContext>
 
       <div className="flex items-end gap-4 mb-6">
         <div className="flex-1">

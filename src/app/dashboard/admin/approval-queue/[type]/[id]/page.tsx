@@ -15,6 +15,7 @@ import {
   Star,
   DollarSign,
   ExternalLink,
+  Tag,
 } from "lucide-react";
 import { getQueueItemDetail, approvePromoPurchase, rejectPromoPurchase, type QueueItemDetail } from "@/actions/admin";
 import { approveTopUpRequest, rejectTopUpRequest } from "@/actions/wallet";
@@ -323,13 +324,28 @@ function InstructorApplicationDetail({ data }: { data: Extract<QueueItemDetail, 
   );
 }
 
-function PromoPurchaseDetail({ data }: { data: Extract<QueueItemDetail, { type: "PROMO_PURCHASE" }> }) {
+function PromoPurchaseDetail({
+  data,
+  editedCode,
+  onEditedCodeChange,
+}: {
+  data: Extract<QueueItemDetail, { type: "PROMO_PURCHASE" }>;
+  editedCode: string;
+  onEditedCodeChange: (val: string) => void;
+}) {
   const p = data.purchase as Record<string, unknown>;
   const instructor = p.instructor as Record<string, unknown>;
   const course = p.course as Record<string, unknown>;
   const tier = p.validityTier as Record<string, unknown>;
   const bd = data.pricingBreakdown as Record<string, unknown> | null;
   const profile = data.instructorProfile as Record<string, unknown> | null;
+
+  useEffect(() => {
+    if (p.proposedCode && !editedCode) {
+      onEditedCodeChange(String(p.proposedCode));
+    }
+  }, []);
+
   return (
     <div className="space-y-6">
       <div className="bg-surface border border-border rounded-xl p-6">
@@ -344,6 +360,34 @@ function PromoPurchaseDetail({ data }: { data: Extract<QueueItemDetail, { type: 
           <InfoRow label="Package Price" value={<span className="text-pink-600 font-bold">{Number(p.packagePrice).toLocaleString()} EGP</span>} />
           <InfoRow label="Status" value={<span className="px-2 py-0.5 rounded-full text-xs bg-yellow-100 text-yellow-700">{String(p.status)}</span>} />
           <InfoRow label="Submitted" value={new Date(String(p.createdAt)).toLocaleString()} />
+        </div>
+      </div>
+
+      {/* Proposed / Edited Code */}
+      <div className="bg-surface border border-border rounded-xl p-6">
+        <h3 className="font-bold text-text mb-4 flex items-center gap-2">
+          <Tag className="w-5 h-5 text-primary" /> Promo Code
+        </h3>
+        <div className="space-y-3">
+          {p.proposedCode ? (
+            <div>
+              <p className="text-xs text-text-muted mb-1">Proposed by instructor</p>
+              <p className="font-mono text-sm text-text bg-surface-muted rounded-lg px-3 py-2 inline-block">{String(p.proposedCode)}</p>
+            </div>
+          ) : (
+            <p className="text-sm text-text-muted">No code proposed</p>
+          )}
+          <div>
+            <label className="block text-xs font-semibold text-text mb-1">Admin override (leave as-is to use proposed)</label>
+            <input
+              type="text"
+              value={editedCode}
+              onChange={(e) => onEditedCodeChange(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))}
+              placeholder="Enter code or keep proposed"
+              maxLength={30}
+              className="w-full max-w-sm bg-surface border border-border rounded-xl px-3 py-2 text-text font-mono text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+            />
+          </div>
         </div>
       </div>
 
@@ -389,6 +433,7 @@ export default function QueueItemDetailPage({
   const [processing, setProcessing] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
+  const [editedCode, setEditedCode] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -413,7 +458,7 @@ export default function QueueItemDetailPage({
         case "PAYOUT": await approvePayoutRequest({ payoutRequestId: id }); break;
         case "COURSE_REVIEW": await publishCourse({ courseId: id }); break;
         case "INSTRUCTOR_APPLICATION": await reviewInstructorApplication({ applicationId: id, decision: "APPROVED" }); break;
-        case "PROMO_PURCHASE": await approvePromoPurchase({ promoPurchaseId: id }); break;
+        case "PROMO_PURCHASE": await approvePromoPurchase({ promoPurchaseId: id, editedCode: editedCode || undefined }); break;
       }
       window.location.href = "/dashboard/admin/approval-queue";
     } catch (e) {
@@ -545,7 +590,7 @@ export default function QueueItemDetailPage({
       {data?.type === "PAYOUT" && <PayoutDetail data={data} />}
       {data?.type === "COURSE_REVIEW" && <CourseReviewDetail data={data} />}
       {data?.type === "INSTRUCTOR_APPLICATION" && <InstructorApplicationDetail data={data} />}
-      {data?.type === "PROMO_PURCHASE" && <PromoPurchaseDetail data={data} />}
+      {data?.type === "PROMO_PURCHASE" && <PromoPurchaseDetail data={data} editedCode={editedCode} onEditedCodeChange={setEditedCode} />}
     </div>
   );
 }

@@ -40,6 +40,8 @@ export const createCourseSchema = z.object({
 
 export const updateCourseSchema = createCourseSchema.partial().extend({
   id: z.string().min(1),
+  aiAssistantEnabled: z.boolean().optional(),
+  communityEnabled: z.boolean().optional(),
 });
 
 export const createModuleSchema = z.object({

@@ -26,6 +26,7 @@ interface Lesson {
   id: string;
   title: string;
   type: string;
+  content: string | null;
   videoUrl: string | null;
   videoDurationSec: number | null;
   isPreview: boolean;
@@ -48,6 +49,8 @@ interface Course {
   slug: string;
   instructorId: string;
   instructor: { name: string; username: string };
+  aiAssistantEnabled?: boolean;
+  communityEnabled?: boolean;
 }
 
 interface PlayerProps {
@@ -234,7 +237,7 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
 
   const tabs = [
     { key: "attachments" as const, label: "Attachments", icon: Paperclip, count: currentLesson?.attachments.length ?? 0 },
-    { key: "discussion" as const, label: "Discussion", icon: MessageSquare },
+    ...(course.communityEnabled !== false ? [{ key: "discussion" as const, label: "Discussion", icon: MessageSquare }] : []),
     { key: "notes" as const, label: "Notes", icon: StickyNote },
   ];
 
@@ -290,7 +293,7 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
               <h2 className="text-2xl font-bold text-text mb-6">{currentLesson.title}</h2>
               <div
                 className="prose prose-slate max-w-none text-text"
-                dangerouslySetInnerHTML={{ __html: sanitize(currentLesson.videoUrl ?? "") }}
+                dangerouslySetInnerHTML={{ __html: sanitize(currentLesson.content ?? "") }}
               />
             </div>
           ) : currentLesson ? (
@@ -406,6 +409,7 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
                       courseId={course.id}
                       courseSlug={course.slug}
                       currentUserId={userId}
+                      instructorId={course.instructorId}
                     />
                   )}
 
@@ -505,7 +509,7 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
       </div>
 
       {/* ─── AI Assistant Panel (ONE instance, floating) ── */}
-      <AiAssistantPanel courseId={course.id} />
+      {course.aiAssistantEnabled !== false && <AiAssistantPanel courseId={course.id} />}
     </div>
   );
 }
