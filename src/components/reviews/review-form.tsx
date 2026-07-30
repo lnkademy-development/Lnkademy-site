@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { Star, Loader2, CheckCircle } from "lucide-react";
 import { createReview } from "@/actions/review";
 
@@ -17,6 +18,7 @@ interface ReviewFormProps {
 }
 
 export function ReviewForm({ submissionId, rubricCriteria, onSubmit }: ReviewFormProps) {
+  const t = useTranslations();
   const [scores, setScores] = useState<Record<string, number>>({});
   const [feedback, setFeedback] = useState("");
   const [loading, setLoading] = useState(false);
@@ -48,7 +50,7 @@ export function ReviewForm({ submissionId, rubricCriteria, onSubmit }: ReviewFor
     return (
       <div className="bg-success/10 border border-success/20 rounded-lg p-4 text-center">
         <CheckCircle className="w-8 h-8 text-success mx-auto mb-2" />
-        <p className="text-sm font-medium text-success">Review submitted successfully!</p>
+        <p className="text-sm font-medium text-success">{t('course.reviewSubmitted')}</p>
       </div>
     );
   }
@@ -56,14 +58,14 @@ export function ReviewForm({ submissionId, rubricCriteria, onSubmit }: ReviewFor
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       <div>
-        <h4 className="text-sm font-semibold text-text mb-3">Rubric Scoring</h4>
+        <h4 className="text-sm font-semibold text-text mb-3">{t('course.rubricScoring')}</h4>
         <div className="space-y-4">
           {rubricCriteria.map((criterion) => (
             <div key={criterion.id} className="bg-surface-alt rounded-lg p-3">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm font-medium text-text">{criterion.title}</span>
                 <span className="text-xs text-text-muted">
-                  {scores[criterion.id] !== undefined ? `${scores[criterion.id]}/${criterion.maxScore}` : "Not scored"}
+                  {scores[criterion.id] !== undefined ? `${scores[criterion.id]}/${criterion.maxScore}` : t('course.notScored')}
                 </span>
               </div>
               <div className="flex gap-1">
@@ -87,13 +89,13 @@ export function ReviewForm({ submissionId, rubricCriteria, onSubmit }: ReviewFor
         </div>
         {allScored && (
           <div className="mt-3 text-right text-sm text-text-muted">
-            Total: {totalScore}/{maxPossible} (Normalized: {normalizedScore}/5.0)
+            {t('course.totalScore', { score: totalScore, max: maxPossible, normalized: normalizedScore })}
           </div>
         )}
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-text mb-1">Feedback</label>
+        <label className="block text-sm font-medium text-text mb-1">{t('course.feedbackLabel')}</label>
         <textarea
           value={feedback}
           onChange={(e) => setFeedback(e.target.value)}
@@ -101,7 +103,7 @@ export function ReviewForm({ submissionId, rubricCriteria, onSubmit }: ReviewFor
           maxLength={5000}
           rows={4}
           className="w-full px-3 py-2 bg-surface-muted border border-border rounded-lg text-sm text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30 resize-none"
-          placeholder="Provide constructive feedback on the project..."
+          placeholder={t('course.feedbackPlaceholder')}
         />
       </div>
 
@@ -117,7 +119,7 @@ export function ReviewForm({ submissionId, rubricCriteria, onSubmit }: ReviewFor
         className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
       >
         {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Star className="w-4 h-4" />}
-        {loading ? "Submitting..." : "Submit Review"}
+        {loading ? t('course.submitting') : t('course.submitReview')}
       </button>
     </form>
   );

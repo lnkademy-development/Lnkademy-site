@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
+import { useTranslations } from "next-intl";
 import { MessageCircle, X, Send, Bot } from "lucide-react";
 
 // ─── Types ─────────────────────────────────────────────
@@ -24,6 +25,7 @@ const STATIC_RESPONSE =
 // ─── Component ─────────────────────────────────────────
 
 export function AiAssistantPanel({ courseId }: AiAssistantPanelProps) {
+  const t = useTranslations();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -98,7 +100,7 @@ export function AiAssistantPanel({ courseId }: AiAssistantPanelProps) {
         aria-label="Open AI Assistant"
       >
         <MessageCircle className="w-5 h-5" />
-        <span className="text-sm font-medium hidden sm:inline">AI Assistant</span>
+        <span className="text-sm font-medium hidden sm:inline">{t('learning.aiAssistant')}</span>
       </button>
     );
   }
@@ -114,8 +116,8 @@ export function AiAssistantPanel({ courseId }: AiAssistantPanelProps) {
             <Bot className="w-4 h-4 text-primary" />
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-text">AI Assistant</h3>
-            <p className="text-[11px] text-text-muted">Coming soon</p>
+            <h3 className="text-sm font-semibold text-text">{t('learning.aiAssistant')}</h3>
+            <p className="text-[11px] text-text-muted">{t('learning.comingSoon')}</p>
           </div>
         </div>
         <button
@@ -171,7 +173,7 @@ export function AiAssistantPanel({ courseId }: AiAssistantPanelProps) {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask a question..."
+            placeholder={t('learning.askQuestion')}
             className="flex-1 px-3 py-2 text-sm bg-surface-alt border border-border rounded-lg outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 placeholder:text-text-muted transition-colors"
           />
           <button

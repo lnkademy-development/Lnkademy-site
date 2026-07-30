@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, useRef } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import {
   X,
   Compass,
@@ -36,6 +37,7 @@ export function MobileMenu({
   onSignOut,
   profileHref = "/dashboard",
 }: MobileMenuProps) {
+  const t = useTranslations("nav");
   const [exploreOpen, setExploreOpen] = useState(false);
   const [categories, setCategories] = useState<MegaCategory[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -99,14 +101,15 @@ export function MobileMenu({
       >
         {/* Header */}
         <div className="flex items-center justify-between px-4 h-14 border-b border-border">
-          <Link href="/" onClick={onClose} className="text-lg font-bold text-primary">
-            LNKADEMY
+          <Link href="/" onClick={onClose} className="flex items-center gap-1.5">
+            <span className="text-lg font-bold text-primary">LNKADEMY</span>
+            <span className="w-1.5 h-1.5 rounded-full bg-accent" />
           </Link>
           <button
             ref={closeButtonRef}
             onClick={onClose}
             className="p-2 rounded-lg hover:bg-surface-muted transition-colors"
-            aria-label="Close menu"
+            aria-label={t("close")}
           >
             <X className="w-5 h-5 text-text" />
           </button>
@@ -119,10 +122,10 @@ export function MobileMenu({
               onClick={toggleExplore}
               className="flex items-center justify-between w-full px-4 py-3 text-sm font-medium text-text hover:bg-surface-muted transition-colors"
             >
-              <span className="flex items-center gap-2">
-                <Compass className="w-4 h-4 text-text-muted" />
-                Explore
-              </span>
+                <span className="flex items-center gap-2">
+                  <Compass className="w-4 h-4 text-text-muted" />
+                  {t("explore")}
+                </span>
               <ChevronDown
                 className={`w-4 h-4 text-text-muted transition-transform duration-200 ${
                   exploreOpen ? "rotate-180" : ""
@@ -134,7 +137,7 @@ export function MobileMenu({
               <div className="pb-2">
                 {categories.length === 0 ? (
                   <p className="px-8 py-2 text-xs text-text-muted">
-                    {loaded ? "No categories yet." : "Loading..."}
+                    {loaded ? t("noCategories") : t("loading")}
                   </p>
                 ) : (
                   <div className="space-y-0.5">
@@ -158,7 +161,7 @@ export function MobileMenu({
                   onClick={onClose}
                   className="block px-8 py-2 text-sm font-medium text-primary hover:text-primary/80 transition-colors"
                 >
-                  All Courses →
+                  {t("allCourses")} →
                 </Link>
               </div>
             )}
@@ -184,7 +187,7 @@ export function MobileMenu({
                 className="flex items-center gap-2 px-4 py-3 text-sm text-text hover:bg-surface-muted transition-colors"
               >
                 <CircleUser className="w-4 h-4 text-text-muted" />
-                Profile
+                {t("profile")}
               </Link>
               <Link
                 href="/dashboard"
@@ -192,7 +195,7 @@ export function MobileMenu({
                 className="flex items-center gap-2 px-4 py-3 text-sm text-text hover:bg-surface-muted transition-colors"
               >
                 <LayoutDashboard className="w-4 h-4 text-text-muted" />
-                Dashboard
+                {t("dashboard")}
               </Link>
               <Link
                 href="/dashboard/wallet"
@@ -200,7 +203,7 @@ export function MobileMenu({
                 className="flex items-center gap-2 px-4 py-3 text-sm text-text hover:bg-surface-muted transition-colors"
               >
                 <User className="w-4 h-4 text-text-muted" />
-                Wallet
+                {t("wallet")}
               </Link>
               <button
                 onClick={() => {
@@ -210,7 +213,7 @@ export function MobileMenu({
                 className="flex items-center gap-2 w-full px-4 py-3 text-sm text-error hover:bg-surface-muted transition-colors"
               >
                 <LogOut className="w-4 h-4" />
-                Sign Out
+                {t("signOut")}
               </button>
             </>
           ) : (
@@ -220,14 +223,14 @@ export function MobileMenu({
                 onClick={onClose}
                 className="block w-full text-center px-4 py-2.5 text-sm font-medium text-text border border-border rounded-lg hover:bg-surface-muted transition-colors"
               >
-                Sign In
+                {t("signIn")}
               </Link>
               <Link
                 href="/sign-up"
                 onClick={onClose}
                 className="block w-full text-center px-4 py-2.5 text-sm font-medium text-white bg-primary rounded-lg hover:bg-primary/90 transition-colors"
               >
-                Get Started
+                {t("getStarted")}
               </Link>
             </div>
           )}

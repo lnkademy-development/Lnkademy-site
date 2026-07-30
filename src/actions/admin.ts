@@ -7,6 +7,7 @@ import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { getReferralAnomalyCount as getReferralAnomalyCountService } from "@/lib/services/referral";
 import { getAllSettings, getSetting, getNumberSetting, setSetting, type SettingValueType } from "@/lib/services/settings";
 import {
   updateUserRoleSchema,
@@ -1050,4 +1051,11 @@ export async function listAffiliates(page: number = 1, pageSize: number = 20) {
     pageSize,
     totalPages: Math.ceil(total / pageSize),
   };
+}
+
+// ─── Referral Anomaly Detection ────────────────────────
+
+export async function getReferralAnomalyCountAction() {
+  await requireAdminSession();
+  return getReferralAnomalyCountService();
 }

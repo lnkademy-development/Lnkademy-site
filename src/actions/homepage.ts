@@ -97,6 +97,8 @@ export interface HomepageData {
   sponsoredCourses: SponsoredCourseData[];
   recommendedCourses: RecommendedCourseData[];
   popularCourses: PopularCourseData[];
+  trendingCourses: PopularCourseData[];
+  newReleases: PopularCourseData[];
   categories: CategoryData[];
   topInstructors: InstructorRailData[];
 }
@@ -184,7 +186,41 @@ export async function getHomepageData(): Promise<HomepageData> {
       orderBy: { sortOrder: "asc" },
     });
 
-    // 6. Get top instructors by enrolled students
+    // 6. Get trending courses (recently high-activity by enrollment count)
+    const trendingCourses = await db.course.findMany({
+      where: { status: "PUBLISHED" },
+      include: {
+        instructor: { select: { id: true, name: true } },
+        category: { select: { id: true, name: true, slug: true } },
+      },
+      orderBy: [{ enrolledCount: "desc" }],
+      take: 12,
+    });
+
+    const trendingCoursesSerialized = trendingCourses.map((c) => ({
+      ...c,
+      price: Number(c.price ?? 0),
+      averageRating: Number(c.averageRating ?? 0),
+    }));
+
+    // 7. Get new releases (recently published courses)
+    const newReleases = await db.course.findMany({
+      where: { status: "PUBLISHED" },
+      include: {
+        instructor: { select: { id: true, name: true } },
+        category: { select: { id: true, name: true, slug: true } },
+      },
+      orderBy: [{ publishedAt: "desc" }],
+      take: 12,
+    });
+
+    const newReleasesSerialized = newReleases.map((c) => ({
+      ...c,
+      price: Number(c.price ?? 0),
+      averageRating: Number(c.averageRating ?? 0),
+    }));
+
+    // 8. Get top instructors by enrolled students
     const topInstructorsProfiles = await db.instructorProfile.findMany({
       where: {
         user: { roleAssignments: { some: { role: "INSTRUCTOR", revokedAt: null } } },
@@ -213,6 +249,8 @@ export async function getHomepageData(): Promise<HomepageData> {
         averageRating: Number(c.averageRating ?? 0),
       })),
       popularCourses: popularCoursesSerialized,
+      trendingCourses: trendingCoursesSerialized,
+      newReleases: newReleasesSerialized,
       categories,
       topInstructors,
     };
@@ -223,10 +261,81 @@ export async function getHomepageData(): Promise<HomepageData> {
       sponsoredCourses: [],
       recommendedCourses: [],
       popularCourses: [],
+      trendingCourses: [],
+      newReleases: [],
       categories: [],
       topInstructors: [],
     };
   }
+}
+
+// ─── Logged-In Homepage Data ───────────────────────────
+
+export interface ContinueLearningCourse {
+  courseId: string;
+  courseTitle: string;
+  courseSlug: string;
+  thumbnailUrl: string | null;
+  progressPercent: number;
+  lastActivityAt: string;
+}
+
+export interface StudentRecommendations {
+  continueLearning: ContinueLearningCourse[];
+  personalizedRecs: RecommendedCourseData[];
+}
+
+export async function getStudentRecommendations(userId: string): Promise<StudentRecommendations> {
+  let continueLearning: ContinueLearningCourse[] = [];
+  let personalizedRecs: RecommendedCourseData[] = [];
+
+  try {
+    const recentProgress = await db.lessonProgress.findMany({
+      where: { userId },
+      orderBy: { lastPingAt: "desc" },
+      select: {
+        lesson: {
+          select: {
+            module: { select: { courseId: true } },
+          },
+        },
+      },
+      take: 100,
+    });
+
+    const courseIds = [...new Set(recentProgress.map((p) => p.lesson.module.courseId))];
+
+    const enrollments = await db.enrollment.findMany({
+      where: { userId, courseId: { in: courseIds }, status: "ACTIVE" },
+      include: {
+        course: {
+          select: {
+            id: true,
+            title: true,
+            slug: true,
+            thumbnailUrl: true,
+          },
+        },
+      },
+      orderBy: { enrolledAt: "desc" },
+      take: 5,
+    });
+
+    continueLearning = enrollments.map((e) => ({
+      courseId: e.course.id,
+      courseTitle: e.course.title,
+      courseSlug: e.course.slug,
+      thumbnailUrl: e.course.thumbnailUrl,
+      progressPercent: e.progressPercent,
+      lastActivityAt: e.lastActivityAt.toISOString(),
+    }));
+
+    personalizedRecs = await getRecommendedCourses(userId, 12);
+  } catch {
+    // Non-critical — fall through with empty data
+  }
+
+  return { continueLearning, personalizedRecs };
 }
 
 // ─── Admin: Layout Config Persistence ──────────────────

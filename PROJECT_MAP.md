@@ -1,5 +1,5 @@
 # LNKADEMY — PROJECT_MAP.md
-**Last updated:** 2026-07-28 (Base Volunteer Dashboard)
+**Last updated:** 2026-07-29 (Production Readiness Audit)
 
 ---
 
@@ -491,13 +491,36 @@ See `ARCHITECTURE_PLAN.md` Section 2 for full Prisma schema specification.
   3. `src/components/layout/sidebar.tsx` — section gates use shared `ADMIN_ROLES`, `INSTRUCTOR_ROLES`, `VOLUNTEER_ROLES`
   4. `src/components/layout/header.tsx` — volunteer check uses shared `VOLUNTEER_ROLES`
 
-### Known Gaps
-- **Phase 13 (i18n) NOT implemented** — `next-intl` package installed and `src/app/[locale]/` skeleton created (empty directories only); no infrastructure (middleware, message files, provider, locale config) built; no UI strings internationalized
-- **Real email delivery not yet wired** — ConsoleLogTransport only; must integrate a real provider before production
-- **Real video CDN/DRM not yet implemented** — current storage is local filesystem; must integrate S3/CDN + DRM before production
-- **Real AI backend not yet implemented** — recommendation scoring is computed from DB; AI assistant panel on learning player shows static "still in development" response; must integrate LLM-based personalization before production
+### Known Gaps — External Dependencies (Require Real Service/Account)
+- **Real email delivery not yet wired** — `NotificationTransport` interface is clean and swappable; a single `EmailNotificationTransport` class (e.g. Resend/SendGrid) is needed + `SENDGRID_API_KEY` or `RESEND_API_KEY` env var. See `PRODUCTION_READINESS.md` for wiring instructions. ConsoleLogTransport for dev.
+- **Real video CDN/DRM not yet implemented** — `StorageProvider` interface is clean and swappable; an `S3StorageProvider` class (e.g. AWS S3 + CloudFront) is needed + `AWS_*` env vars. Local filesystem for dev. See `PRODUCTION_READINESS.md`.
+- **Real AI backend not yet implemented** — AI assistant panel has a polished frontend shell with static "coming soon" response. Wiring a real LLM backend requires replacing the `handleSend` function in `src/components/learning/ai-assistant-panel.tsx` with an API call to a model provider. The data model and course context are already available for prompt construction.
+
+### Known Gaps — Feature Incomplete (No External Service Required)
+- **Phase 13 (i18n) NOT implemented** — `next-intl` package installed and `src/app/[locale]/` skeleton created (empty directories only); no infrastructure (middleware, message files, provider, locale config) built; no UI strings internationalized. This is a pure implementation gap, not an external dependency.
 - **No dedicated dashboard for AFFILIATE** — users with only the AFFILIATE role fall back to the Student dashboard (`/dashboard`). An Affiliate-specific dashboard (tracking referrals, commissions, payouts) has not been built.
 - **No dedicated dashboard for INSTRUCTOR_ASSOCIATE** — users with only the INSTRUCTOR_ASSOCIATE role fall back to the Student dashboard (`/dashboard`). They share some instructor pages (course builder for assigned courses) but have no dedicated overview page.
+
+---
+
+## Instructor Referral System
+
+### Data Model
+- **`InstructorProfile.referralToken`** (String?, unique) — auto-generated 16-char hex token per instructor
+- **`Enrollment.referredByUserId`** (String?, FK → User) — stores the referring instructor's user ID when a student enrolls via referral link
+- **`User.referralEnrollments`** — back-relation from `Enrollment.referredByUserId`
+
+### Flow
+1. Instructor shares link: `https://lnkademy.com/r/{referralToken}`
+2. Visiting student sets cookie → redirected to instructor profile
+3. On enrollment, cookie is read; if instructor matches course, `referredByUserId` is stored and `isReferral=true` passed to commission engine
+4. Cookie cleared after enrollment — one-time use per course
+
+### Commission
+Referral commission uses the existing `REFERRAL` scope in `CommissionRule` (seeded at 15%). Precedence: INSTRUCTOR override > REFERRAL > GLOBAL. The `resolveTransactionCommission()` function's `isReferral` parameter gates the REFERRAL scope lookup.
+
+### Anti-Abuse
+Admin dashboard shows a "Referral Anomaly" health indicator when any instructor has >10 referral-attributed enrollments from ≤2 distinct courses within a 1-hour window. Manual review (no auto-blocking), consistent with existing anomaly handling patterns.
 
 ---
 

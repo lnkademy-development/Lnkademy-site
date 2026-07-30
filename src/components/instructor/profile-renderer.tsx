@@ -231,7 +231,7 @@ function CoursesSection({
       ) : (
         <div className="bg-surface rounded-xl border border-border p-12 text-center">
           <BookOpen className="w-12 h-12 text-text-muted mx-auto mb-4" />
-          <p className="text-text-muted">No published courses yet.</p>
+          <p className="text-text-muted">No published courses yet — check back soon!</p>
         </div>
       )}
     </section>

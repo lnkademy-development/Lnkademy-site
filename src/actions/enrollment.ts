@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
 import { createWalletEntry, getWalletBalance } from "@/lib/services/wallet";
 import { resolveTransactionCommission } from "@/lib/services/commission";
+import { getReferralInstructorId, clearReferralCookie } from "@/lib/services/referral";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { getNumberSetting } from "@/lib/services/settings";
@@ -65,6 +66,9 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
   // ─── Resolve referral code (if provided) ────────────────
   let affiliateProfile: { id: string; userId: string } | null = null;
   let isReferral = false;
+  let referringInstructorId: string | null = null;
+  let shouldClearReferralCookie = false;
+
   if (parsed.referralCode) {
     const profile = await db.affiliateProfile.findUnique({
       where: { referralCode: parsed.referralCode },
@@ -76,11 +80,28 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
     }
   }
 
+  // ─── Instructor referral cookie — only if NOT already an affiliate referral ───
+  if (!affiliateProfile) {
+    const cookieInstructorId = await getReferralInstructorId();
+    if (cookieInstructorId && cookieInstructorId === course.instructorId) {
+      referringInstructorId = cookieInstructorId;
+      isReferral = true;
+      shouldClearReferralCookie = true;
+    }
+  }
+
   // ─── Free course (or zero after promo) — instant ACTIVE ───
   if (priceNum === 0) {
     const enrollment = await db.enrollment.create({
-      data: { userId, courseId: parsed.courseId, status: "ACTIVE" },
+      data: {
+        userId,
+        courseId: parsed.courseId,
+        status: "ACTIVE",
+        ...(referringInstructorId ? { referredByUserId: referringInstructorId } : {}),
+      },
     });
+
+    if (shouldClearReferralCookie) clearReferralCookie().catch(console.error);
 
     await createAuditLog({
       actorUserId: userId,
@@ -130,7 +151,12 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
       }
 
       const enrollment = await tx.enrollment.create({
-        data: { userId, courseId: parsed.courseId, status: "ACTIVE" },
+        data: {
+          userId,
+          courseId: parsed.courseId,
+          status: "ACTIVE",
+          ...(referringInstructorId ? { referredByUserId: referringInstructorId } : {}),
+        },
       });
 
       return { enrollment };
@@ -143,6 +169,8 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
       targetId: result.enrollment.id,
       details: { courseId: parsed.courseId, price: priceNum, discount: discountAmount, finalPrice: 0, promoCodeId },
     });
+
+    if (shouldClearReferralCookie) clearReferralCookie().catch(console.error);
 
     return result.enrollment;
   }
@@ -195,11 +223,14 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
         courseId: parsed.courseId,
         status: "ACTIVE",
         walletDebitEntryId: ledgerEntry.id,
+        ...(referringInstructorId ? { referredByUserId: referringInstructorId } : {}),
       },
     });
 
     return { enrollment, ledgerEntry };
   });
+
+  if (shouldClearReferralCookie) clearReferralCookie().catch(console.error);
 
   // ─── Resolve instructor share via commission engine ──────
   let instructorShare: number;

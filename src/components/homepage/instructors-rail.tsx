@@ -1,3 +1,6 @@
+"use client";
+
+import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { ArrowRight, Star, BookOpen, Users } from "lucide-react";
 
@@ -18,6 +21,7 @@ export function InstructorsRail({
   title: string;
   instructors: InstructorData[];
 }) {
+  const t = useTranslations();
   if (instructors.length === 0) return null;
 
   return (
@@ -29,7 +33,7 @@ export function InstructorsRail({
             href="/instructors"
             className="flex items-center gap-1 text-sm text-primary hover:text-primary/80 font-medium"
           >
-            View All <ArrowRight className="w-4 h-4" />
+            {t('common.viewAll')} <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -37,8 +41,9 @@ export function InstructorsRail({
             <Link
               key={inst.id}
               href={`/instructors/${inst.id}`}
-              className="group bg-surface border border-border rounded-lg p-5 hover:shadow-lg transition-shadow"
+              className="group bg-surface border border-border rounded-lg p-5 hover:shadow-lg transition-shadow relative"
             >
+              <div className="absolute top-0 left-0 right-0 h-0.5 bg-accent scale-x-0 group-hover:scale-x-100 transition-transform duration-200 origin-center" />
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center overflow-hidden shrink-0">
                   {inst.avatarUrl ? (
@@ -70,13 +75,12 @@ export function InstructorsRail({
                   <span className="font-medium text-text">
                     {inst.averageRating > 0
                       ? inst.averageRating.toFixed(1)
-                      : "New"}
+                      : t('common.new')}
                   </span>
                 </div>
                 <div className="flex items-center gap-1">
                   <BookOpen className="w-3 h-3" />
-                  {inst.publishedCourses} course
-                  {inst.publishedCourses !== 1 ? "s" : ""}
+                  {t('course.lessonCount', { count: inst.publishedCourses })}
                 </div>
                 <div className="flex items-center gap-1">
                   <Users className="w-3 h-3" />

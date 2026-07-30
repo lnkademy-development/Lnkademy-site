@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { Globe } from "lucide-react";
+import { getTranslations } from "next-intl/server";
 
-export function Footer() {
+export async function Footer() {
+  const t = await getTranslations("footer");
   return (
     <footer className="bg-surface-muted border-t border-border">
       <div className="max-w-6xl mx-auto px-6 py-12">
@@ -14,38 +16,37 @@ export function Footer() {
               </span>
             </Link>
             <p className="text-sm text-text-muted mt-3 leading-relaxed max-w-xs">
-              Egypt's course marketplace — learn skills, earn certificates, and
-              connect with verified instructors.
+              {t("description")}
             </p>
           </div>
 
           {/* Categories */}
           <div>
-            <h3 className="font-semibold text-text text-sm mb-3">Categories</h3>
+            <h3 className="font-semibold text-text text-sm mb-3">{t("categories")}</h3>
             <ul className="space-y-2 text-sm text-text-muted">
               <li>
                 <Link href="/courses?category=web-development" className="hover:text-primary transition-colors">
-                  Web Development
+                  {t("webDevelopment")}
                 </Link>
               </li>
               <li>
                 <Link href="/courses?category=mobile-development" className="hover:text-primary transition-colors">
-                  Mobile Development
+                  {t("mobileDevelopment")}
                 </Link>
               </li>
               <li>
                 <Link href="/courses?category=data-science" className="hover:text-primary transition-colors">
-                  Data Science
+                  {t("dataScience")}
                 </Link>
               </li>
               <li>
                 <Link href="/courses?category=ciberseguridad" className="hover:text-primary transition-colors">
-                  Cybersecurity
+                  {t("cybersecurity")}
                 </Link>
               </li>
               <li>
                 <Link href="/courses" className="hover:text-primary transition-colors font-medium">
-                  All Categories →
+                  {t("allCategories")} →
                 </Link>
               </li>
             </ul>
@@ -53,11 +54,11 @@ export function Footer() {
 
           {/* Company */}
           <div>
-            <h3 className="font-semibold text-text text-sm mb-3">Company</h3>
+            <h3 className="font-semibold text-text text-sm mb-3">{t("company")}</h3>
             <ul className="space-y-2 text-sm text-text-muted">
               <li>
                 <Link href="/for-instructors" className="hover:text-primary transition-colors">
-                  For Instructors
+                  {t("forInstructors")}
                 </Link>
               </li>
             </ul>
@@ -65,16 +66,16 @@ export function Footer() {
 
           {/* Support */}
           <div>
-            <h3 className="font-semibold text-text text-sm mb-3">Support</h3>
+            <h3 className="font-semibold text-text text-sm mb-3">{t("support")}</h3>
             <ul className="space-y-2 text-sm text-text-muted">
               <li>
                 <Link href="/faq" className="hover:text-primary transition-colors">
-                  FAQ
+                  {t("faq")}
                 </Link>
               </li>
               <li>
                 <Link href="/contact" className="hover:text-primary transition-colors">
-                  Contact Us
+                  {t("contactUs")}
                 </Link>
               </li>
             </ul>
@@ -82,25 +83,32 @@ export function Footer() {
 
           {/* Legal */}
           <div>
-            <h3 className="font-semibold text-text text-sm mb-3">Legal</h3>
+            <h3 className="font-semibold text-text text-sm mb-3">{t("legal")}</h3>
             <ul className="space-y-2 text-sm text-text-muted">
               <li>
                 <Link href="/terms" className="hover:text-primary transition-colors">
-                  Terms of Service
+                  {t("termsOfService")}
                 </Link>
               </li>
               <li>
                 <Link href="/privacy" className="hover:text-primary transition-colors">
-                  Privacy Policy
+                  {t("privacyPolicy")}
                 </Link>
               </li>
             </ul>
           </div>
         </div>
 
+        {/* Connector Node divider */}
+        <div className="mt-10 mb-2 flex items-center justify-center gap-2 text-accent/50">
+          <span className="h-px w-12 bg-border" />
+          <span className="text-xs">●</span>
+          <span className="h-px w-12 bg-border" />
+        </div>
+
         {/* Bottom bar */}
-        <div className="mt-10 pt-6 border-t border-border flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-text-muted">
-          <p>&copy; {new Date().getFullYear()} LNKADEMY. All rights reserved.</p>
+        <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-text-muted">
+          <p>&copy; {new Date().getFullYear()} LNKADEMY. {t("allRightsReserved")}</p>
 
           <div className="flex items-center gap-4">
             {/* Social links */}
@@ -109,7 +117,7 @@ export function Footer() {
               target="_blank"
               rel="noopener noreferrer"
               className="hover:text-primary transition-colors"
-              aria-label="Twitter"
+              aria-label={t("socialTwitter")}
             >
               <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
@@ -120,7 +128,7 @@ export function Footer() {
               target="_blank"
               rel="noopener noreferrer"
               className="hover:text-primary transition-colors"
-              aria-label="LinkedIn"
+              aria-label={t("socialLinkedIn")}
             >
               <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
@@ -131,7 +139,7 @@ export function Footer() {
               target="_blank"
               rel="noopener noreferrer"
               className="hover:text-primary transition-colors"
-              aria-label="Facebook"
+              aria-label={t("socialFacebook")}
             >
               <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />

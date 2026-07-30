@@ -1,3 +1,6 @@
+"use client";
+
+import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { Star, Users } from "lucide-react";
 import { formatPrice } from "@/lib/format";
@@ -18,6 +21,12 @@ type CourseCardData = {
 };
 
 function LevelBadge({ level }: { level: string }) {
+  const t = useTranslations('catalog.filters');
+  const label =
+    level === "BEGINNER" ? t('beginner') :
+    level === "INTERMEDIATE" ? t('intermediate') :
+    level === "ADVANCED" ? t('advanced') :
+    level;
   const colors: Record<string, string> = {
     BEGINNER: "bg-success/15 text-success",
     INTERMEDIATE: "bg-secondary/15 text-secondary",
@@ -25,19 +34,21 @@ function LevelBadge({ level }: { level: string }) {
   };
   return (
     <span className={`inline-block px-2 py-0.5 text-xs font-medium rounded ${colors[level] ?? "bg-surface-muted text-text-muted"}`}>
-      {level}
+      {label}
     </span>
   );
 }
 
 export function CourseCard({ course }: { course: CourseCardData }) {
+  const t = useTranslations();
   const priceNum = course.price ?? 0;
 
   return (
     <Link
       href={`/courses/${course.slug}`}
-      className="group block bg-surface rounded-xl border border-border overflow-hidden hover:shadow-lg hover:border-primary/30 transition-all duration-200"
+      className="group block bg-surface rounded-xl border border-border overflow-hidden hover:shadow-lg hover:border-primary/30 transition-all duration-200 relative"
     >
+      <div className="absolute top-0 left-0 right-0 h-0.5 bg-accent scale-x-0 group-hover:scale-x-100 transition-transform duration-200 origin-center z-10" />
       <div className="aspect-video bg-surface-muted relative overflow-hidden">
         {course.thumbnailUrl ? (
           <img
@@ -66,7 +77,7 @@ export function CourseCard({ course }: { course: CourseCardData }) {
         <p className="text-sm text-text-muted line-clamp-2 mb-3">{course.description}</p>
 
         <div className="flex items-center gap-2 text-xs text-text-muted mb-3">
-          <span>by {course.instructor.name}</span>
+          <span>{t('catalog.byInstructor', { name: course.instructor.name })}</span>
         </div>
 
         <div className="flex items-center justify-between pt-3 border-t border-border">
@@ -84,7 +95,7 @@ export function CourseCard({ course }: { course: CourseCardData }) {
           </div>
           <div className="font-bold text-text">
             {priceNum === 0 ? (
-              <span className="text-success">Free</span>
+              <span className="text-success">{t('course.free')}</span>
             ) : (
               formatPrice(priceNum)
             )}

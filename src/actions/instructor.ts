@@ -456,6 +456,58 @@ export async function getMyCourses() {
 
 // ─── Get Instructor Dashboard Summary ──────────────────
 
+// ─── Instructor Referral Stats ─────────────────────────
+
+export async function getMyReferralLink() {
+  const { userId } = await requireInstructorSession();
+
+  const profile = await db.instructorProfile.findUnique({
+    where: { userId },
+    select: { referralToken: true },
+  });
+
+  if (!profile?.referralToken) {
+    return null;
+  }
+
+  const origin = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  return `${origin}/r/${profile.referralToken}`;
+}
+
+export async function getInstructorReferralStats() {
+  const { userId } = await requireInstructorSession();
+
+  const enrollments = await db.enrollment.findMany({
+    where: { referredByUserId: userId },
+    select: {
+      id: true,
+      enrolledAt: true,
+      course: { select: { id: true, title: true, slug: true } },
+      user: { select: { id: true, name: true } },
+      walletDebitEntry: { select: { amount: true } },
+    },
+    orderBy: { enrolledAt: "desc" },
+  });
+
+  const totalReferralEnrollments = enrollments.length;
+  const totalReferralRevenue = enrollments.reduce((sum, e) => {
+    return sum + (e.walletDebitEntry ? Number(e.walletDebitEntry.amount) : 0);
+  }, 0);
+
+  return {
+    totalReferralEnrollments,
+    totalReferralRevenue,
+    enrollments: enrollments.map((e) => ({
+      id: e.id,
+      enrolledAt: e.enrolledAt,
+      courseTitle: e.course.title,
+      courseSlug: e.course.slug,
+      studentName: e.user.name,
+      amount: e.walletDebitEntry ? Number(e.walletDebitEntry.amount) : 0,
+    })),
+  };
+}
+
 export async function getInstructorDashboardSummary() {
   const { userId } = await requireInstructorSession();
 

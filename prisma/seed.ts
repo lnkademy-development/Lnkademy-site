@@ -22,13 +22,15 @@ const PLATFORM_SETTINGS = [
   { key: "payout_sla_days", value: "7", valueType: "NUMBER" as const, description: "SLA window in days for admin to process payout requests" },
   { key: "admin_max_commission_rate", value: "0.5", valueType: "NUMBER" as const, description: "Maximum commission rate (0-1) that Admins can set for per-instructor overrides" },
   { key: "default_homepage_layout", value: JSON.stringify([
-    { type: "hero", enabled: true, order: 0, config: {} },
-    { type: "popular_courses", enabled: true, order: 1, config: {} },
-    { type: "category_browser", enabled: true, order: 2, config: {} },
-    { type: "sponsored", enabled: true, order: 3, config: {} },
-    { type: "why_lnkademy", enabled: true, order: 4, config: {} },
-    { type: "recommended_courses", enabled: true, order: 5, config: {} },
-    { type: "best_instructors", enabled: true, order: 6, config: {} },
+    { type: "search_hero", enabled: true, order: 0, config: {} },
+    { type: "category_pills", enabled: true, order: 1, config: {} },
+    { type: "trending_courses", enabled: true, order: 2, config: {} },
+    { type: "popular_courses", enabled: true, order: 3, config: {} },
+    { type: "new_releases", enabled: true, order: 4, config: {} },
+    { type: "category_browser", enabled: true, order: 5, config: {} },
+    { type: "sponsored", enabled: true, order: 6, config: {} },
+    { type: "why_lnkademy", enabled: true, order: 7, config: {} },
+    { type: "best_instructors", enabled: true, order: 8, config: {} },
   ]), valueType: "JSON" as const, description: "Default homepage section layout" },
 ];
 
@@ -145,6 +147,7 @@ async function main() {
       experience: "10+ years",
       domains: ["Web Development", "TypeScript", "React", "Node.js"],
       verified: true,
+      referralToken: crypto.randomUUID().replace(/-/g, "").slice(0, 16),
       socialLinks: { twitter: "https://twitter.com/demo", linkedin: "https://linkedin.com/in/demo" },
     },
   });

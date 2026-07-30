@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import Link from "next/link";
 import {
   LayoutDashboard,
@@ -14,23 +15,24 @@ import {
 } from "lucide-react";
 
 interface NavItem {
-  label: string;
+  labelKey: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
 const SUPER_ADMIN_NAV: NavItem[] = [
-  { label: "Overview", href: "/dashboard/super-admin", icon: LayoutDashboard },
-  { label: "Admin Management", href: "/dashboard/super-admin/admin-management", icon: Shield },
-  { label: "Audit Log", href: "/dashboard/super-admin/audit-log", icon: FileText },
-  { label: "Financial Policy", href: "/dashboard/super-admin/financial-policy", icon: DollarSign },
-  { label: "Certificates", href: "/dashboard/super-admin/certificates", icon: Award },
-  { label: "Volunteer Oversight", href: "/dashboard/super-admin/volunteer-oversight", icon: Users },
-  { label: "Reports", href: "/dashboard/super-admin/reports", icon: FileDown },
-  { label: "Analytics", href: "/dashboard/super-admin/analytics", icon: BarChart3 },
+  { labelKey: "overview", href: "/dashboard/super-admin", icon: LayoutDashboard },
+  { labelKey: "adminManagement", href: "/dashboard/super-admin/admin-management", icon: Shield },
+  { labelKey: "auditLog", href: "/dashboard/super-admin/audit-log", icon: FileText },
+  { labelKey: "financialPolicy", href: "/dashboard/super-admin/financial-policy", icon: DollarSign },
+  { labelKey: "certificates", href: "/dashboard/super-admin/certificates", icon: Award },
+  { labelKey: "volunteerOversight", href: "/dashboard/super-admin/volunteer-oversight", icon: Users },
+  { labelKey: "reports", href: "/dashboard/super-admin/reports", icon: FileDown },
+  { labelKey: "analytics", href: "/dashboard/super-admin/analytics", icon: BarChart3 },
 ];
 
 export function SuperAdminSidebar() {
+  const t = useTranslations("nav");
   const pathname = usePathname();
 
   return (
@@ -53,7 +55,7 @@ export function SuperAdminSidebar() {
             }`}
           >
             <Icon className="w-4 h-4 shrink-0" />
-            <span>{item.label}</span>
+            <span>{t(item.labelKey)}</span>
           </Link>
         );
       })}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useTranslations } from "next-intl";
 import { useSession } from "@/lib/auth-client";
 import Link from "next/link";
 import { enrollCourse, isEnrolledInCourse } from "@/actions/enrollment";
@@ -14,6 +15,7 @@ interface EnrollButtonProps {
 type ButtonState = "loading" | "idle" | "enrolling" | "enrolled" | "insufficient_balance" | "error";
 
 export function EnrollButton({ courseId, price }: EnrollButtonProps) {
+  const t = useTranslations();
   const { data: session } = useSession();
   const [state, setState] = useState<ButtonState>("loading");
   const [error, setError] = useState<string>("");
@@ -58,7 +60,7 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
         href="/sign-in"
         className="block w-full py-3 px-4 bg-primary text-white rounded-lg font-semibold text-center hover:bg-primary-light transition-colors"
       >
-        Sign In to Enroll
+        {t('course.signInToEnroll')}
       </Link>
     );
   }
@@ -69,7 +71,7 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
         disabled
         className="w-full py-3 px-4 bg-surface-muted text-text-muted rounded-lg font-semibold text-center cursor-not-allowed"
       >
-        Loading...
+        {t('common.loading')}
       </button>
     );
   }
@@ -77,7 +79,7 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
   if (state === "enrolled") {
     return (
       <div className="w-full py-3 px-4 bg-success/15 text-success rounded-lg font-semibold text-center border border-success/30">
-        ✓ Enrolled
+        ✓ {t('course.enrolled')}
       </div>
     );
   }
@@ -86,13 +88,13 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
     return (
       <div className="space-y-2">
         <div className="w-full py-3 px-4 bg-error/10 text-error rounded-lg font-semibold text-center border border-error/30 text-sm">
-          Insufficient balance ({walletBalance != null ? `${walletBalance} EGP` : "—"} / {price} EGP)
+          {t('course.insufficientBalance', { balance: walletBalance ?? "—", price, currency: 'EGP' })}
         </div>
         <Link
           href="/dashboard/wallet"
           className="block w-full py-2 px-4 bg-primary text-white rounded-lg font-medium text-center text-sm hover:bg-primary-light transition-colors"
         >
-          Top Up Wallet
+          {t('course.topUpWallet')}
         </Link>
       </div>
     );
@@ -115,7 +117,7 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
       await enrollCourse({ courseId });
       setState("enrolled");
     } catch (e: unknown) {
-      let msg = "Enrollment failed";
+      let msg = t('course.enrollmentFailed');
       if (e instanceof Error) {
         msg = e.message;
       } else if (typeof e === "object" && e !== null && "message" in e) {
@@ -137,7 +139,7 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
         disabled={state === "enrolling"}
         className="w-full py-3 px-4 bg-success text-white rounded-lg font-semibold text-center hover:bg-success-light transition-colors disabled:opacity-50"
       >
-        {state === "enrolling" ? "Enrolling..." : "Enroll for Free"}
+        {state === "enrolling" ? t('course.enrolling') : t('course.enrollForFree')}
       </button>
     );
   }
@@ -148,7 +150,7 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
       disabled={state === "enrolling"}
       className="w-full py-3 px-4 bg-primary text-white rounded-lg font-semibold text-center hover:bg-primary-light transition-colors disabled:opacity-50"
     >
-      {state === "enrolling" ? "Enrolling..." : `Enroll — ${price} EGP`}
+      {state === "enrolling" ? t('course.enrolling') : t('course.enrollPrice', { price: price.toLocaleString(), currency: 'EGP' })}
     </button>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter, usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import {
   ChevronDown,
@@ -23,6 +24,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
 };
 
 export function WorkspaceSwitcher() {
+  const t = useTranslations("nav");
   const router = useRouter();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -50,7 +52,7 @@ export function WorkspaceSwitcher() {
         )}
       >
         {CurrentIcon && <CurrentIcon className="w-4 h-4" />}
-        <span>{currentWorkspace?.label ?? "Dashboard"}</span>
+        <span>{currentWorkspace ? t(currentWorkspace.labelKey) : t("dashboard")}</span>
         <ChevronDown className="w-4 h-4 text-text-muted" />
       </button>
 
@@ -75,7 +77,7 @@ export function WorkspaceSwitcher() {
                   )}
                 >
                   {Icon && <Icon className="w-4 h-4" />}
-                  {ws.label}
+                  {t(ws.labelKey)}
                 </button>
               );
             })}

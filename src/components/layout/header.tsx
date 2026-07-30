@@ -3,6 +3,7 @@
 import { useSession, signOut } from "@/lib/auth-client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { LogOut, User, LayoutDashboard, ChevronDown, Menu, CircleUser } from "lucide-react";
 import { useState, useCallback, useEffect } from "react";
 import { ExploreMegaMenu } from "./explore-mega-menu";
@@ -11,6 +12,7 @@ import { getUserRoles, type UserRole } from "@/actions/auth";
 import { VOLUNTEER_ROLES } from "@/lib/routes";
 
 export function Header() {
+  const t = useTranslations("nav");
   const { data: session } = useSession();
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -50,13 +52,14 @@ export function Header() {
             <button
               onClick={() => setMobileOpen(true)}
               className="md:hidden p-2 -ms-2 rounded-lg hover:bg-surface-muted transition-colors"
-              aria-label="Open menu"
+              aria-label={t("menu")}
             >
               <Menu className="w-5 h-5 text-text" />
             </button>
 
-            <Link href="/" className="flex items-center gap-2">
+            <Link href="/" className="flex items-center gap-1.5">
               <span className="text-xl font-bold text-primary">LNKADEMY</span>
+              <span className="w-1.5 h-1.5 rounded-full bg-accent" />
             </Link>
 
             {/* Desktop nav */}
@@ -97,7 +100,7 @@ export function Header() {
                           onClick={() => setMenuOpen(false)}
                         >
                           <CircleUser className="w-4 h-4" />
-                          Profile
+                          {t("profile")}
                         </Link>
                         <Link
                           href="/dashboard"
@@ -105,7 +108,7 @@ export function Header() {
                           onClick={() => setMenuOpen(false)}
                         >
                           <LayoutDashboard className="w-4 h-4" />
-                          Dashboard
+                          {t("dashboard")}
                         </Link>
                         <Link
                           href="/dashboard/wallet"
@@ -113,14 +116,14 @@ export function Header() {
                           onClick={() => setMenuOpen(false)}
                         >
                           <User className="w-4 h-4" />
-                          Wallet
+                          {t("wallet")}
                         </Link>
                         <button
                           onClick={handleSignOut}
                           className="flex items-center gap-2 w-full px-4 py-2 text-sm text-error hover:bg-surface-muted transition-colors"
                         >
                           <LogOut className="w-4 h-4" />
-                          Sign Out
+                          {t("signOut")}
                         </button>
                       </div>
                     </>
@@ -132,13 +135,13 @@ export function Header() {
                     href="/sign-in"
                     className="px-4 py-2 text-sm font-medium text-text hover:text-primary transition-colors"
                   >
-                    Sign In
+                    {t("signIn")}
                   </Link>
                   <Link
                     href="/sign-up"
                     className="px-4 py-2 text-sm font-medium text-white bg-primary rounded-lg hover:bg-primary-light transition-colors"
                   >
-                    Get Started
+                    {t("getStarted")}
                   </Link>
                 </div>
               )}

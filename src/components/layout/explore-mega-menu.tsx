@@ -2,6 +2,7 @@
 
 import { useState, useRef, useCallback, useEffect } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import {
   ChevronDown, Compass, TrendingUp, BookOpen, ArrowRight,
   Globe, Smartphone, BarChart3, Brain, Palette, Briefcase,
@@ -28,22 +29,23 @@ function getIcon(name: string | null) {
 }
 
 const POPULAR_SEARCHES = [
-  { label: "Web Development", href: "/courses?category=web-development" },
-  { label: "Data Science", href: "/courses?category=data-science" },
-  { label: "AI & ML", href: "/courses?category=ai-machine-learning" },
-  { label: "Design", href: "/courses?category=design" },
-  { label: "Mobile", href: "/courses?category=mobile-development" },
-  { label: "Business", href: "/courses?category=business" },
+  { labelKey: "trendingWebDev", href: "/courses?category=web-development" },
+  { labelKey: "trendingDataScience", href: "/courses?category=data-science" },
+  { labelKey: "trendingAiMl", href: "/courses?category=ai-machine-learning" },
+  { labelKey: "trendingDesign", href: "/courses?category=design" },
+  { labelKey: "trendingMobile", href: "/courses?category=mobile-development" },
+  { labelKey: "trendingBusiness", href: "/courses?category=business" },
 ];
 
 const TRENDING_CATEGORIES = [
-  { label: "AI & Machine Learning", href: "/courses?category=ai-machine-learning", badge: "Hot" },
-  { label: "Web Development", href: "/courses?category=web-development", badge: "Popular" },
-  { label: "Data Science", href: "/courses?category=data-science", badge: null },
-  { label: "Mobile Development", href: "/courses?category=mobile-development", badge: null },
+  { labelKey: "trendingAiMl", href: "/courses?category=ai-machine-learning", badgeKey: "badgeHot" },
+  { labelKey: "trendingWebDev", href: "/courses?category=web-development", badgeKey: "badgePopular" },
+  { labelKey: "trendingDataScience", href: "/courses?category=data-science", badgeKey: null },
+  { labelKey: "trendingMobile", href: "/courses?category=mobile-development", badgeKey: null },
 ];
 
 export function ExploreMegaMenu() {
+  const t = useTranslations("nav");
   const [open, setOpen] = useState(false);
   const [categories, setCategories] = useState<MegaCategory[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -138,7 +140,7 @@ export function ExploreMegaMenu() {
         className="flex items-center gap-1.5 text-sm font-semibold text-text hover:text-primary transition-colors py-2"
       >
         <Compass className="w-4 h-4" />
-        Explore
+        {t("explore")}
         <ChevronDown
           className={`w-3.5 h-3.5 transition-transform duration-200 ${
             open ? "rotate-180" : ""
@@ -150,7 +152,7 @@ export function ExploreMegaMenu() {
         <div
           ref={panelRef}
           role="menu"
-          aria-label="Explore courses and categories"
+          aria-label={t("explore")}
           onKeyDown={handleKeyDown}
           onMouseEnter={cancelClose}
           onMouseLeave={closeMenu}
@@ -161,23 +163,23 @@ export function ExploreMegaMenu() {
             <div className="flex items-center gap-2 mb-3">
               <TrendingUp className="w-4 h-4 text-primary" />
               <span className="text-xs font-semibold text-text-muted uppercase tracking-wider">
-                Trending Categories
+                {t("trendingCategories")}
               </span>
             </div>
             <div className="flex flex-wrap gap-2">
               {TRENDING_CATEGORIES.map((cat) => (
                 <Link
-                  key={cat.label}
+                  key={cat.labelKey}
                   href={cat.href}
                   role="menuitem"
                   onClick={() => setOpen(false)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary/5 rounded-full text-xs font-medium text-primary hover:bg-primary/10 transition-colors"
                 >
                   <Sparkles className="w-3 h-3" />
-                  {cat.label}
-                  {cat.badge && (
+                  {t(cat.labelKey)}
+                  {cat.badgeKey && (
                     <span className="text-[10px] px-1 py-0.5 bg-primary/10 rounded-full">
-                      {cat.badge}
+                      {t(cat.badgeKey)}
                     </span>
                   )}
                 </Link>
@@ -190,13 +192,13 @@ export function ExploreMegaMenu() {
             <div className="flex items-center gap-2 mb-3">
               <Compass className="w-4 h-4 text-primary" />
               <span className="text-xs font-semibold text-text-muted uppercase tracking-wider">
-                All Categories
+                {t("allCategories")}
               </span>
             </div>
 
             {categories.length === 0 ? (
               <p className="text-sm text-text-muted py-4 text-center">
-                {loaded ? "No categories available yet." : "Loading..."}
+                {loaded ? t("noCategories") : t("loading")}
               </p>
             ) : (
               <div className="grid grid-cols-3 gap-1">
@@ -213,9 +215,9 @@ export function ExploreMegaMenu() {
                       <Icon className="w-4 h-4 text-text-muted group-hover:text-primary flex-shrink-0" />
                       <div className="flex-1 min-w-0">
                         <span className="font-medium truncate block">{cat.name}</span>
-                        <span className="text-[11px] text-text-muted">
-                          {cat._count.courses} course{cat._count.courses !== 1 ? "s" : ""}
-                        </span>
+                          <span className="text-[11px] text-text-muted">
+                            {t("coursesCount", { count: cat._count.courses })}
+                          </span>
                       </div>
                     </Link>
                   );
@@ -228,7 +230,7 @@ export function ExploreMegaMenu() {
           <div className="mt-4 pt-4 border-t border-border flex items-center justify-between">
             <div className="flex items-center gap-3 text-xs text-text-muted">
               <Star className="w-3.5 h-3.5" />
-              <span>Discover courses from expert instructors</span>
+              <span>{t("discoverCourses")}</span>
             </div>
             <Link
               href="/courses"
@@ -237,7 +239,7 @@ export function ExploreMegaMenu() {
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-dark transition-colors"
             >
               <BookOpen className="w-4 h-4" />
-              View All Courses
+              {t("viewAllCourses")}
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>

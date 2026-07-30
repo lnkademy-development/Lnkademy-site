@@ -1,6 +1,4 @@
 import type { Metadata } from "next";
-import { HeaderClient } from "@/components/layout/header-client";
-import { Footer } from "@/components/layout/footer";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,13 +11,5 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return (
-    <html lang="en">
-      <body className="antialiased flex flex-col min-h-screen">
-        <HeaderClient />
-        <main className="flex-1">{children}</main>
-        <Footer />
-      </body>
-    </html>
-  );
+  return children;
 }

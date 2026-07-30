@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useTranslations } from "next-intl";
 import { MessageSquare, ChevronDown, ChevronRight } from "lucide-react";
 import { getChannels, getMessages, createMessage } from "@/actions/discussion";
 import { MessageItem } from "./message-item";
@@ -48,6 +49,7 @@ interface DiscussionThreadProps {
 }
 
 export function DiscussionThread({ courseId, courseSlug, currentUserId, instructorId }: DiscussionThreadProps) {
+  const t = useTranslations();
   const [channels, setChannels] = useState<Channel[]>([]);
   const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -110,7 +112,7 @@ export function DiscussionThread({ courseId, courseSlug, currentUserId, instruct
   if (loading) {
     return (
       <div className="p-4 text-center text-text-muted text-sm">
-        Loading discussions...
+        {t('community.loadingDiscussions')}
       </div>
     );
   }
@@ -119,7 +121,7 @@ export function DiscussionThread({ courseId, courseSlug, currentUserId, instruct
     return (
       <div className="p-4 text-center">
         <MessageSquare className="w-8 h-8 text-text-muted mx-auto mb-2" />
-        <p className="text-sm text-text-muted">No discussion channels yet</p>
+        <p className="text-sm text-text-muted">{t('community.noDiscussionChannels')}</p>
       </div>
     );
   }
@@ -149,11 +151,11 @@ export function DiscussionThread({ courseId, courseSlug, currentUserId, instruct
       {/* Messages */}
       <div className="max-h-96 overflow-y-auto p-4 space-y-3 bg-surface">
         {messagesLoading ? (
-          <div className="text-center text-text-muted text-sm py-4">Loading messages...</div>
+          <div className="text-center text-text-muted text-sm py-4">{t('community.loadingMessages')}</div>
         ) : messages.length === 0 ? (
           <div className="text-center py-6">
             <MessageSquare className="w-6 h-6 text-text-muted mx-auto mb-2" />
-            <p className="text-sm text-text-muted">No messages yet. Start the conversation!</p>
+            <p className="text-sm text-text-muted">{t('community.noMessagesYet')}</p>
           </div>
         ) : (
           messages.map((msg) => (

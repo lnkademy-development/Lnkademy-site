@@ -647,6 +647,26 @@
 - [x] PROJECT_MAP.md updated
 - [x] TODO.md updated
 
+# Phase 16 — Instructor Referral Commission
+
+## Completed 2026-07-29
+
+- [x] Added `referralToken` to `InstructorProfile` (unique, optional)
+- [x] Added `referredByUserId` to `Enrollment` (FK → User)
+- [x] Created `GET /r/[token]` route handler — validates token, sets 24h HTTP-only cookie, redirects to instructor profile
+- [x] Created `src/lib/services/referral.ts` — cookie helpers, token generation, stats, anomaly detection
+- [x] Updated `enrollCourse` action — reads referral cookie, validates instructor match, stores `referredByUserId`, clears cookie
+- [x] Added `getMyReferralLink` and `getInstructorReferralStats` to instructor actions
+- [x] Added `getReferralAnomalyCountAction` to admin actions
+- [x] Updated instructor dashboard — copyable referral link in hero, referral stats card (enrollments, revenue)
+- [x] Updated admin dashboard — Referral Anomaly health indicator in Platform Health (6-column grid)
+- [x] Seeded referral token for demo instructor
+- [x] TypeScript strict — zero errors
+- [x] `npx next build` — passes (77 routes, zero errors)
+- [x] CHANGELOG.md updated
+- [x] PROJECT_MAP.md updated
+- [x] TODO.md updated
+
 ## Open Questions (from Architecture Plan)
 
 **ALL RESOLVED as of 2026-07-23.**

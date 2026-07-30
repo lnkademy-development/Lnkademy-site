@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import {
   Play, CheckCircle, ChevronDown, ChevronRight,
   FileText, Paperclip, ArrowLeft, BookOpen, Clock,
@@ -69,6 +70,7 @@ const NOTES_STORAGE_KEY_PREFIX = "lnkademy-notes-";
 // ─── Player Component ──────────────────────────────────
 
 export function Player({ course, modules, activeLessonId: initialLessonId, isOwner, userId }: PlayerProps) {
+  const t = useTranslations();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -236,9 +238,9 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
   // ─── Tab Config ──────────────────────────────────────
 
   const tabs = [
-    { key: "attachments" as const, label: "Attachments", icon: Paperclip, count: currentLesson?.attachments.length ?? 0 },
-    ...(course.communityEnabled !== false ? [{ key: "discussion" as const, label: "Discussion", icon: MessageSquare }] : []),
-    { key: "notes" as const, label: "Notes", icon: StickyNote },
+    { key: "attachments" as const, label: t('learning.tabAttachments'), icon: Paperclip, count: currentLesson?.attachments.length ?? 0 },
+    ...(course.communityEnabled !== false ? [{ key: "discussion" as const, label: t('learning.tabDiscussion'), icon: MessageSquare }] : []),
+    { key: "notes" as const, label: t('learning.tabNotes'), icon: StickyNote },
   ];
 
   return (
@@ -250,7 +252,7 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
           className="flex items-center gap-2 text-sm text-text-muted hover:text-text transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span className="hidden sm:inline">Back to course</span>
+          <span className="hidden sm:inline">{t('learning.backToCourse')}</span>
         </Link>
         <div className="flex-1 min-w-0">
           <h1 className="text-sm font-semibold text-text truncate">{course.title}</h1>
@@ -262,7 +264,7 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
           </div>
           <div className="w-24 h-1.5 bg-surface-muted rounded-full overflow-hidden">
             <div
-              className="h-full bg-success rounded-full transition-all duration-300"
+              className="h-full bg-accent rounded-full transition-all duration-300"
               style={{ width: `${progressPercent}%` }}
             />
           </div>
@@ -300,12 +302,12 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
             <div className="flex items-center justify-center h-64">
               <div className="text-center">
                 <FileText className="w-12 h-12 text-text-muted mx-auto mb-3" />
-                <p className="text-text-muted">This lesson type cannot be previewed</p>
+                <p className="text-text-muted">{t('learning.lessonTypeNotPreviewed')}</p>
               </div>
             </div>
           ) : (
             <div className="flex items-center justify-center h-64">
-              <p className="text-text-muted">Select a lesson to begin</p>
+              <p className="text-text-muted">{t('learning.selectLessonToBegin')}</p>
             </div>
           )}
 
@@ -319,7 +321,7 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
                     {currentLesson.videoDurationSec && (
                       <div className="flex items-center gap-1.5 mt-1 text-sm text-text-muted">
                         <Clock className="w-3.5 h-3.5" />
-                        <span>{Math.ceil(currentLesson.videoDurationSec / 60)} min</span>
+                        <span>{t('learning.minutes', { count: Math.ceil(currentLesson.videoDurationSec / 60) })}</span>
                       </div>
                     )}
                   </div>
@@ -329,13 +331,13 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
                       className="flex items-center gap-2 px-4 py-2 bg-success text-white rounded-lg text-sm font-medium hover:bg-success/90 transition-colors"
                     >
                       <CheckCircle className="w-4 h-4" />
-                      Mark Complete & Next
+                      {t('learning.markCompleteAndNext')}
                     </button>
                   )}
                   {lessonStates[currentLesson.id]?.completed && (
                     <div className="flex items-center gap-2 px-4 py-2 bg-success/15 text-success rounded-lg text-sm font-medium">
                       <CheckCircle className="w-4 h-4" />
-                      Completed
+                      {t('learning.completed')}
                     </div>
                   )}
                 </div>
@@ -416,12 +418,12 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
                   {activeTab === "notes" && (
                     <div>
                       <p className="text-xs text-text-muted mb-3">
-                        Your notes are saved locally in your browser for this lesson.
+                        {t('learning.notesSavedLocally')}
                       </p>
                       <textarea
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
-                        placeholder="Type your notes here..."
+                        placeholder={t('learning.typeNotesHere')}
                         className="w-full h-64 p-4 text-sm bg-surface-alt border border-border rounded-lg resize-y outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 placeholder:text-text-muted transition-colors"
                       />
                     </div>
@@ -435,7 +437,7 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
         {/* ─── Sidebar (Module/Lesson Tree) ─────────── */}
         <aside className="w-80 bg-surface border-l border-border overflow-y-auto hidden lg:block">
           <div className="p-4 border-b border-border">
-            <h3 className="font-semibold text-text text-sm">Course Content</h3>
+            <h3 className="font-semibold text-text text-sm">{t('learning.courseContent')}</h3>
           </div>
           <div className="divide-y divide-border">
             {modules.map((mod) => {
@@ -473,13 +475,14 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
                             onClick={() => navigateToLesson(lesson.id)}
                             className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors ${
                               isActive
-                                ? "bg-primary/10 border-l-2 border-primary"
+                                ? "bg-primary/10 border-l-2 border-primary relative"
                                 : "hover:bg-surface-muted border-l-2 border-transparent"
                             }`}
                           >
+                            {isActive && <div className="absolute -left-0.5 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-accent" />}
                             <div className="flex-shrink-0">
                               {isCompleted ? (
-                                <CheckCircle className="w-4 h-4 text-success" />
+                                <CheckCircle className="w-4 h-4 text-accent" />
                               ) : lesson.type === "VIDEO" ? (
                                 <Play className="w-4 h-4 text-text-muted" />
                               ) : (

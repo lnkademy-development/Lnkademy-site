@@ -217,12 +217,13 @@ export function StudentDashboard() {
               </div>
             ) : (
               <div className="space-y-3">
-                {activeEnrollments.slice(0, 5).map((enrollment) => (
+                  {activeEnrollments.slice(0, 5).map((enrollment) => (
                   <Link
                     key={enrollment.id}
                     href={`/courses/${enrollment.course.slug}/learn`}
-                    className="flex items-center gap-4 p-3 rounded-xl hover:bg-surface-muted transition-colors group"
+                    className="flex items-center gap-4 p-3 rounded-xl hover:bg-surface-muted transition-colors group relative"
                   >
+                    <div className="absolute -left-0.5 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full bg-accent opacity-0 group-hover:opacity-100 transition-opacity" />
                     <StatRing
                       value={enrollment.progressPercent ?? 0}
                       size={52}

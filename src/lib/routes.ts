@@ -66,7 +66,7 @@ export const LEADERSHIP_ROLES = [
 // ─── Workspace definitions ───────────────────────────────────────────
 
 export interface WorkspaceDef {
-  label: string;
+  labelKey: string;
   href: string;
   icon: string;
   roles: string[];
@@ -74,37 +74,37 @@ export interface WorkspaceDef {
 
 export const WORKSPACES: WorkspaceDef[] = [
   {
-    label: "Student",
+    labelKey: "student",
     href: "/dashboard",
     icon: "LayoutDashboard",
     roles: ["STUDENT", "AFFILIATE", "INSTRUCTOR_ASSOCIATE"],
   },
   {
-    label: "Instructor",
+    labelKey: "instructor",
     href: "/dashboard/instructor",
     icon: "GraduationCap",
     roles: ["INSTRUCTOR"],
   },
   {
-    label: "Volunteer",
+    labelKey: "volunteer",
     href: "/dashboard/volunteer",
     icon: "ClipboardList",
     roles: ["VOLUNTEER"],
   },
   {
-    label: "Leadership",
+    labelKey: "leadership",
     href: "/dashboard/volunteer/leadership",
     icon: "Users",
     roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS"],
   },
   {
-    label: "Admin",
+    labelKey: "admin",
     href: "/dashboard/admin",
     icon: "Shield",
     roles: ["ADMIN"],
   },
   {
-    label: "Super Admin",
+    labelKey: "superAdmin",
     href: "/dashboard/super-admin",
     icon: "Shield",
     roles: ["SUPER_ADMIN"],

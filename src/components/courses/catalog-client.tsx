@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { CourseCard } from "@/components/courses/course-card";
 import { FilterBar } from "@/components/courses/filter-bar";
 
@@ -33,19 +34,20 @@ interface CatalogClientProps {
 }
 
 export function CatalogClient({ courses, total, categories, currentFilters }: CatalogClientProps) {
+  const t = useTranslations();
   return (
     <div>
       <FilterBar categories={categories} currentFilters={currentFilters} />
 
       <div className="mt-6">
         <p className="text-sm text-text-muted mb-4">
-          {total} course{total !== 1 ? "s" : ""} found
+          {t('catalog.resultsCount', { count: total })}
         </p>
 
         {courses.length === 0 ? (
           <div className="text-center py-16">
-            <p className="text-text-muted text-lg">No courses match your filters.</p>
-            <p className="text-text-muted text-sm mt-2">Try adjusting your search criteria.</p>
+            <p className="text-text-muted text-lg">{t('catalog.noResults')}</p>
+            <p className="text-text-muted text-sm mt-2">{t('catalog.noResultsHint')}</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">

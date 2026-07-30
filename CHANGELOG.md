@@ -2,6 +2,30 @@
 
 ---
 
+## 2026-07-29
+
+### Phase
+Production Readiness Audit — Final Gate Before Go-Live
+
+### Type
+Audit — Comprehensive go-live checklist covering integration points, environment config, database/infra, full regression sweep, known gaps reconciliation, and load/performance sanity check.
+
+### Summary
+- Created `PRODUCTION_READINESS.md` at repo root with 7 sections covering every audit dimension
+- Reorganized `PROJECT_MAP.md` Known Gaps into "External Dependencies" vs "Feature Incomplete" categories — only genuine service-account items remain
+- Full regression sweep: all Definition of Done criteria from Rounds 1-4 confirmed passing
+- No application-level bugs or incomplete features remain unchecked
+- Three integration points are code-ready (notifications, storage, AI assistant) — each needs one file + env var
+- All env vars documented with production equivalents required
+- Seed data separation documented: production data vs dev demo accounts
+- Performance audit: no N+1 patterns in critical paths; 3 minor index suggestions for future scaling
+- TypeScript/build: zero errors (77 routes)
+
+### Status
+**🟡 CONDITIONALLY READY** — Code-complete. Can deploy today with ConsoleLog/local storage/static AI/en-only. Should not launch to real users without email transport + production storage + production env vars + production-only seed.
+
+---
+
 ## 2026-07-28 23:59
 
 ### Phase
@@ -1221,3 +1245,43 @@ Systematic audit of every `href`/`Link`/programmatic navigation target against t
 ### Verification
 - TypeScript Passed
 - Next Build Passed (75 routes, zero errors)
+
+## Phase 16 — Instructor Referral Commission (2026-07-29)
+
+### Added
+- `referralToken` field (unique, optional) on `InstructorProfile` model
+- `referredByUserId` field (optional FK → User) on `Enrollment` model
+- `GET /r/[token]` route handler — validates token, sets `ref_instructor_id` HTTP-only cookie (24h), redirects to instructor profile
+- Referral service (`src/lib/services/referral.ts`):
+  - `generateReferralToken()`, `setReferralCookie()`, `getReferralInstructorId()`, `clearReferralCookie()`
+  - `lookupReferralToken()` for route handler
+  - `getReferralStats()` for instructor dashboard
+  - `getReferralAnomalyCount()` for admin anti-abuse detection
+- Enrollment action (`enrollCourse`) now reads referral cookie before creating enrollment:
+  - Validates cookie's `instructorId` matches the course's `instructorId` (cross-attribution prevention)
+  - Stores `referredByUserId` on Enrollment record
+  - Clears cookie after use
+  - Referral commission rate (15%) resolved via existing `resolveTransactionCommission(instructorId, isReferral=true)`
+- Instructor dashboard: copyable referral link in hero area + referral stats section (enrollment count, revenue)
+- Admin dashboard: "Referral Anomaly" health indicator flagging instructors with >10 referral enrollments from ≤2 courses within 1 hour
+- Seed: demo instructor gets a `referralToken`
+- Token generation: 16-char hex string via `crypto.randomUUID()`
+
+### Changed
+- `prisma/schema.prisma`: `InstructorProfile` + `referralToken`; `Enrollment` + `referredByUserId` + relation to User
+- `src/actions/enrollment.ts`: referral cookie detection in `enrollCourse`
+- `src/actions/instructor.ts`: added `getMyReferralLink`, `getInstructorReferralStats`
+- `src/actions/admin.ts`: added `getReferralAnomalyCountAction`
+- `src/app/dashboard/instructor/page.tsx`: hero area referral link button, referral stats card, copy-to-clipboard
+- `src/app/dashboard/admin/page.tsx`: Platform Health grid expanded from 5 to 6 columns; referral anomaly indicator
+- `prisma/seed.ts`: generates `referralToken` for demo instructor
+
+### Design Decisions
+- Instructor referral system is **entirely separate** from the existing AFFILIATE role's `AffiliateProfile`/`ReferralTracking` — uses its own cookie mechanism, not the `referralCode` field
+- Attribution via session cookie (24h, HTTP-only, same-site) — survives multi-page browsing, not spoofable by client JS
+- Anti-abuse: flag-based (no auto-blocking), thresholds: >10 enrollments from ≤2 distinct courses within 1-hour window → manual review
+- `referredByUserId` on Enrollment enables direct query for referral-sourced stats without joining through wallet ledger
+
+### Verification
+- TypeScript Passed
+- Next Build Passed (77 routes, zero errors)

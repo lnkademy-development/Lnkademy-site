@@ -33,8 +33,9 @@ export function RecommendationRail({ courses }: RecommendationRailProps) {
         <Link
           key={course.id}
           href={`/courses/${course.slug}`}
-          className="flex-shrink-0 w-56 group"
+          className="flex-shrink-0 w-56 group relative"
         >
+          <div className="absolute top-0 left-0 right-0 h-0.5 bg-accent scale-x-0 group-hover:scale-x-100 transition-transform duration-200 origin-center z-10 rounded-t-xl" />
           <div className="bg-surface border border-border rounded-xl overflow-hidden hover:shadow-md transition-all duration-200 hover:border-accent/30">
             <div className="h-28 bg-gradient-to-br from-accent/10 to-primary/10 flex items-center justify-center">
               {course.thumbnailUrl ? (

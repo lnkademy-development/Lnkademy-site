@@ -1,0 +1,287 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  Shield,
+  Loader2,
+  Users,
+  BookOpen,
+  CreditCard,
+  DollarSign,
+  FileText,
+  GraduationCap,
+  AlertTriangle,
+  TrendingUp,
+  ArrowRight,
+  Activity,
+} from "lucide-react";
+import { getAdminDashboardStats } from "@/actions/admin";
+import { queryAuditLogs } from "@/actions/audit-viewer";
+import { formatPrice } from "@/lib/format";
+import { TiltCard } from "@/components/dashboard/tilt-card";
+import { HealthIndicator } from "@/components/dashboard/health-indicator";
+import { ActivityFeed } from "@/components/dashboard/activity-feed";
+import { useTranslations } from "next-intl";
+
+interface Stats {
+  totalUsers: number;
+  totalCourses: number;
+  totalEnrollments: number;
+  pendingTopUps: number;
+  pendingPayouts: number;
+  pendingReviews: number;
+  pendingPromoPurchases: number;
+  pendingInstructorApps: number;
+  totalWalletBalance: number;
+}
+
+interface AuditEntry {
+  id: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  details: Record<string, unknown>;
+  createdAt: Date | string;
+  actor?: { name: string; email: string } | null;
+}
+
+export default function AdminHomePage() {
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    Promise.all([
+      getAdminDashboardStats().catch(() => null),
+      queryAuditLogs({ pageSize: 8 }).catch(() => []),
+    ])
+      .then(([s, logs]) => {
+        setStats(s);
+        setAuditLogs(logs as AuditEntry[]);
+      })
+      .catch((e) => setError(String(e)))
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="p-6 max-w-5xl mx-auto">
+        <div className="p-3 bg-error/10 border border-error/20 rounded-lg text-sm text-error">{error}</div>
+      </div>
+    );
+  }
+
+  const pendingTotal =
+    (stats?.pendingTopUps ?? 0) +
+    (stats?.pendingPayouts ?? 0) +
+    (stats?.pendingReviews ?? 0) +
+    (stats?.pendingPromoPurchases ?? 0) +
+    (stats?.pendingInstructorApps ?? 0);
+
+  return (
+    <div className="p-6 max-w-7xl mx-auto space-y-8">
+      {/* ─── Hero ────────────────────────────────────────── */}
+      <div className="bg-gradient-to-r from-hot/10 via-hot/5 to-primary/10 rounded-2xl p-6 border border-hot/20">
+        <div className="flex items-center gap-4">
+          <div className="w-14 h-14 rounded-2xl bg-hot/15 flex items-center justify-center">
+            <Shield className="w-7 h-7 text-hot" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold text-text">Admin Control Center</h1>
+            <p className="text-sm text-text-muted mt-0.5">
+              {pendingTotal > 0
+                ? `${pendingTotal} item${pendingTotal !== 1 ? "s" : ""} need your attention`
+                : "All queues clear. Platform is healthy."}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* ─── Stat Cards (Tilt) ───────────────────────────── */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <TiltCard className="bg-surface border border-border rounded-xl p-5">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
+              <Users className="w-5 h-5 text-primary" />
+            </div>
+            <span className="text-xs font-medium text-text-muted uppercase tracking-wide">Users</span>
+          </div>
+          <p className="text-3xl font-bold text-text">{(stats?.totalUsers ?? 0).toLocaleString()}</p>
+          <p className="text-xs text-text-muted mt-1">registered on platform</p>
+        </TiltCard>
+
+        <TiltCard className="bg-surface border border-border rounded-xl p-5">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="w-10 h-10 rounded-xl bg-accent/10 flex items-center justify-center">
+              <BookOpen className="w-5 h-5 text-accent" />
+            </div>
+            <span className="text-xs font-medium text-text-muted uppercase tracking-wide">Courses</span>
+          </div>
+          <p className="text-3xl font-bold text-text">{(stats?.totalCourses ?? 0).toLocaleString()}</p>
+          <p className="text-xs text-text-muted mt-1">{(stats?.totalEnrollments ?? 0).toLocaleString()} enrollments</p>
+        </TiltCard>
+
+        <TiltCard className="bg-surface border border-border rounded-xl p-5">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="w-10 h-10 rounded-xl bg-success/10 flex items-center justify-center">
+              <DollarSign className="w-5 h-5 text-success" />
+            </div>
+            <span className="text-xs font-medium text-text-muted uppercase tracking-wide">Platform Balance</span>
+          </div>
+          <p className="text-3xl font-bold text-text">{formatPrice(stats?.totalWalletBalance ?? 0)}</p>
+          <p className="text-xs text-text-muted mt-1">total across all wallets</p>
+        </TiltCard>
+
+        <TiltCard
+          className={`border rounded-xl p-5 ${
+            pendingTotal > 0
+              ? "bg-error/5 border-error/20"
+              : "bg-surface border-border"
+          }`}
+        >
+          <div className="flex items-center gap-3 mb-3">
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+              pendingTotal > 0 ? "bg-error/10" : "bg-surface-muted"
+            }`}>
+              <AlertTriangle className={`w-5 h-5 ${pendingTotal > 0 ? "text-error" : "text-success"}`} />
+            </div>
+            <span className="text-xs font-medium text-text-muted uppercase tracking-wide">Action Needed</span>
+          </div>
+          <p className={`text-3xl font-bold ${pendingTotal > 0 ? "text-error" : "text-success"}`}>
+            {pendingTotal}
+          </p>
+          <p className="text-xs text-text-muted mt-1">pending items</p>
+        </TiltCard>
+      </div>
+
+      {/* ─── Platform Health Queue ───────────────────────── */}
+      <div className="bg-surface border border-border rounded-2xl p-6">
+        <h2 className="text-lg font-bold text-text mb-4">Platform Health</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <HealthIndicator
+            label="Approval Queue"
+            count={pendingTotal}
+            href="/dashboard/admin/approval-queue"
+            icon={<AlertTriangle className="w-5 h-5" />}
+            color="error"
+          />
+          <HealthIndicator
+            label="Top-up Requests"
+            count={stats?.pendingTopUps ?? 0}
+            href="/dashboard/admin/approval-queue"
+            icon={<CreditCard className="w-5 h-5" />}
+            color="warning"
+          />
+          <HealthIndicator
+            label="Course Reviews"
+            count={stats?.pendingReviews ?? 0}
+            href="/dashboard/admin/approval-queue"
+            icon={<BookOpen className="w-5 h-5" />}
+            color="primary"
+          />
+          <HealthIndicator
+            label="Instructor Applications"
+            count={stats?.pendingInstructorApps ?? 0}
+            href="/dashboard/admin/approval-queue"
+            icon={<GraduationCap className="w-5 h-5" />}
+            color="error"
+          />
+          <HealthIndicator
+            label="Payout Requests"
+            count={stats?.pendingPayouts ?? 0}
+            href="/dashboard/admin/approval-queue"
+            icon={<DollarSign className="w-5 h-5" />}
+            color="success"
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* ─── Left: Audit Log Feed ────────────────────── */}
+        <div className="lg:col-span-2 bg-surface border border-border rounded-2xl p-6">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-bold text-text flex items-center gap-2">
+              <Activity className="w-5 h-5 text-text-muted" />
+              Recent Activity
+            </h2>
+            <Link href="/dashboard/admin/audit-log" className="text-sm text-primary hover:underline flex items-center gap-1">
+              Full log <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+          <ActivityFeed entries={auditLogs} maxItems={8} />
+        </div>
+
+        {/* ─── Right: Quick Links ──────────────────────── */}
+        <div className="space-y-6">
+          {/* Revenue Summary */}
+          <div className="bg-surface border border-border rounded-2xl p-6">
+            <h2 className="text-lg font-bold text-text mb-4">Revenue Overview</h2>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between py-2">
+                <span className="text-sm text-text-muted">Platform Wallet</span>
+                <span className="text-sm font-semibold text-text">{formatPrice(stats?.totalWalletBalance ?? 0)}</span>
+              </div>
+              <div className="flex items-center justify-between py-2 border-t border-border">
+                <span className="text-sm text-text-muted">Total Enrollments</span>
+                <span className="text-sm font-semibold text-text">{(stats?.totalEnrollments ?? 0).toLocaleString()}</span>
+              </div>
+              <div className="flex items-center justify-between py-2 border-t border-border">
+                <span className="text-sm text-text-muted">Active Courses</span>
+                <span className="text-sm font-semibold text-text">{stats?.totalCourses ?? 0}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Quick Links */}
+          <div className="bg-surface border border-border rounded-2xl p-6">
+            <h2 className="text-lg font-bold text-text mb-4">Management</h2>
+            <div className="space-y-2">
+              <Link
+                href="/dashboard/admin/users"
+                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+              >
+                <Users className="w-5 h-5 text-primary" />
+                <span className="text-sm font-medium text-text">User Management</span>
+                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
+              </Link>
+              <Link
+                href="/dashboard/admin/courses"
+                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+              >
+                <BookOpen className="w-5 h-5 text-primary" />
+                <span className="text-sm font-medium text-text">Course Management</span>
+                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
+              </Link>
+              <Link
+                href="/dashboard/admin/settings"
+                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+              >
+                <FileText className="w-5 h-5 text-primary" />
+                <span className="text-sm font-medium text-text">Platform Settings</span>
+                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
+              </Link>
+              <Link
+                href="/dashboard/admin/audit-log"
+                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+              >
+                <Activity className="w-5 h-5 text-primary" />
+                <span className="text-sm font-medium text-text">Audit Log</span>
+                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

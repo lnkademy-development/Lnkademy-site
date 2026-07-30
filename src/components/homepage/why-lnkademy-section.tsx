@@ -1,3 +1,6 @@
+"use client";
+
+import { useTranslations } from "next-intl";
 import {
   Award,
   Users,
@@ -6,40 +9,37 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
-const features = [
-  {
-    icon: Award,
-    title: "Certificates of Completion",
-    description:
-      "Earn verified certificates after completing courses — shareable on LinkedIn and proof of your skills.",
-  },
-  {
-    icon: Users,
-    title: "Peer Review Assignments",
-    description:
-      "Learn by reviewing and being reviewed by fellow students — faster feedback, deeper understanding.",
-  },
-  {
-    icon: Brain,
-    title: "AI Learning Assistant",
-    description:
-      "Get instant help while studying with an AI assistant built into every course's learning player.",
-  },
-  {
-    icon: Wallet,
-    title: "Wallet & Instant Access",
-    description:
-      "Top up your wallet, enroll instantly — no waiting for bank transfers. Admin credits also available.",
-  },
-  {
-    icon: ShieldCheck,
-    title: "Quality You Can Trust",
-    description:
-      "Every instructor is verified. Courses are reviewed. Ratings and reviews are transparent and honest.",
-  },
-];
-
 export function WhyLnkademySection({ title }: { title: string }) {
+  const tf = useTranslations('homepage.features');
+
+  const features = [
+    {
+      icon: Award,
+      title: tf('certificates.title'),
+      description: tf('certificates.description'),
+    },
+    {
+      icon: Users,
+      title: tf('peerReview.title'),
+      description: tf('peerReview.description'),
+    },
+    {
+      icon: Brain,
+      title: tf('aiAssistant.title'),
+      description: tf('aiAssistant.description'),
+    },
+    {
+      icon: Wallet,
+      title: tf('walletAccess.title'),
+      description: tf('walletAccess.description'),
+    },
+    {
+      icon: ShieldCheck,
+      title: tf('qualityTrust.title'),
+      description: tf('qualityTrust.description'),
+    },
+  ];
+
   return (
     <section className="py-14 bg-surface-muted">
       <div className="max-w-6xl mx-auto px-6">

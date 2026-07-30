@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useUserRoles } from "@/lib/hooks";
 import {
   LayoutDashboard,
@@ -37,58 +38,59 @@ import {
 } from "@/lib/routes";
 
 interface NavItem {
-  label: string;
+  labelKey: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   roles?: string[];
 }
 
 const STUDENT_NAV: NavItem[] = [
-  { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { label: "My Courses", href: "/dashboard/enrollments", icon: BookOpen },
-  { label: "Wallet", href: "/dashboard/wallet", icon: Wallet },
-  { label: "Certificates", href: "/dashboard/certificates", icon: Award },
-  { label: "Notifications", href: "/dashboard/notifications", icon: Bell },
+  { labelKey: "dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { labelKey: "myCourses", href: "/dashboard/enrollments", icon: BookOpen },
+  { labelKey: "wallet", href: "/dashboard/wallet", icon: Wallet },
+  { labelKey: "certificates", href: "/dashboard/certificates", icon: Award },
+  { labelKey: "notifications", href: "/dashboard/notifications", icon: Bell },
 ];
 
 const INSTRUCTOR_NAV: NavItem[] = [
-  { label: "Instructor Home", href: "/dashboard/instructor", icon: GraduationCap, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
-  { label: "My Courses", href: "/dashboard/instructor/courses", icon: BookOpen, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
-  { label: "Analytics", href: "/dashboard/instructor/analytics", icon: BarChart3, roles: ["INSTRUCTOR"] },
-  { label: "Earnings", href: "/dashboard/instructor/earnings", icon: DollarSign, roles: ["INSTRUCTOR"] },
-  { label: "Assistants", href: "/dashboard/instructor/assistants", icon: Users, roles: ["INSTRUCTOR"] },
-  { label: "Promo Codes", href: "/dashboard/instructor/promo-codes", icon: Tag, roles: ["INSTRUCTOR"] },
-  { label: "Customize Profile", href: "/dashboard/instructor/profile-customize", icon: Palette, roles: ["INSTRUCTOR"] },
+  { labelKey: "instructorHome", href: "/dashboard/instructor", icon: GraduationCap, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
+  { labelKey: "myCourses", href: "/dashboard/instructor/courses", icon: BookOpen, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
+  { labelKey: "analytics", href: "/dashboard/instructor/analytics", icon: BarChart3, roles: ["INSTRUCTOR"] },
+  { labelKey: "earnings", href: "/dashboard/instructor/earnings", icon: DollarSign, roles: ["INSTRUCTOR"] },
+  { labelKey: "assistants", href: "/dashboard/instructor/assistants", icon: Users, roles: ["INSTRUCTOR"] },
+  { labelKey: "promoCodes", href: "/dashboard/instructor/promo-codes", icon: Tag, roles: ["INSTRUCTOR"] },
+  { labelKey: "customizeProfile", href: "/dashboard/instructor/profile-customize", icon: Palette, roles: ["INSTRUCTOR"] },
 ];
 
 const VOLUNTEER_NAV: NavItem[] = [
-  { label: "Volunteer Home", href: "/dashboard/volunteer", icon: ClipboardList, roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD"] },
-  { label: "Profile", href: "/dashboard/volunteer/profile", icon: User, roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS"] },
-  { label: "Leadership", href: "/dashboard/volunteer/leadership", icon: Users, roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS"] },
-  { label: "Tasks", href: "/dashboard/volunteer/tasks", icon: FileText, roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD"] },
-  { label: "Points", href: "/dashboard/volunteer/points", icon: Star, roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD"] },
+  { labelKey: "volunteerHome", href: "/dashboard/volunteer", icon: ClipboardList, roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD"] },
+  { labelKey: "profile", href: "/dashboard/volunteer/profile", icon: User, roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS"] },
+  { labelKey: "leadership", href: "/dashboard/volunteer/leadership", icon: Users, roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS"] },
+  { labelKey: "tasks", href: "/dashboard/volunteer/tasks", icon: FileText, roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD"] },
+  { labelKey: "points", href: "/dashboard/volunteer/points", icon: Star, roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD"] },
 ];
 
 const ADMIN_NAV: NavItem[] = [
-  { label: "Admin Home", href: "/dashboard/admin", icon: Shield, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { label: "Approval Queue", href: "/dashboard/admin/approval-queue", icon: Inbox, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { label: "Users", href: "/dashboard/admin/users", icon: Users, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { label: "Courses", href: "/dashboard/admin/courses", icon: FileText, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { label: "Commission", href: "/dashboard/admin/commission", icon: Percent, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { label: "Instructor Apps", href: "/dashboard/admin/instructor-applications", icon: GraduationCap, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { label: "Payouts", href: "/dashboard/admin/payouts", icon: DollarSign, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { label: "Certificates", href: "/dashboard/admin/certificates", icon: Award, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { label: "Affiliates", href: "/dashboard/admin/affiliates", icon: Star, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { label: "Volunteer Oversight", href: "/dashboard/admin/volunteer-oversight", icon: Heart, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { label: "Promo Codes", href: "/dashboard/admin/promo-codes", icon: Tag, roles: ["SUPER_ADMIN"] },
-  { label: "Settings", href: "/dashboard/admin/settings", icon: Settings, roles: ["SUPER_ADMIN"] },
-  { label: "Audit Log", href: "/dashboard/admin/audit-log", icon: Shield, roles: ["SUPER_ADMIN"] },
-  { label: "Homepage Editor", href: "/dashboard/admin/homepage-editor", icon: Palette, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { label: "Sponsored Pricing", href: "/dashboard/admin/sponsored-pricing", icon: Megaphone, roles: ["SUPER_ADMIN"] },
-  { label: "Committees", href: "/dashboard/admin/committees", icon: Users, roles: ["HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
+  { labelKey: "adminHome", href: "/dashboard/admin", icon: Shield, roles: ["ADMIN", "SUPER_ADMIN"] },
+  { labelKey: "approvalQueue", href: "/dashboard/admin/approval-queue", icon: Inbox, roles: ["ADMIN", "SUPER_ADMIN"] },
+  { labelKey: "users", href: "/dashboard/admin/users", icon: Users, roles: ["ADMIN", "SUPER_ADMIN"] },
+  { labelKey: "courses", href: "/dashboard/admin/courses", icon: FileText, roles: ["ADMIN", "SUPER_ADMIN"] },
+  { labelKey: "commission", href: "/dashboard/admin/commission", icon: Percent, roles: ["ADMIN", "SUPER_ADMIN"] },
+  { labelKey: "instructorApps", href: "/dashboard/admin/instructor-applications", icon: GraduationCap, roles: ["ADMIN", "SUPER_ADMIN"] },
+  { labelKey: "payouts", href: "/dashboard/admin/payouts", icon: DollarSign, roles: ["ADMIN", "SUPER_ADMIN"] },
+  { labelKey: "certificates", href: "/dashboard/admin/certificates", icon: Award, roles: ["ADMIN", "SUPER_ADMIN"] },
+  { labelKey: "affiliates", href: "/dashboard/admin/affiliates", icon: Star, roles: ["ADMIN", "SUPER_ADMIN"] },
+  { labelKey: "volunteerOversight", href: "/dashboard/admin/volunteer-oversight", icon: Heart, roles: ["ADMIN", "SUPER_ADMIN"] },
+  { labelKey: "promoCodes", href: "/dashboard/admin/promo-codes", icon: Tag, roles: ["SUPER_ADMIN"] },
+  { labelKey: "settings", href: "/dashboard/admin/settings", icon: Settings, roles: ["SUPER_ADMIN"] },
+  { labelKey: "auditLog", href: "/dashboard/admin/audit-log", icon: Shield, roles: ["SUPER_ADMIN"] },
+  { labelKey: "homepageEditor", href: "/dashboard/admin/homepage-editor", icon: Palette, roles: ["ADMIN", "SUPER_ADMIN"] },
+  { labelKey: "sponsoredPricing", href: "/dashboard/admin/sponsored-pricing", icon: Megaphone, roles: ["SUPER_ADMIN"] },
+  { labelKey: "committees", href: "/dashboard/admin/committees", icon: Users, roles: ["HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
 ];
 
 export function Sidebar() {
+  const t = useTranslations("nav");
   const pathname = usePathname();
   const userRoles = useUserRoles();
 
@@ -115,14 +117,14 @@ export function Sidebar() {
             )}
           >
             <Home className="w-5 h-5" />
-            Home
+            {t("home")}
           </Link>
         </div>
 
         {showStudent && (
           <div>
             <h3 className="px-3 text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
-              Student
+              {t("student")}
             </h3>
             <div className="space-y-1">
               {STUDENT_NAV.map((item) => (
@@ -137,7 +139,7 @@ export function Sidebar() {
                   )}
                 >
                   <item.icon className="w-5 h-5" />
-                  {item.label}
+                  {t(item.labelKey)}
                 </Link>
               ))}
             </div>
@@ -147,7 +149,7 @@ export function Sidebar() {
         {showInstructor && (
           <div>
             <h3 className="px-3 text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
-              Instructor
+              {t("instructor")}
             </h3>
             <div className="space-y-1">
               {INSTRUCTOR_NAV.map((item) => (
@@ -162,7 +164,7 @@ export function Sidebar() {
                   )}
                 >
                   <item.icon className="w-5 h-5" />
-                  {item.label}
+                  {t(item.labelKey)}
                 </Link>
               ))}
             </div>
@@ -172,7 +174,7 @@ export function Sidebar() {
         {showVolunteer && (
           <div>
             <h3 className="px-3 text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
-              Volunteer
+              {t("volunteer")}
             </h3>
             <div className="space-y-1">
               {VOLUNTEER_NAV.map((item) => (
@@ -187,7 +189,7 @@ export function Sidebar() {
                   )}
                 >
                   <item.icon className="w-5 h-5" />
-                  {item.label}
+                  {t(item.labelKey)}
                 </Link>
               ))}
             </div>
@@ -197,7 +199,7 @@ export function Sidebar() {
         {showAdmin && (
           <div>
             <h3 className="px-3 text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
-              Admin
+              {t("admin")}
             </h3>
             <div className="space-y-1">
               {ADMIN_NAV.map((item) => (
@@ -212,7 +214,7 @@ export function Sidebar() {
                   )}
                 >
                   <item.icon className="w-5 h-5" />
-                  {item.label}
+                  {t(item.labelKey)}
                 </Link>
               ))}
             </div>

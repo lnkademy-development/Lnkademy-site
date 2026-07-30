@@ -2,6 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useTransition } from "react";
+import { useTranslations } from "next-intl";
 import { Search, X } from "lucide-react";
 
 interface FilterBarProps {
@@ -18,46 +19,62 @@ interface FilterBarProps {
   };
 }
 
-const LEVELS = [
-  { value: "", label: "All Levels" },
-  { value: "BEGINNER", label: "Beginner" },
-  { value: "INTERMEDIATE", label: "Intermediate" },
-  { value: "ADVANCED", label: "Advanced" },
-];
-
-const LANGUAGES = [
-  { value: "", label: "All Languages" },
-  { value: "EN", label: "English" },
-  { value: "AR", label: "Arabic" },
-];
-
-const SORT_OPTIONS = [
-  { value: "popular", label: "Most Popular" },
-  { value: "newest", label: "Newest" },
-  { value: "rating", label: "Highest Rated" },
-  { value: "price-low", label: "Price: Low to High" },
-  { value: "price-high", label: "Price: High to Low" },
-];
-
-const PRICE_RANGES = [
-  { value: "", label: "Any Price" },
-  { value: "0-0", label: "Free" },
-  { value: "1-250", label: "Under 250 EGP" },
-  { value: "250-500", label: "250 - 500 EGP" },
-  { value: "500-999999", label: "500+ EGP" },
-];
-
-const RATING_OPTIONS = [
-  { value: "", label: "Any Rating" },
-  { value: "4.5", label: "4.5 & up" },
-  { value: "4.0", label: "4.0 & up" },
-  { value: "3.5", label: "3.5 & up" },
-];
-
 export function FilterBar({ categories, currentFilters }: FilterBarProps) {
+  const t = useTranslations();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
+
+  const LEVELS = [
+    { value: "", label: t('catalog.filters.allLevels') },
+    { value: "BEGINNER", label: t('catalog.filters.beginner') },
+    { value: "INTERMEDIATE", label: t('catalog.filters.intermediate') },
+    { value: "ADVANCED", label: t('catalog.filters.advanced') },
+  ];
+
+  const LANGUAGES = [
+    { value: "", label: t('catalog.filters.allLanguages') },
+    { value: "EN", label: t('course.languageEnglish') },
+    { value: "AR", label: t('course.languageArabic') },
+  ];
+
+  const PRICE_LABELS = [
+    t('catalog.filters.anyPrice'),
+    t('catalog.filters.free'),
+    t('catalog.filters.range', { min: 1, max: 250, currency: 'EGP' }),
+    t('catalog.filters.range', { min: 250, max: 500, currency: 'EGP' }),
+    t('catalog.filters.rangeMin', { min: 500, currency: 'EGP' }),
+  ];
+
+  const RATING_LABELS = [
+    t('catalog.filters.anyRating'),
+    t('catalog.filters.ratingUp', { rating: 4.5 }),
+    t('catalog.filters.ratingUp', { rating: 4.0 }),
+    t('catalog.filters.ratingUp', { rating: 3.5 }),
+  ];
+
+  const SORT_OPTIONS = [
+    { value: "popular", label: t('catalog.filters.popular') },
+    { value: "newest", label: t('catalog.filters.newest') },
+    { value: "rating", label: t('catalog.filters.rating') },
+    { value: "price-low", label: t('catalog.filters.priceLow') },
+    { value: "price-high", label: t('catalog.filters.priceHigh') },
+  ];
+
+  const PRICE_RANGES = [
+    { value: "", label: PRICE_LABELS[0] },
+    { value: "0-0", label: PRICE_LABELS[1] },
+    { value: "1-250", label: PRICE_LABELS[2] },
+    { value: "250-500", label: PRICE_LABELS[3] },
+    { value: "500-999999", label: PRICE_LABELS[4] },
+  ];
+
+  const RATING_OPTIONS = [
+    { value: "", label: RATING_LABELS[0] },
+    { value: "4.5", label: RATING_LABELS[1] },
+    { value: "4.0", label: RATING_LABELS[2] },
+    { value: "3.5", label: RATING_LABELS[3] },
+  ];
 
   const updateFilter = useCallback(
     (key: string, value: string) => {
@@ -92,7 +109,7 @@ export function FilterBar({ categories, currentFilters }: FilterBarProps) {
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
         <input
           type="text"
-          placeholder="Search courses..."
+          placeholder={t('catalog.searchPlaceholder')}
           defaultValue={currentFilters.search ?? ""}
           onChange={(e) => {
             const timeout = setTimeout(() => updateFilter("search", e.target.value), 300);
@@ -110,7 +127,7 @@ export function FilterBar({ categories, currentFilters }: FilterBarProps) {
           onChange={(e) => updateFilter("category", e.target.value)}
           className="px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 cursor-pointer"
         >
-          <option value="">All Categories</option>
+          <option value="">{t('catalog.filters.allCategories')}</option>
           {categories.map((cat) => (
             <option key={cat.id} value={cat.slug}>
               {cat.name} ({cat._count.courses})
@@ -200,7 +217,7 @@ export function FilterBar({ categories, currentFilters }: FilterBarProps) {
       {/* Active filters + clear */}
       {hasActiveFilters && (
         <div className="flex items-center gap-2">
-          <span className="text-xs text-text-muted">Active filters:</span>
+          <span className="text-xs text-text-muted">{t('catalog.filters.activeFilters')}:</span>
           {currentFilters.category && (
             <FilterChip
               label={categories.find((c) => c.slug === currentFilters.category)?.name ?? currentFilters.category}
@@ -229,9 +246,9 @@ export function FilterBar({ categories, currentFilters }: FilterBarProps) {
             onClick={clearAll}
             className="text-xs text-primary hover:text-primary-light ml-2"
           >
-            Clear all
+            {t('catalog.filters.clearFilters')}
           </button>
-          {isPending && <span className="text-xs text-text-muted ml-2">Loading...</span>}
+          {isPending && <span className="text-xs text-text-muted ml-2">{t('common.loading')}</span>}
         </div>
       )}
     </div>

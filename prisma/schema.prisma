@@ -215,6 +215,7 @@ model User {
   ledgerEntriesCreated WalletLedgerEntry[]
   lessonProgress    LessonProgress[]
   recommendationScores RecommendationScore[]
+  referralEnrollments Enrollment[] @relation("ReferralEnrollments")
   referralsReceived ReferralTracking[] @relation("ReferredUser")
   courseReviews     CourseReview[]
   learningGoals     LearningGoal[]
@@ -510,6 +511,8 @@ model Enrollment {
   courseId           String
   course            Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
   status            EnrollmentStatus @default(ACTIVE)
+  referredByUserId  String?
+  referredByUser    User?            @relation("ReferralEnrollments", fields: [referredByUserId], references: [id], onDelete: SetNull)
   walletDebitEntryId String?
   walletDebitEntry  WalletLedgerEntry? @relation(fields: [walletDebitEntryId], references: [id], onDelete: SetNull)
   enrolledAt        DateTime         @default(now())
@@ -798,6 +801,7 @@ model InstructorProfile {
   socialLinks     Json     @default("{}")
   themeConfig     Json?
   verified        Boolean  @default(false)
+  referralToken   String?  @unique
   totalStudents   Int      @default(0)
   publishedCourses Int     @default(0)
   averageRating   Float    @default(0)
