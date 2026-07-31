@@ -1,29 +1,49 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
+import createMiddleware from "next-intl/middleware";
+import { routing } from "./src/i18n/routing";
 
-const protectedPaths = ["/dashboard"];
-const authPaths = ["/sign-in", "/sign-up"];
+const intlMiddleware = createMiddleware(routing);
+
+const PROTECTED_PREFIXES = ["/dashboard"];
+const AUTH_PATHS = ["/sign-in", "/sign-up"];
+
+function stripLocale(pathname: string): string {
+  const match = pathname.match(/^\/(en|ar)(\/.*|$)/);
+  if (match) return match[2] || "/";
+  return pathname;
+}
+
+function getLocaleFromPath(pathname: string): string | null {
+  const match = pathname.match(/^\/(en|ar)(\/|$)/);
+  return match?.[1] ?? null;
+}
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const sessionCookie = getSessionCookie(request);
+  const stripped = stripLocale(pathname);
+  const currentLocale = getLocaleFromPath(pathname);
 
-  const isProtected = protectedPaths.some((path) => pathname.startsWith(path));
-  const isAuthPath = authPaths.some((path) => pathname.startsWith(path));
+  const isProtected = PROTECTED_PREFIXES.some((path) => stripped.startsWith(path));
+  const isAuthPath = AUTH_PATHS.some((path) => stripped.startsWith(path));
 
   if (isProtected && !sessionCookie) {
-    const signInUrl = new URL("/sign-in", request.url);
+    const signInPath = currentLocale ? `/${currentLocale}/sign-in` : "/sign-in";
+    const signInUrl = new URL(signInPath, request.url);
     signInUrl.searchParams.set("callbackUrl", pathname);
     return NextResponse.redirect(signInUrl);
   }
 
   if (isAuthPath && sessionCookie) {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
+    const dashPath = currentLocale ? `/${currentLocale}/dashboard` : "/dashboard";
+    return NextResponse.redirect(new URL(dashPath, request.url));
   }
 
-  return NextResponse.next();
+  const intlResponse = intlMiddleware(request);
+  return intlResponse || NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!api|_next|_vercel|.*\\..*).*)"],
 };

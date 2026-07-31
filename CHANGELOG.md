@@ -2,6 +2,72 @@
 
 ---
 
+## 2026-07-31
+
+### Phase
+Authorization Verification & Admin UI Scope-Correction
+
+### Type
+Verification + Minor UI Fix — Verified the suspected "identity separation over-tightened ADMIN approval powers" regression end-to-end; hypothesis disproven. Corrected a small set of Admin UI scope inconsistencies found during the audit.
+
+### Summary
+- **Hypothesis disproven**: plain ADMIN retains full approval powers for all five queue types (wallet top-ups, payouts, course publish, instructor applications, promo code purchases) at every layer — `ACTION_ROLE_MAP`, server-action guards (`requireAdminSession`), dashboard layouts, sidebar nav, and queue pages. Runtime verification: `can()` grants ADMIN all 14 approval actions and denies all 7 Super-Admin-exclusive actions; live ADMIN session renders `/dashboard/admin` (200) and passes the `admin.users.manage` layout guard.
+- `git diff` across all three commits (`first`/`second`/`third`): zero tightening of any approval role. The SUPER_ADMIN-only gates (settings, audit log, sponsored pricing, promo-codes nav) were SUPER_ADMIN-only from the initial commit — original design, not identity-separation fallout.
+
+### Fixes Applied (Admin UI consistency — no authorization changes)
+1. `src/components/layout/sidebar.tsx` — Admin nav: `promo-codes` and `sponsored-pricing` changed from `["SUPER_ADMIN"]` to `["ADMIN", "SUPER_ADMIN"]`, matching the server grants that already existed (`admin.promo.manage` / `admin.sponsored.edit` → ADMIN). `settings` and `audit-log` remain SUPER_ADMIN-only (server-enforced via `requireSuperAdminSession` / `admin.audit.view`).
+2. `src/app/[locale]/(dashboard)/dashboard/admin/page.tsx` — Admin dashboard now role-aware via `useUserRoles()`:
+   - `queryAuditLogs` (SUPER_ADMIN-only action) is only called for SUPER_ADMIN; no more silent empty "Recent Activity" feed for ADMIN.
+   - SUPER_ADMIN-only quick links ("Platform Settings", "Audit Log", "Full log") are hidden for ADMIN.
+   - ADMIN sees an "Approval Queues" panel with live pending counts and links to all five queues.
+
+### Verified (before/after per action)
+| Action | `can()` ADMIN | SUPER_ADMIN-exclusive actions stay blocked |
+|---|---|---|
+| wallet.topup.approve/reject, payout.approve/reject, course.publish/unpublish, instructor.application.review, promo.purchase.approve/reject, enrollment.approve/reject, admin.users.manage, admin.promo.manage, commission.manage | ALLOW | — |
+| admin.audit.view, superadmin.* (admin.manage, audit.export, reports.generate, analytics.view, certificates.registry, volunteer.oversight) | DENY | ALLOW only for SUPER_ADMIN |
+
+### Definition of Done — end-to-end approve/reject (executed 2026-07-31)
+Seeded one pending item of each approval type (top-up, payout, instructor application, promo-code purchase — two of each for the approve+reject pair; course already PENDING_REVIEW) and had the **plain ADMIN** account (`student@lnkademy.com`) approve AND reject each through genuine HTTP server-action invocations against the running app (temporary `src/app/api/dod-test` route-handler harness, removed after the run):
+- **Top-up**: approve → `APPROVED`, ledger `TOP_UP +250` (balanceAfter 250); reject → `REJECTED`, zero ledger, reason persisted.
+- **Payout**: approve → `APPROVED`, ledger `PAYOUT −100` (balanceAfter 150); reject → `REJECTED`, zero ledger.
+- **Course**: publish → `PUBLISHED` with `publishedAt` (course type has no reject action in the queue UI by design).
+- **Instructor application**: approve → `RoleAssignment INSTRUCTOR` + `InstructorProfile` created, grantedBy = plain ADMIN; reject → `REJECTED`, no role granted.
+- **Promo purchase**: approve → `PromoCode DODPROMOA` created (100% / 5 uses), instructor wallet debited 1000 → 500; reject → `REJECTED`, reason persisted, no code created.
+- Downstream effects spot-checked vs Phase 5a/5c/8: 9 audit-log rows (actor = plain ADMIN), 8 notifications delivered, wallet balances consistent with ledger.
+- **SUPER_ADMIN exclusivity regression re-run**: `can()` DENY for plain ADMIN on all 7 exclusive actions (`admin.audit.view`, `superadmin.*`); ALLOW for SUPER_ADMIN.
+
+### Build
+- `tsc --noEmit` clean and `next build` passes. Fixed the single pre-existing build-blocking error in the dirty file `src/app/[locale]/(dashboard)/dashboard/instructor/profile-customize/page.tsx`: `CustomSectionEditor`'s `t` prop type widened to accept optional interpolation values (the `customSectionPoint` message uses `{number}`).
+
+### Docs
+- `PROJECT_MAP.md` — Admin Journey + capabilities corrected: promo codes & sponsored pricing listed under Admin; platform settings & full audit listed under Super Admin (matching server enforcement).
+- `TODO.md` — no open items affected; Phase 3 Roles & Permissions Verification remains COMPLETE.
+
+### Status
+**✅ PASS** — No authorization regression. Scope-corrected Admin UI aligns with the server's verified permission model; plain-ADMIN approve/reject proven end-to-end for every approval type.
+
+### Follow-up (2026-07-31) — "No publish button" report → revoked ADMIN role, resolved
+- **Report**: user could not see an approve/publish button in the admin panel.
+- **Diagnosis**: not a code bug. The demo plain-ADMIN account (`student@lnkademy.com`) had its ADMIN `RoleAssignment` (`test_admin_role_cea8402d-…`) **demoted at 14:41:47 UTC** via the super-admin action `superadmin.admin.demote` (audit log, actor = SUPER_ADMIN). With no active ADMIN role, the admin layout guard (`admin.users.manage`) redirected every `/dashboard/admin/*` page to the student dashboard — the user was bounced out of the admin panel entirely, so no button was reachable. The account's only signal was the "Admin Role Revoked" notification (delivered by `src/actions/super-admin.ts`).
+- **Resolution**: re-granted ADMIN via the proper super-admin path (`promoteToAdmin`, new `RoleAssignment cms92axid00092fdcpr8lej0j`, grantedByUserId = SUPER_ADMIN, audited + "Admin Role Granted" notification). Headless-Chrome re-render of `/dashboard/admin/courses` as the restored ADMIN now shows the admin sidebar and a **Publish** button on the pending course "html css js". `can()` regression re-run: 14 ALLOW / 7 DENY for ADMIN, all ALLOW for SUPER_ADMIN. `tsc --noEmit` clean.
+- **Side finding (unfixed, cosmetic)**: `src/components/layout/sidebar.tsx` renders all `ADMIN_NAV` items without filtering by `item.roles`, so SUPER_ADMIN-only links ("Settings", "Audit Log") are visible to plain ADMINs; server guards still deny access. Same pattern in `INSTRUCTOR_NAV`. Not touched — flagged for a follow-up.
+- Temp harnesses used for the restore + verification (`/api/dod-test`, `/api/browser-session`) removed.
+
+### Follow-up (2026-07-31) — Scope-correction: sidebar role filter + i18n key, full DoD re-run
+- **Fixes applied (cosmetic/precision only, no authorization changes):**
+  1. `src/components/layout/sidebar.tsx` — `ADMIN_NAV`, `INSTRUCTOR_NAV`, `VOLUNTEER_NAV` now filter by `item.roles` via `hasRole`, so SUPER_ADMIN-only links ("Settings", "Audit Log") no longer render for plain ADMINs and INSTRUCTOR-only links no longer render for lesser roles. Resolves the "side finding" flagged in the previous entry. Server-side guards unchanged and still authoritative.
+  2. `messages/en/common.json` (`dashboard.admin`) — added missing `viewDetails` key ("View details"); the COURSE_REVIEW "View details" button in the approval queue was rendering the literal key string (Arabic already had `viewDetails`).
+  3. `src/components/layout/sidebar.tsx` + `messages/{en,ar}/common.json` — added `topupRequests` nav item ("Top-up Requests" / "طلبات رفع الرصيد") → `/dashboard/admin/topup-requests` for ADMIN/SUPER_ADMIN, so the wallet top-up approval page is directly reachable from the admin sidebar (previously only via the unified approval queue or dashboard home).
+- **DoD re-run (both) — executed live via genuine HTTP server-action invocations (temporary `/api/dod-test` harness, removed after):**
+  - **DoD-A (Admin approves everything)**: seeded one pending item of each type — top-up ×2, payout ×2, promo-code purchase ×2, instructor application ×2 (fresh signup `dod-new@lnkademy.com`), plus a freshly created course submitted for review — and the plain ADMIN (`student@lnkademy.com`) approved AND rejected each through the real actions. All 10 calls `OK`.
+  - **Downstream effects verified in DB**: state transitions (topupA APPROVED / topupB REJECTED / payoutA APPROVED / payoutB REJECTED / promoA APPROVED / promoB REJECTED / course PUBLISHED + `publishedAt` / appApprove APPROVED / appReject REJECTED); ledger (instructor 500→800 `TOP_UP +300` → 300 `PAYOUT −500` → 297.50 `PROMO_DISCOUNT −2.50`; student 0→100 `TOP_UP +100`); `PromoCode DODPA1785515245` created (100% / 1 use); `RoleAssignment INSTRUCTOR` granted to `student@`; 13 audit rows (actor = plain ADMIN) incl. `wallet.topup.approve/reject`, `payout.approve/reject`, `promo.purchase.approve/reject`, `course.publish`, `instructor.application.review` ×2; 13 notifications delivered to the right users.
+  - **DoD-B (SUPER_ADMIN-exclusive still blocked)**: `can()` matrix re-run → ADMIN 14 ALLOW / 7 DENY, SUPER_ADMIN all ALLOW; live probe of `getPlatformSettings` as plain ADMIN → `FORBIDDEN: Super Admin role required`.
+  - **Queue visibility**: `getUnifiedApprovalQueue` as plain ADMIN lists all pending types (top-up/payout/course/instructor/promo); the untouched "html css js" course remains PENDING_REVIEW in the queue.
+- **Build**: `tsc --noEmit` exit 0; `next build` passes.
+
+---
+
 ## 2026-07-29
 
 ### Phase

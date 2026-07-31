@@ -181,7 +181,7 @@ function CustomSectionEditor({
 }: {
   section: ProfileSection;
   onUpdate: (data: ProfileSection["data"]) => void;
-  t: (key: string) => string;
+  t: (key: string, values?: Record<string, string | number>) => string;
 }) {
   if (section.type === "testimonials") {
     const items: { quote: string; author: string; role?: string }[] =
@@ -330,7 +330,7 @@ function CustomSectionEditor({
 }
 
 export default function ProfileCustomizePage() {
-  const tc = useTranslations("dashboard.instructor");
+  const tc = useTranslations("dashboard.instructor") as unknown as (key: string, values?: Record<string, string | number>) => string;
   const [config, setConfig] = useState<ProfileLayoutConfig | null>(null);
   const [sections, setSections] = useState<ProfileSection[]>(DEFAULT_SECTIONS);
   const [theme, setTheme] = useState<ProfileTheme>(DEFAULT_PROFILE_THEME);

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { getUserWithRoles, can } from "@/lib/authorization";
+import { Sidebar } from "@/components/layout/sidebar";
 
 export default async function AdminLayout({
   children,
@@ -18,5 +19,12 @@ export default async function AdminLayout({
     redirect("/dashboard");
   }
 
-  return <>{children}</>;
+  return (
+    <div className="flex min-h-[calc(100vh-4rem)]">
+      <aside className="w-64 shrink-0 border-r border-border bg-surface hidden lg:block">
+        <Sidebar />
+      </aside>
+      <main className="flex-1 overflow-auto">{children}</main>
+    </div>
+  );
 }

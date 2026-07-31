@@ -13,6 +13,9 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["better-auth", "bullmq", "ioredis"],
+  turbopack: {
+    root: __dirname,
+  },
   headers: async () =>
     securityHeaders.map((h) => ({
       source: "/(.*)",

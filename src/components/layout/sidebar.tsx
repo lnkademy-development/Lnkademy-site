@@ -73,6 +73,7 @@ const VOLUNTEER_NAV: NavItem[] = [
 const ADMIN_NAV: NavItem[] = [
   { labelKey: "adminHome", href: "/dashboard/admin", icon: Shield, roles: ["ADMIN", "SUPER_ADMIN"] },
   { labelKey: "approvalQueue", href: "/dashboard/admin/approval-queue", icon: Inbox, roles: ["ADMIN", "SUPER_ADMIN"] },
+  { labelKey: "topupRequests", href: "/dashboard/admin/topup-requests", icon: CreditCard, roles: ["ADMIN", "SUPER_ADMIN"] },
   { labelKey: "users", href: "/dashboard/admin/users", icon: Users, roles: ["ADMIN", "SUPER_ADMIN"] },
   { labelKey: "courses", href: "/dashboard/admin/courses", icon: FileText, roles: ["ADMIN", "SUPER_ADMIN"] },
   { labelKey: "commission", href: "/dashboard/admin/commission", icon: Percent, roles: ["ADMIN", "SUPER_ADMIN"] },
@@ -81,11 +82,11 @@ const ADMIN_NAV: NavItem[] = [
   { labelKey: "certificates", href: "/dashboard/admin/certificates", icon: Award, roles: ["ADMIN", "SUPER_ADMIN"] },
   { labelKey: "affiliates", href: "/dashboard/admin/affiliates", icon: Star, roles: ["ADMIN", "SUPER_ADMIN"] },
   { labelKey: "volunteerOversight", href: "/dashboard/admin/volunteer-oversight", icon: Heart, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { labelKey: "promoCodes", href: "/dashboard/admin/promo-codes", icon: Tag, roles: ["SUPER_ADMIN"] },
+  { labelKey: "promoCodes", href: "/dashboard/admin/promo-codes", icon: Tag, roles: ["ADMIN", "SUPER_ADMIN"] },
   { labelKey: "settings", href: "/dashboard/admin/settings", icon: Settings, roles: ["SUPER_ADMIN"] },
   { labelKey: "auditLog", href: "/dashboard/admin/audit-log", icon: Shield, roles: ["SUPER_ADMIN"] },
   { labelKey: "homepageEditor", href: "/dashboard/admin/homepage-editor", icon: Palette, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { labelKey: "sponsoredPricing", href: "/dashboard/admin/sponsored-pricing", icon: Megaphone, roles: ["SUPER_ADMIN"] },
+  { labelKey: "sponsoredPricing", href: "/dashboard/admin/sponsored-pricing", icon: Megaphone, roles: ["ADMIN", "SUPER_ADMIN"] },
   { labelKey: "committees", href: "/dashboard/admin/committees", icon: Users, roles: ["HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
 ];
 
@@ -152,7 +153,7 @@ export function Sidebar() {
               {t("instructor")}
             </h3>
             <div className="space-y-1">
-              {INSTRUCTOR_NAV.map((item) => (
+              {INSTRUCTOR_NAV.filter((item) => !item.roles || item.roles.some(hasRole)).map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
@@ -177,7 +178,7 @@ export function Sidebar() {
               {t("volunteer")}
             </h3>
             <div className="space-y-1">
-              {VOLUNTEER_NAV.map((item) => (
+              {VOLUNTEER_NAV.filter((item) => !item.roles || item.roles.some(hasRole)).map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
@@ -202,7 +203,7 @@ export function Sidebar() {
               {t("admin")}
             </h3>
             <div className="space-y-1">
-              {ADMIN_NAV.map((item) => (
+              {ADMIN_NAV.filter((item) => !item.roles || item.roles.some(hasRole)).map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}

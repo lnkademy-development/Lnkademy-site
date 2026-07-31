@@ -1,5 +1,5 @@
 # LNKADEMY — PROJECT_MAP.md
-**Last updated:** 2026-07-29 (Production Readiness Audit)
+**Last updated:** 2026-07-31 (Admin scope-correction follow-up — sidebar role filter, `viewDetails` i18n key, DoD re-run)
 
 ---
 
@@ -53,7 +53,7 @@
 5. View issued certificates (read-only)
 6. View volunteer committees and members (operational; creation reserved for Super Admin)
 7. Browse affiliates list with wallet/enrollment/referral data
-8. Manage platform settings, promo codes, sponsored pricing
+8. Manage promo codes and sponsored pricing
 9. Manage homepage layout via drag-and-drop CMS editor
 
 ### Super Admin Journey
@@ -88,8 +88,8 @@
 - **Instructor**: InstructorProfile + CourseBuilder + Analytics
 - **Affiliate**: AffiliateProfile + ReferralTracking (requires admin approval via RoleApplication)
 - **Volunteer**: Committee + Task + PointsLedger
-- **Admin**: Unified approval queue, settings, commission overrides, certificates, volunteer oversight, affiliates, CMS editor, audit
-- **Super Admin**: Admin management, full audit, financial policy, certificate registry, volunteer oversight, PDF reports, analytics
+- **Admin**: Unified approval queue, promo codes, sponsored pricing, commission overrides, certificates, volunteer oversight, affiliates, CMS editor
+- **Super Admin**: Admin management, full audit, platform settings, financial policy, certificate registry, volunteer oversight, PDF reports, analytics
 - **Recommendations**: Scored pipeline (weighted, explainable, async)
 - **Notifications**: Generic entity + NotificationTransport interface (ConsoleLogTransport for dev)
 - **SEO**: Dynamic sitemap, metadata, JSON-LD
@@ -467,6 +467,7 @@ See `ARCHITECTURE_PLAN.md` Section 2 for full Prisma schema specification.
   - Committee filter dropdown (all committees or specific) for HoV cross-committee view
   - Hero banner, 4 stat cards (Members/Tasks/Points/Ambassadors), tab navigation
 - **Sidebar:** `src/components/layout/sidebar.tsx` — Added "Leadership" link with Users icon for COMMITTEE_HEAD/COMMITTEE_VICE_HEAD/HEAD_OF_VOLUNTEERS; added `HEAD_OF_VOLUNTEERS` to visibility check
+- 2026-07-31: `ADMIN_NAV`/`INSTRUCTOR_NAV`/`VOLUNTEER_NAV` item maps now filter by `item.roles` (`hasRole`), so SUPER_ADMIN-only links (Settings, Audit Log) and INSTRUCTOR-only links no longer render for lesser roles (cosmetic; server guards unchanged)
 - Build: zero errors (68 routes)
 
 ### Role→Route Mapping Consolidation (COMPLETE)

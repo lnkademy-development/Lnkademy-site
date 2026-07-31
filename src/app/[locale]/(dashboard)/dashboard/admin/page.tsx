@@ -15,10 +15,13 @@ import {
   TrendingUp,
   ArrowRight,
   Activity,
+  Inbox,
+  Tag,
 } from "lucide-react";
 import { getAdminDashboardStats } from "@/actions/admin";
 import { queryAuditLogs } from "@/actions/audit-viewer";
 import { formatPrice } from "@/lib/format";
+import { useUserRoles } from "@/lib/hooks";
 import { TiltCard } from "@/components/dashboard/tilt-card";
 import { HealthIndicator } from "@/components/dashboard/health-indicator";
 import { ActivityFeed } from "@/components/dashboard/activity-feed";
@@ -52,10 +55,14 @@ export default function AdminHomePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const userRoles = useUserRoles();
+  const isSuperAdmin = userRoles.some((ra) => ra.role === "SUPER_ADMIN");
+
   useEffect(() => {
+    setLoading(true);
     Promise.all([
       getAdminDashboardStats().catch(() => null),
-      queryAuditLogs({ pageSize: 8 }).catch(() => []),
+      isSuperAdmin ? queryAuditLogs({ pageSize: 8 }).catch(() => []) : Promise.resolve([]),
     ])
       .then(([s, logs]) => {
         setStats(s);
@@ -63,7 +70,7 @@ export default function AdminHomePage() {
       })
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
-  }, []);
+  }, [isSuperAdmin]);
 
   if (loading) {
     return (
@@ -207,19 +214,53 @@ export default function AdminHomePage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* ─── Left: Audit Log Feed ────────────────────── */}
-        <div className="lg:col-span-2 bg-surface border border-border rounded-2xl p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-lg font-bold text-text flex items-center gap-2">
-              <Activity className="w-5 h-5 text-text-muted" />
-              Recent Activity
-            </h2>
-            <Link href="/dashboard/admin/audit-log" className="text-sm text-primary hover:underline flex items-center gap-1">
-              Full log <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
+        {/* ─── Left: Audit Log Feed (Super Admin) / Approval Queues (Admin) ─── */}
+        {isSuperAdmin ? (
+          <div className="lg:col-span-2 bg-surface border border-border rounded-2xl p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-bold text-text flex items-center gap-2">
+                <Activity className="w-5 h-5 text-text-muted" />
+                Recent Activity
+              </h2>
+              <Link href="/dashboard/admin/audit-log" className="text-sm text-primary hover:underline flex items-center gap-1">
+                Full log <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+            <ActivityFeed entries={auditLogs} maxItems={8} />
           </div>
-          <ActivityFeed entries={auditLogs} maxItems={8} />
-        </div>
+        ) : (
+          <div className="lg:col-span-2 bg-surface border border-border rounded-2xl p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-bold text-text flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-text-muted" />
+                Approval Queues
+              </h2>
+              <span className="text-sm text-text-muted">{pendingTotal > 0 ? `${pendingTotal} pending` : "all clear"}</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                { href: "/dashboard/admin/approval-queue", label: "Unified Approval Queue", icon: Inbox, count: pendingTotal },
+                { href: "/dashboard/admin/topup-requests", label: "Top-up Requests", icon: CreditCard, count: stats?.pendingTopUps ?? 0 },
+                { href: "/dashboard/admin/payouts", label: "Payout Requests", icon: DollarSign, count: stats?.pendingPayouts ?? 0 },
+                { href: "/dashboard/admin/courses", label: "Course Reviews", icon: BookOpen, count: stats?.pendingReviews ?? 0 },
+                { href: "/dashboard/admin/instructor-applications", label: "Instructor Applications", icon: GraduationCap, count: stats?.pendingInstructorApps ?? 0 },
+                { href: "/dashboard/admin/promo-codes", label: "Promo Package Approvals", icon: Tag, count: stats?.pendingPromoPurchases ?? 0 },
+              ].map(({ href, label, icon: Icon, count }) => (
+                <Link
+                  key={href}
+                  href={href}
+                  className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+                >
+                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${count > 0 ? "bg-error/10 text-error" : "bg-surface-muted text-text-muted"}`}>
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <span className="flex-1 text-sm font-medium text-text">{label}</span>
+                  <span className="text-xs font-semibold text-text-muted">{count > 0 ? count : "—"}</span>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* ─── Right: Quick Links ──────────────────────── */}
         <div className="space-y-6">
@@ -262,22 +303,26 @@ export default function AdminHomePage() {
                 <span className="text-sm font-medium text-text">Course Management</span>
                 <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
               </Link>
-              <Link
-                href="/dashboard/admin/settings"
-                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
-              >
-                <FileText className="w-5 h-5 text-primary" />
-                <span className="text-sm font-medium text-text">Platform Settings</span>
-                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
-              </Link>
-              <Link
-                href="/dashboard/admin/audit-log"
-                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
-              >
-                <Activity className="w-5 h-5 text-primary" />
-                <span className="text-sm font-medium text-text">Audit Log</span>
-                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
-              </Link>
+              {isSuperAdmin && (
+                <Link
+                  href="/dashboard/admin/settings"
+                  className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+                >
+                  <FileText className="w-5 h-5 text-primary" />
+                  <span className="text-sm font-medium text-text">Platform Settings</span>
+                  <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
+                </Link>
+              )}
+              {isSuperAdmin && (
+                <Link
+                  href="/dashboard/admin/audit-log"
+                  className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+                >
+                  <Activity className="w-5 h-5 text-primary" />
+                  <span className="text-sm font-medium text-text">Audit Log</span>
+                  <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
+                </Link>
+              )}
             </div>
           </div>
         </div>
