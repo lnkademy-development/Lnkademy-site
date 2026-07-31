@@ -1,5 +1,5 @@
 # LNKADEMY — TODO.md
-**Last updated:** 2026-07-28 (Base Volunteer Dashboard)  
+**Last updated:** 2026-07-31 (Phase 4 — Dashboard access audit + profile page fixes)  
 
 ---
 
@@ -666,6 +666,31 @@
 - [x] CHANGELOG.md updated
 - [x] PROJECT_MAP.md updated
 - [x] TODO.md updated
+
+# Phase 4 — Dashboard Access Audit + Profile Page Fixes (COMPLETE 2026-07-31)
+
+## Diagnosis (all 6 steps, live-tested dev + production build)
+
+- [x] Role resolution traced: `getUserRoles`/`getUserWithRoles` read live `RoleAssignment`; no stale caching; `proxy.ts` is session-presence-only (role enforcement in layout guards by design)
+- [x] Single canonical dashboard tree under `src/app/[locale]/(dashboard)/dashboard/`; CHANGELOG's old `src/app/dashboard/*` paths are stale pre-i18n doc refs, not a legacy code tree; admin home renders current role-aware version
+- [x] "Student sees Student+Instructor+Admin scopes" root cause = test data (`student@lnkademy.com` held STUDENT+ADMIN+INSTRUCTOR); multi-role is a designed feature (workspace switcher / ROLE_PRIORITY)
+- [x] **BUG-A confirmed**: `/u/[username]` → 404 for all 7 accounts lacking `PublicProfile` (only created lazily in `updateMyProfile`; `getStudentProfile` calls `notFound()` when absent)
+- [x] **BUG-B confirmed**: `/instructors/[id]` → 500 only for profile owner — `ProfileActions` calls better-auth `useSession()` → `TypeError: Cannot read properties of null (reading 'useRef')` in Turbopack SSR bundle; reproduced in production build
+- [x] Findings reported; user approved fixes + data decisions
+
+## Fixes applied
+
+- [x] `completeSignUp` auto-creates `PublicProfile` (bio `""`, visible `true`); audit details include `publicProfileCreated`
+- [x] `ProfileActions` prop changed `ownerId` → `isOwner` (server-computed); `useSession()` import/call removed
+- [x] `instructors/[id]` and `u/[username]` server pages pass `isOwner`
+- [x] Data: `PublicProfile` backfilled for all 7 users; INSTRUCTOR revoked from `student@lnkademy.com` (audited `role.revoke`); `dod-new@` password reset to `DodNew123!`
+
+## Verification
+
+- [x] Role×dashboard access matrix verified live (dev + prod): every account lands only in its own scope; cross-scope URLs denied server-side
+- [x] `/u/superadmin`, `/u/dodnew1785515245`, `/u/demo-student` → 200; owner `/instructors/[id]` → 200 with Edit/Share buttons (was 500)
+- [x] `tsc --noEmit` exit 0; `next build` passes (144 pages)
+- [x] Docs synced (CHANGELOG.md, PROJECT_MAP.md, TODO.md)
 
 ## Open Questions (from Architecture Plan)
 

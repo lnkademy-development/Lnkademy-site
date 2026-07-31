@@ -1,5 +1,5 @@
 # LNKADEMY — PROJECT_MAP.md
-**Last updated:** 2026-07-31 (Admin scope-correction follow-up — sidebar role filter, `viewDetails` i18n key, DoD re-run)
+**Last updated:** 2026-07-31 (Dashboard access + profile 404/500 fix — role data cleanup, `PublicProfile` auto-creation, `ProfileActions` useSession removal)
 
 ---
 
@@ -468,6 +468,11 @@ See `ARCHITECTURE_PLAN.md` Section 2 for full Prisma schema specification.
   - Hero banner, 4 stat cards (Members/Tasks/Points/Ambassadors), tab navigation
 - **Sidebar:** `src/components/layout/sidebar.tsx` — Added "Leadership" link with Users icon for COMMITTEE_HEAD/COMMITTEE_VICE_HEAD/HEAD_OF_VOLUNTEERS; added `HEAD_OF_VOLUNTEERS` to visibility check
 - 2026-07-31: `ADMIN_NAV`/`INSTRUCTOR_NAV`/`VOLUNTEER_NAV` item maps now filter by `item.roles` (`hasRole`), so SUPER_ADMIN-only links (Settings, Audit Log) and INSTRUCTOR-only links no longer render for lesser roles (cosmetic; server guards unchanged)
+- 2026-07-31 (dashboard access + profile pages): Full role/dashboard access audit + profile-page fixes:
+  - **Access matrix verified live (dev + prod)**: every account lands only in its own dashboard scope; all cross-scope direct URLs (admin/instructor/volunteer/super-admin) deny server-side via layout guards and redirect to the account's own dashboard. Middleware (`proxy.ts`) remains session-presence-only; layout guards are the authoritative role enforcement layer (decision: keep, no per-request DB lookups in middleware).
+  - **Role data cleanup**: demo `student@lnkademy.com` returned to `STUDENT + ADMIN` (test-granted `INSTRUCTOR` revoked, audited `role.revoke`); it was the source of the "student account seeing Instructor+Admin scopes" report (multi-role is a designed feature — workspace switcher / `ROLE_PRIORITY`).
+  - **`/u/[username]` 404 fixed**: `completeSignUp` now auto-creates `PublicProfile` (bio `""`, `visible true`); all 7 existing users backfilled. Every account's header Profile link now resolves (previously 404 when `PublicProfile` was only created lazily on first profile edit).
+  - **`/instructors/[id]` owner 500 fixed**: `ProfileActions` no longer calls better-auth `useSession()` (which crashed in the Turbopack SSR bundle with `Cannot read properties of null (reading 'useRef')` in `better-auth/react` `react-store`); `isOwner` is now passed as a prop from the server pages. Fixed in dev + production.
 - Build: zero errors (68 routes)
 
 ### Role→Route Mapping Consolidation (COMPLETE)

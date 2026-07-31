@@ -66,11 +66,29 @@ export async function completeSignUp(userId: string): Promise<void> {
     });
   }
 
+  const existingPublicProfile = await db.publicProfile.findUnique({
+    where: { userId },
+  });
+
+  if (!existingPublicProfile) {
+    await db.publicProfile.create({
+      data: {
+        userId,
+        bio: "",
+        visible: true,
+      },
+    });
+  }
+
   await createAuditLog({
     actorUserId: userId,
     action: "auth.sign_up.complete",
     targetType: "User",
     targetId: userId,
-    details: { roleCreated: !existingRole, walletCreated: !existingWallet },
+    details: {
+      roleCreated: !existingRole,
+      walletCreated: !existingWallet,
+      publicProfileCreated: !existingPublicProfile,
+    },
   });
 }

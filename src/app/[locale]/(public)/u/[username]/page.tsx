@@ -86,7 +86,7 @@ export default async function StudentProfilePage(props: StudentPageProps) {
               </div>
               <div className="mt-4">
                 <ProfileActions
-                  ownerId={data.user.id}
+                  isOwner={isOwner}
                   profileUrl={`/u/${data.user.username}`}
                   profileType="student"
                 />

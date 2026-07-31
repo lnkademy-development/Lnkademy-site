@@ -110,7 +110,7 @@ export default async function InstructorProfilePage(props: InstructorPageProps) 
       {session?.user?.id === data.user.id && (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <ProfileActions
-            ownerId={data.user.id}
+            isOwner={session?.user?.id === data.user.id}
             profileUrl={`/instructors/${data.user.id}`}
             profileType="instructor"
           />

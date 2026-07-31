@@ -1,6 +1,5 @@
 "use client";
 
-import { useSession } from "@/lib/auth-client";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil, Share2, Check, X, Camera, Loader2 } from "lucide-react";
@@ -8,15 +7,13 @@ import { getMyProfile, updateMyProfile, updateMyAvatar } from "@/actions/profile
 import type { MyProfileData } from "@/actions/profile";
 
 interface ProfileActionsProps {
-  ownerId: string;
+  isOwner: boolean;
   profileUrl: string;
   profileType: "student" | "instructor";
 }
 
-export function ProfileActions({ ownerId, profileUrl, profileType }: ProfileActionsProps) {
-  const { data: session } = useSession();
+export function ProfileActions({ isOwner, profileUrl, profileType }: ProfileActionsProps) {
   const router = useRouter();
-  const isOwner = session?.user?.id === ownerId;
 
   const [copied, setCopied] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
