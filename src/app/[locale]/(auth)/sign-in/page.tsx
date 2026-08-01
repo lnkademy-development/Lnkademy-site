@@ -100,15 +100,6 @@ export default function SignInPage() {
             </Link>
           </p>
         </div>
-
-        <div className="mt-4 p-3 rounded-lg bg-surface-muted border border-border">
-          <p className="text-xs text-text-muted text-center">
-            <strong>{t('demoAccounts')}</strong><br />
-            {t('demoAccountsAdmin')}: admin@lnkademy.com / Admin123!<br />
-            {t('demoAccountsInstructor')}: instructor@lnkademy.com / Instructor123!<br />
-            {t('demoAccountsStudent')}: student@lnkademy.com / Student123!
-          </p>
-        </div>
       </div>
     </div>
   );

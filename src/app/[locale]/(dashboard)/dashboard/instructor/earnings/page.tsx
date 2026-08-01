@@ -21,6 +21,7 @@ interface EarningsData {
   totalPaidOut: number;
   availableForPayout: number;
   pendingPayoutAmount: number;
+  approvedPayoutAmount: number;
   completedPayoutAmount: number;
   ledgerEntries: {
     id: string;
@@ -137,15 +138,17 @@ export default function InstructorEarningsPage() {
         <div className="bg-surface border border-border rounded-lg p-4">
           <p className="text-xs font-medium text-text-muted uppercase mb-1">{t("availableBalance")}</p>
           <p className="text-2xl font-bold text-green-600">{data?.availableForPayout.toFixed(2)} EGP</p>
+          <p className="text-[10px] text-text-muted mt-0.5">{t("totalEarned")}: {data?.totalEarnings.toFixed(2)} EGP</p>
         </div>
         <div className="bg-surface border border-border rounded-lg p-4">
-          <p className="text-xs font-medium text-text-muted uppercase mb-1">{t("pendingPayouts")}</p>
+          <p className="text-xs font-medium text-text-muted uppercase mb-1">{t("pendingApproval")}</p>
           <p className="text-2xl font-bold text-yellow-600">{data?.pendingPayoutAmount.toFixed(2)} EGP</p>
           <p className="text-[10px] text-text-muted mt-0.5">{t("awaitingAdminApproval")}</p>
         </div>
         <div className="bg-surface border border-border rounded-lg p-4">
-          <p className="text-xs font-medium text-text-muted uppercase mb-1">{t("totalEarned")}</p>
-          <p className="text-2xl font-bold text-text">{data?.totalEarnings.toFixed(2)} EGP</p>
+          <p className="text-xs font-medium text-text-muted uppercase mb-1">{t("approvedProcessing")}</p>
+          <p className="text-2xl font-bold text-blue-600">{data?.approvedPayoutAmount.toFixed(2)} EGP</p>
+          <p className="text-[10px] text-text-muted mt-0.5">{t("approvedInProgress")}</p>
         </div>
         <div className="bg-surface border border-border rounded-lg p-4">
           <p className="text-xs font-medium text-text-muted uppercase mb-1">{t("totalPaidOut")}</p>

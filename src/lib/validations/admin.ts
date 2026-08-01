@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ADMIN_PAGES } from "@/lib/permissions";
 
 export const updateUserRoleSchema = z.object({
   userId: z.string().min(1),
@@ -42,5 +43,12 @@ export const reviewCourseSchema = z.object({
   notes: z.string().max(500).optional(),
 });
 
+export const inviteAdminSchema = z.object({
+  name: z.string().min(1).max(100),
+  email: z.string().email(),
+  pages: z.array(z.string()).max(ADMIN_PAGES.length),
+});
+
 export type UpdateUserRoleInput = z.infer<typeof updateUserRoleSchema>;
 export type UpdatePlatformSettingInput = z.infer<typeof updatePlatformSettingSchema>;
+export type InviteAdminInput = z.infer<typeof inviteAdminSchema>;

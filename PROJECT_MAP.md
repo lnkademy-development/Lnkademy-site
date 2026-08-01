@@ -1,6 +1,6 @@
 # LNKADEMY — PROJECT_MAP.md
 
-**Last updated:** 2026-08-01 (2nd — mass-404 incident: stale `.next` cache repaired with clean rebuild; `proxy.ts` + route tree verified intact)
+**Last updated:** 2026-08-01 (4th — Prompt 4 audit + live-verify of instructor per-course control dashboard; earnings view now approval-state-aware: Pending Approval / Approved & Processing / Total Paid Out split; course controls surfaced on dashboard homepage)
 ---
 
 ## [TECH_STACK]
@@ -59,7 +59,8 @@
 ### Super Admin Journey
 1. Overview dashboard with platform health metrics and recent admin activity
 2. Manage admin accounts: promote users to admin, demote admins, view admin activity
-3. Full audit log with CSV export
+3. **Invite new admins by email** (temp-password flow, per-page permission grants) + **per-admin page-grant editor** (`/dashboard/admin/admin-management`)
+4. Full audit log with CSV export
 4. Financial policy control: commission rules, pricing settings, validity tiers
 5. Certificate registry: search and view all issued certificates
 6. Volunteer oversight: appoint/remove Head of Volunteers, manage committees
@@ -80,6 +81,7 @@
 - **Auth**: better-auth (email/password + Google OAuth, session management)
 - **Identity**: User + RoleAssignment (composable permission system)
 - **Authorization**: `can(user, action, resource)` — single reusable module
+- **Admin identity**: `AdminPageGrant` (per-user per-page grants for ADMIN role; SUPER_ADMIN bypasses all page checks)
 - **Wallet**: Wallet + WalletLedgerEntry (append-only audit trail)
 - **Catalog**: Course + Module + Lesson + Category
 - **Enrollment**: Instant ACTIVE on wallet debit (no admin approval gate)
@@ -99,8 +101,10 @@
 ### Permission Model
 - Base identity: `User`
 - Additive layers: `RoleAssignment` records (scoped: GLOBAL / COURSE / COMMITTEE)
+- Admin page access: `AdminPageGrant` rows (`@@unique([userId, page])`) — `canAdminPage()` gates sidebar + route guard for ADMIN; SUPER_ADMIN bypasses
 - Authorization: `can()` function called from every server action
 - Roles: STUDENT, INSTRUCTOR, INSTRUCTOR_ASSOCIATE, AFFILIATE, VOLUNTEER, COMMITTEE_HEAD, COMMITTEE_VICE_HEAD, HEAD_OF_VOLUNTEERS, ADMIN, SUPER_ADMIN
+- Super-Admin-only actions: `admin.audit.view`, `superadmin.reports.generate`, `superadmin.analytics.view` (ADMIN holds none of these)
 
 ---
 
@@ -121,6 +125,7 @@ See `ARCHITECTURE_PLAN.md` Section 2 for full Prisma schema specification.
 - PlatformSetting, Notification, AuditLog, PromoCode
 - CommissionRule, PromoCodePricingSetting, PromoCodeValidityTier, PromoCodePurchase
 - LearningGoal (GoalType: COMPLETE_COURSE / STUDY_MINUTES_WEEKLY / COMPLETE_LESSONS)
+- AdminPageGrant (userId + page + grantedByUserId; `@@unique([userId, page])`)
 
 ---
 
@@ -478,6 +483,15 @@ See `ARCHITECTURE_PLAN.md` Section 2 for full Prisma schema specification.
   - **Approval actions & course review queue verified live end-to-end** (were previously unverifiable — all queues empty): seeded pending top-up → approved → wallet 150→650 + ledger `TOP_UP +500 balanceAfter 650` + `topup_approved` notification; PENDING_REVIEW course → published → `PUBLISHED` + `publishedAt` + audit `course.publish`; pending instructor application → approved → INSTRUCTOR role granted (GLOBAL) + `InstructorProfile` auto-created + notification + audit.
   - **BUG-C fixed (profile-edit routing)**: `updateMyProfile` instructor-first if/else wrote student edits to an orphaned `InstructorProfile` (student@lnkademy.com still holds the row after its INSTRUCTOR role was revoked 2026-07-31). `updateProfileSchema` now takes optional `profileType` ("student"|"instructor"); `updateMyProfile`/`getMyProfile` route by it (legacy heuristic retained when omitted); `profile-actions.tsx` passes it from the modal. Live-verified: student edit writes `PublicProfile.bio`; instructor legacy path still writes `InstructorProfile.bio`.
 - Build: zero errors (68 routes)
+- 2026-08-01 (3rd) **Admin identity isolation + Super-Admin admin creation flow**:
+  - **Part A diagnosis (conclusive)**: ADMIN and SUPER_ADMIN are distinct `RoleAssignment` grants with separate `can()` sets; `SUPER_ADMIN_ONLY_ACTIONS` (`admin.audit.view`, `superadmin.reports.generate`, `superadmin.analytics.view`) confirmed SUPER_ADMIN-only in `ACTION_ROLE_MAP`; DB audit showed zero plain-ADMIN accounts exist — only `admin@` = SUPER_ADMIN.
+  - **`AdminPageGrant` schema**: per-user per-page grants (`@@unique([userId, page])`, cascade on user, set-null on granter); migration `20260801000100_add_admin_page_grants` (applied via `db push` non-destructively; recorded in `_prisma_migrations`).
+  - **`src/lib/permissions.ts`**: `ADMIN_PAGES` (16 sections), `SUPER_ADMIN_ONLY_ACTIONS`, `isSuperAdmin`, `canAdminPage`; `getMyAdminPageGrants` in `src/actions/auth.ts`; `usePermission` extended.
+  - **`src/actions/super-admin.ts`**: `searchUsers`, `inviteAdmin` (temp-password via `@better-auth/utils/password`, audit `superadmin.admin.invite`), `updateAdminPageGrants` (transactional replace + audit), `getAdminPageGrants`, `listDemoAccounts` (passwords via `DEMO_ACCOUNT_PASSWORDS`), `promoteToAdmin(userId, pages)`, `listAdmins` with `pages`.
+  - **UI**: grant-aware sidebar admin nav, `AdminRouteGuard` client guard in `dashboard/admin/layout.tsx`, 3-tab `admin-management` (Admins / Add Admin / Demo Accounts), demo box removed from sign-in page.
+  - **Fixed**: `student@lnkademy.com` password had been rotated (sign-in failed) — reset to `Student123!` via psql with fresh hash, verified MATCH + live sign-in.
+  - **Verified live**: 13/13 verify suite PASS (plain ADMIN blocked from `can(admin.audit.view)`, un-granted pages, superadmin pages); new ADMIN signs in with temp password and reaches granted page; student blocked from admin; sign-in demo box markup gone. **Final regression** (real plain-ADMIN `reg-admin@`): action-level 28/28 — all 7 SUPER_ADMIN-only actions `can()=false` for plain ADMIN / `true` for SUPER_ADMIN, `canAdminPage` honored, ADMIN capabilities preserved, AuditLog rows confirmed; route-level — plain ADMIN redirected off all 8 `/dashboard/super-admin/*` routes → `/dashboard/admin/*`. `tsc` clean, `CI=1 next build` green (154 pages).
+
 
 ### Role→Route Mapping Consolidation (COMPLETE)
 - **Root cause:** Four independent copies of role→route logic (`dashboard/page.tsx`, `workspace-switcher.tsx`, `sidebar.tsx`, `header.tsx`) — each hardcoded with different role subsets. Every time a new role was added to the system, at most one or two of the four were updated, causing wrong redirects or missing workspace entries.

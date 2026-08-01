@@ -34,6 +34,21 @@ export async function getUserRoles(): Promise<UserRole[]> {
   return roleAssignments;
 }
 
+export async function getMyAdminPageGrants(): Promise<string[]> {
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
+
+  if (!session?.user?.id) return [];
+
+  const grants = await db.adminPageGrant.findMany({
+    where: { userId: session.user.id },
+    select: { page: true },
+  });
+
+  return grants.map((g) => g.page);
+}
+
 export async function completeSignUp(userId: string): Promise<void> {
   const { allowed } = await checkRateLimit(`signUp:${userId}`, RATE_LIMITS.SIGN_UP);
   if (!allowed) throw new Error("RATE_LIMITED: Too many sign-up attempts. Please wait.");

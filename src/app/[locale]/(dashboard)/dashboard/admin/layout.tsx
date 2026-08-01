@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { getUserWithRoles, can } from "@/lib/authorization";
 import { Sidebar } from "@/components/layout/sidebar";
+import { AdminRouteGuard } from "@/components/dashboard/admin-route-guard";
 
 export default async function AdminLayout({
   children,
@@ -24,7 +25,9 @@ export default async function AdminLayout({
       <aside className="w-64 shrink-0 border-r border-border bg-surface hidden lg:block">
         <Sidebar />
       </aside>
-      <main className="flex-1 overflow-auto">{children}</main>
+      <main className="flex-1 overflow-auto">
+        <AdminRouteGuard>{children}</AdminRouteGuard>
+      </main>
     </div>
   );
 }

@@ -73,6 +73,14 @@ RoleAssignment
   grantedAt         DateTime
   revokedAt         DateTime?
   notes             String?
+
+AdminPageGrant     (per-user per-page access for ADMIN role; SUPER_ADMIN bypasses)
+  id                UUID (PK)
+  userId            FK → User (cascade)
+  page              String            (admin section href, e.g. "/dashboard/admin/payouts")
+  grantedByUserId   FK → User? (set null)
+  grantedAt         DateTime
+  @@unique([userId, page])
 ```
 
 **Authorization module:** `can(user, action, resource)` — single reusable function called from every server action. Actions are string constants (e.g. `course.create`, `wallet.topup.approve`, `volunteer.task.assign`). Scopes checked against `RoleAssignment.scopeType` + `scopeId`.
@@ -201,6 +209,8 @@ PayoutRequest
   createdAt         DateTime
   reviewedAt        DateTime?
   completedAt       DateTime?
+
+  Note (2026-08-01 4th): `getInstructorEarnings` is approval-state-aware — `pendingPayoutAmount` = PENDING_APPROVAL, `approvedPayoutAmount` = APPROVED+PROCESSING, `completedPayoutAmount` = COMPLETED. Wallet is debited on approval, so APPROVED funds leave `availableForPayout`.
 
 PromoCode
   id                UUID (PK)
@@ -550,7 +560,7 @@ SponsoredPlacementRate
 ### Protected Routes — Instructor
 | Route | Type | Description |
 |---|---|---|
-| `/dashboard/instructor` | Page | Instructor overview |
+| `/dashboard/instructor` | Page | Instructor overview — hero (Manage Courses CTA) + stats + earnings + Manage Courses per-course control cards + course performance + recent enrollments + quick actions |
 | `/dashboard/instructor/courses` | Page | Course list |
 | `/dashboard/instructor/courses/new` | Page | Course builder (create) |
 | `/dashboard/instructor/courses/[id]/edit` | Page | Course builder (edit) |
@@ -583,6 +593,7 @@ SponsoredPlacementRate
 | `/dashboard/admin/sponsored-pricing` | Page | Sponsored placement rate card |
 | `/dashboard/admin/committees` | Page | Committee management |
 | `/dashboard/admin/affiliates` | Page | Affiliate overview |
+| `/dashboard/admin/admin-management` | Page | Admin account management (SUPER_ADMIN only) — promote/invite admins, per-page grants, demo accounts |
 
 ### API Routes (Server Actions preferred for mutations)
 Most mutations will be implemented as Next.js Server Actions (typed, co-located with forms). Data fetching will use typed Server Component patterns or dedicated data-fetching utility modules.

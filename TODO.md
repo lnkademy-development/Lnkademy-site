@@ -1,5 +1,5 @@
 # LNKADEMY — TODO.md
-**Last updated:** 2026-08-01 (2nd — HIGH regression: mass 404s = stale `.next` build cache; clean rebuild repaired, no source change)  
+**Last updated:** 2026-08-01 (4th — Prompt 4 instructor dashboard audit + live-verify complete; earnings approval-state split fixed; see Prompt 4 section)  
 
 ---
 
@@ -531,10 +531,12 @@
 - [x] My Courses list shows revenue (price × enrolledCount) alongside students + rating
 - [x] Course metadata edit form `/dashboard/instructor/courses/[id]/edit/details` — title, description, category, price, level, language, thumbnail URL, preview video URL
 - [x] Discussion UI: instructor badge/highlight, prominent pin indicator, reply threading with instructor distinction via `isInstructor` prop and `instructorId` comparison
-- [x] `getInstructorEarnings` returns `pendingPayoutAmount` and `completedPayoutAmount` breakdown
-- [x] Earnings page: 4-card layout — Available Balance, Pending Payouts (awaiting admin approval), Total Earned, Total Paid Out
+- [x] `getInstructorEarnings` returns approval-state-aware breakdown — `pendingPayoutAmount` (PENDING_APPROVAL only), `approvedPayoutAmount` (APPROVED + PROCESSING), `completedPayoutAmount` (COMPLETED)
+- [x] Earnings page: 4-card layout — Available Balance (with Total Earned caption), Pending Approval, Approved & Processing, Total Paid Out
 - [x] TypeScript strict compilation — zero errors
 - [x] `npx next build` — passes (65 routes)
+- [x] **2026-08-01 (4th) audit + live-verify**: all DoD items re-confirmed (course list, control center, toggles, publish flow, discussion badge/pin/threading); learner gating live-verified via SSR (AI off hides panel, community off hides tab entirely); earnings split live-verified on seed instructor (pending=300 / approved=500 / completed=200). See CHANGELOG 2026-08-01 (4th).
+- [x] **2026-08-01 (4th, follow-up)** course controls surfaced on dashboard homepage: hero Manage Courses CTA, per-course control cards (status badge, live students, rating, revenue, Manage → control center), Manage Courses quick action; live-verified via headless Chrome CDP render (java course 2 students / 400 EGP). Keys `manageCourses`, `viewAllCourses` added en+ar.
 
 ## Prompt 5/6: Instructor Profile Page Builder (COMPLETE)
 
@@ -706,6 +708,23 @@
 - [x] Per-role landing re-verified on consolidated routes (super/admin/instructor/student) + cross-scope guard bounces
 - [x] `tsc --noEmit` exit 0; `next build` exit 0
 - [x] Test data cleaned (seeded course deleted, bios restored; approved rows + audit/notifications kept as fixtures); docs synced
+
+## Admin Identity Isolation + Super-Admin Admin Creation Flow (COMPLETE 2026-08-01 3rd)
+
+- [x] **Part A diagnosis (conclusive)**: `src/lib/permissions.ts` fully read — ADMIN vs SUPER_ADMIN action sets separate; `SUPER_ADMIN_ONLY_ACTIONS` (`admin.audit.view`, `superadmin.reports.generate`, `superadmin.analytics.view`) confirmed SUPER_ADMIN-only in `ACTION_ROLE_MAP`; psql audit showed zero plain-ADMIN accounts (only `admin@` = SUPER_ADMIN)
+- [x] **Schema**: `AdminPageGrant` model (`@@unique([userId, page])`, cascade on userId, set-null on grantedByUserId) + User relations; migration `20260801000100_add_admin_page_grants` applied via `db push` (non-destructive; recorded in `_prisma_migrations`); `prisma generate`
+- [x] **Permissions**: `ADMIN_PAGES` (16 sections), `SUPER_ADMIN_ONLY_ACTIONS`, `isSuperAdmin`, `canAdminPage` in `permissions.ts`; `getMyAdminPageGrants` in `actions/auth.ts`; `usePermission` extended (adminPageGrants/isSuperAdmin/canAdminPage)
+- [x] **Server actions (`super-admin.ts`)**: `searchUsers`, `inviteAdmin` (temp-password via `@better-auth/utils/password`, audit `superadmin.admin.invite`), `updateAdminPageGrants` (transactional replace + audit), `getAdminPageGrants`, `listDemoAccounts` (`DEMO_ACCOUNT_PASSWORDS` map), `promoteToAdmin(userId, pages)` extended, `listAdmins` includes `pages`
+- [x] **Validation**: `inviteAdminSchema` appended to `src/lib/validations/admin.ts` (original schemas restored first)
+- [x] **Route guard**: `AdminRouteGuard` client component wired into `dashboard/admin/layout.tsx` (superadmin passthrough, longest-prefix `ADMIN_PAGES` match, else `<Forbidden />`)
+- [x] **Sidebar**: admin nav grant-aware (items with all actions in `SUPER_ADMIN_ONLY_ACTIONS` hidden from non-superadmins; others gated by `canAdminPage`)
+- [x] **UI**: `admin-management` rewritten 3-tab (Admins / Add Admin / Demo Accounts) — promote-search, invite form with temp-password reveal, per-admin page-grants edit modal, activity modal, demote, demo table with role chips + passwords
+- [x] **Sign-in**: demo-accounts text box removed
+- [x] **Bug fix**: `student@lnkademy.com` password had been rotated (sign-in failed) — reset via psql with fresh `hashPassword("Student123!")`, verified MATCH
+- [x] **Live verification**: 13/13 verify suite PASS (plain ADMIN blocked from `can(admin.audit.view)` and un-granted/superadmin pages); new ADMIN signs in with temp password, reaches granted `/dashboard/admin/users`; student blocked from admin routes; sign-in demo box markup gone; `ACTION_ROLE_MAP` read directly — `admin.audit.view` SUPER_ADMIN-only
+- [x] **Final regression (real plain-ADMIN `reg-admin@`)**: action-level 28/28 PASS — all 7 SUPER_ADMIN-only actions `can()=false` for plain ADMIN / `true` for SUPER_ADMIN; `canAdminPage` granted/ungranted honored; ADMIN capabilities preserved; AuditLog rows for `superadmin.admin.invite`/`.promote`/`.pages.update` confirmed. Route-level: plain ADMIN redirected off all 8 `/dashboard/super-admin/*` routes → `/dashboard/admin/*`; own admin pages 200. Temp page + account removed
+- [x] `tsc --noEmit` exit 0; `CI=1 npx next build` green (154 pages); verify artifacts removed; dev server cleanly restarted
+- [x] Docs synced (CHANGELOG.md, PROJECT_MAP.md, TODO.md, ARCHITECTURE_PLAN.md, PRODUCTION_READINESS.md)
 
 ## Open Questions (from Architecture Plan)
 

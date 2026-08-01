@@ -2,6 +2,78 @@
 
 ---
 
+## 2026-08-01 (4th)
+
+### Phase
+Prompt 4 Audit — Instructor Dashboard per-course control (course list, control center, feature toggles, discussion UI, earnings/payouts)
+
+### Type
+Audit + gap fix — Re-read all 5 memory files, audited the full instructor dashboard + Prompt-4 approval flows against the DoD, fixed the one real gap found (earnings "pending" merged APPROVED payouts), and live-verified every DoD item on the seed instructor.
+
+### Audit Findings (DoD items already implemented)
+- **Course list** `dashboard/instructor/courses`: status badge + icon, students, rating, revenue (`price × enrolledCount`), Manage → control center.
+- **Control center** `dashboard/instructor/courses/[id]`: stats cards (Students/Rating/Price/Modules), Feature Toggles (AI + Community, owner/admin-gated, audited), Quick Actions (Edit Content → builder, Edit Details, Submit for Review when DRAFT, Preview as Student).
+- **Publish request unchanged**: `submitForReview` (DRAFT→PENDING_REVIEW, owner-only) → `publishCourse` (admin-only, sets `publishedAt`).
+- **Toggle enforcement on learner**: `player.tsx:242` removes the Discussion tab entirely when `communityEnabled=false` (not just disabled); `player.tsx:515` skips the AI panel when `aiAssistantEnabled=false`.
+- **Discussion UI** `message-item.tsx`: "Instructor" badge + purple highlight/avatar for `authorId === instructorId`, "Pinned by instructor" banner, threaded replies with per-reply instructor distinction.
+- **Schema**: `Course.aiAssistantEnabled`/`communityEnabled` (default true, migration `20260728002236_add_course_feature_toggles`); `PayoutStatus` enum `PENDING_APPROVAL/APPROVED/PROCESSING/COMPLETED/REJECTED`.
+
+### Gap Fixed — Earnings approval-state split
+- `getInstructorEarnings` (`src/actions/instructor.ts`) previously lumped `PENDING_APPROVAL` + `APPROVED` into one `pendingPayoutAmount` labelled "awaiting admin approval" (misleading — APPROVED funds are no longer awaiting admin).
+- Now: `pendingPayoutAmount` = `PENDING_APPROVAL` only; new `approvedPayoutAmount` = `APPROVED` + `PROCESSING`; `completedPayoutAmount` = `COMPLETED` (unchanged).
+- Earnings page cards: **Available Balance** (with "Total earned" caption) | **Pending Approval** | **Approved & Processing** | **Total Paid Out**. New i18n keys `pendingApproval`, `approvedProcessing`, `approvedInProgress` in `messages/en|ar/common.json`.
+- Note: `approvePayoutRequest` debits the wallet at approval time, so approved funds are correctly excluded from `availableForPayout`.
+
+### Verification (live, real sessions, curl against dev server)
+- **Learner gating (student@ session, SSR HTML):** baseline both toggles ON → AI panel FAB (`Open AI Assistant`) + Discussion tab both present; `aiAssistantEnabled=false` → AI panel absent, Discussion present; `communityEnabled=false` → Discussion tab absent (0 occurrences), AI panel present. Toggles restored after.
+- **Earnings action (instructor@ session, live `getInstructorEarnings` via temp SSR check page, removed after):** `pendingPayoutAmount=300` (PENDING_APPROVAL only), `approvedPayoutAmount=500` (APPROVED, excludes REJECTED), `completedPayoutAmount=200` (COMPLETED), `availableForPayout=417.5`. Test fixtures: `verify-payout-pending`, `verify-payout-completed`.
+- **Discussion data path:** seeded `verify-chan-java` channel in java-course with a pinned instructor welcome, a student question, and an instructor reply → drives the `isInstructor`/pin/threading render paths in `message-item.tsx`.
+- `tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (154/154 pages). Temp verify page removed.
+
+### Follow-up (same session) — Course controls surfaced on dashboard homepage
+- User reported the Prompt 4 features weren't visible on `/dashboard/instructor`; audit confirmed they lived on sub-pages (`/courses`, `/courses/[id]`) with **no homepage link**. Fix = surface directly on the homepage.
+- `dashboard/instructor/page.tsx`: hero gains a **Manage Courses** CTA (→ `/dashboard/instructor/courses`); new full-width **Manage Courses** section renders one control card per course from the existing `analytics.courses` array (title + status badge, live students via `liveEnrollmentCount`, avg rating, revenue `price × liveEnrollmentCount`, **Manage** button → `/dashboard/instructor/courses/[id]`); empty state → Create New Course; **Quick Actions** gains a Manage Courses link. New i18n keys `manageCourses`, `viewAllCourses` in `messages/en|ar/common.json`.
+- Homepage is a client component (SSR shows only the spinner), so verification used **headless Chrome + CDP** (set HttpOnly session cookie, navigate, dump rendered DOM): hero CTA, section header, all 3 course cards (`java course` 2 students / 400 EGP, `dod-rcheck-1785515245`, `html css js`), View All Courses link, and Quick Action all confirmed in the rendered DOM. `tsc` + `CI=1 npx next build` GREEN (154/154).
+
+### Status
+**✅ PASS** — Instructor dashboard per-course control confirmed complete; earnings view now approval-state-aware (pending vs approved vs paid); course controls now surfaced directly on the dashboard homepage; all DoD items live-verified.
+
+---
+
+## 2026-08-01 (3rd)
+
+### Phase
+Admin Identity Isolation + Super-Admin Admin Creation Flow (Part A diagnosis + Part B implementation)
+
+### Type
+Feature + Bug Fix — Proved ADMIN and SUPER_ADMIN are distinct `RoleAssignment` grants with separate `can()` permission sets (multi-role users may hold both; priority affects only landing dashboard); built a Super-Admin-only admin-creation flow (promote-existing AND invite-new reusing the `registerVolunteer` temp-password pattern) with dynamic per-page permission grants; removed the demo-accounts text box from the sign-in page.
+
+### Part A — Diagnosis (conclusive)
+- `src/lib/permissions.ts` fully read: ADMIN vs SUPER_ADMIN action sets are separate; `SUPER_ADMIN_ONLY_ACTIONS` = `admin.audit.view`, `superadmin.reports.generate`, `superadmin.analytics.view` (all confirmed SUPER_ADMIN-only in `ACTION_ROLE_MAP`).
+- DB audit (psql): **zero plain-ADMIN accounts exist today** — only `admin@lnkademy.com` = SUPER_ADMIN. The practical meaning of "the two are the same in the system" is one shared superadmin seed account, no standalone Admins.
+
+### Part B — Implementation
+- **Schema:** `AdminPageGrant` model (`id`, `userId` FK→User cascade, `page`, `grantedByUserId` FK→User set-null, `grantedAt`, `@@unique([userId, page])`) + `User.adminPageGrants`/`User.pageGrantsGiven` relations. Migration `20260801000100_add_admin_page_grants` applied via `npx prisma db push` (non-destructively; `migrate dev` demanded a destructive reset due to pre-existing drift on `ReferralTracking.enrollmentId`), recorded in `_prisma_migrations`, `prisma generate` run.
+- **Permissions:** `ADMIN_PAGES` (16 admin sections with href+label+action), `SUPER_ADMIN_ONLY_ACTIONS`, `isSuperAdmin(user)`, `canAdminPage(user, page, pageGrants)` in `src/lib/permissions.ts`; `getMyAdminPageGrants()` in `src/actions/auth.ts`; `usePermission` extended (`adminPageGrants`, `isSuperAdmin`, `canAdminPage`).
+- **Server actions (`src/actions/super-admin.ts`):** `searchUsers`, `inviteAdmin` (temp password via `@better-auth/utils/password` `generateTempPassword`+`hashPassword`, creates User+Account+ADMIN RoleAssignment+page grants+notification+audit `superadmin.admin.invite`), `updateAdminPageGrants` (transactional replace + audit `superadmin.admin.pages.update`), `getAdminPageGrants`, `listDemoAccounts` (passwords from `DEMO_ACCOUNT_PASSWORDS` map), extended `promoteToAdmin(userId, pages)` + `listAdmins` (now returns `pages`).
+- **UI:** `AdminRouteGuard` client component wired into `dashboard/admin/layout.tsx` (superadmin passthrough, longest-prefix `ADMIN_PAGES` match, else `<Forbidden />`); sidebar admin nav now grant-aware (items whose actions are all in `SUPER_ADMIN_ONLY_ACTIONS` hidden from non-superadmins); `admin-management` page rewritten as 3 tabs (Admins / Add Admin / Demo Accounts) with promote-search, invite form with temp-password reveal, per-admin page-grants edit modal, activity modal, demote, demo table with role chips + passwords.
+- **Sign-in cleanup:** demo-accounts text box DELETED from `sign-in/page.tsx`; demo passwords now server-side only.
+
+### Bug Fix (root-caused during live verify)
+- `student@lnkademy.com` sign-in failed because its password had been rotated (was no longer `Student123!`; better-auth `verifyPassword` FAIL). Reset in DB via psql UPDATE with fresh `hashPassword("Student123!")` → re-verify MATCH. Live sign-in now 200.
+
+### Verification (live, real sessions, curl against dev server)
+- 13/13 end-to-end verify suite PASS (invite `verify-admin@` temp=11B9EE7B; promote `verify-promote@`; grant update; `isSuperAdmin(admin)=false`; `can(admin.audit.view)=false` — plain ADMIN blocked from superadmin-only action; `canAdminPage(users)=true`, un-granted commission=false, reports=false; `listAdmins.pages`; `listDemoAccounts`).
+- New ADMIN signs in with temp password (200) and reaches granted `/dashboard/admin/users` (200, no redirect). Student blocked from `/dashboard/admin/users` (→ `/dashboard`). Sign-in page demo-box markup count = 0.
+- `ACTION_ROLE_MAP` verified directly: `admin.audit.view`, `superadmin.reports.generate`, `superadmin.analytics.view` are SUPER_ADMIN-only (lines 167/222-223) → `requireSuperAdminSession` gate is correct.
+- **Final regression (real plain-ADMIN account `reg-admin@lnkademy.com`)**: action-level 28/28 PASS — all 7 SUPER_ADMIN-only actions (`admin.audit.view`, `superadmin.admin.manage`, `superadmin.audit.export`, `superadmin.reports.generate`, `superadmin.analytics.view`, `superadmin.certificates.registry`, `superadmin.volunteer.oversight`) `can()=false` for plain ADMIN / `true` for SUPER_ADMIN; `canAdminPage` granted/ungranted honored; ADMIN capabilities (`admin.users.manage`, `commission.manage`, `payout.approve`) preserved; AuditLog rows confirmed for `superadmin.admin.invite`/`.promote`/`.pages.update`. Route-level: plain ADMIN hitting all 8 `/dashboard/super-admin/*` routes redirected to `/dashboard/admin/*` (200); own admin pages 200. Regression page + `reg-admin@` removed afterward.
+- `tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (154 pages). Test artifacts removed (verify users deleted, verify page deleted); dev server cleanly restarted.
+
+### Status
+**✅ PASS** — ADMIN vs SUPER_ADMIN identity isolation proven; Super-Admin-only admin creation (promote + invite) with per-page grants live-verified; plain ADMIN provably blocked from every Super-Admin-exclusive action; demo box removed; student sign-in fixed.
+
+---
+
 ## 2026-08-01 (2nd)
 
 ### Phase

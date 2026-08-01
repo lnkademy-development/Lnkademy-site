@@ -306,6 +306,11 @@ All prior-round DoD criteria verified against the current build:
 | Promo code purchase flow: atomic wallet debit + code activation | ✅ PASS | 67 routes |
 | Volunteer + Leadership dashboards: Kanban, ambassadors, certs | ✅ PASS | 68 routes |
 | Homepage Phase 11 final: session branching, search hero, category pills, trending/new releases | ✅ PASS | Build verified |
+| Admin identity isolation: ADMIN vs SUPER_ADMIN distinct grants; plain ADMIN blocked from `can(admin.audit.view)` + un-granted/superadmin pages | ✅ PASS | 13/13 verify + final regression 28/28 action-level + route-level redirects (2026-08-01 3rd) |
+| Super-Admin admin creation: promote + invite (temp password) + per-page `AdminPageGrant` editor + demo accounts | ✅ PASS | `/dashboard/admin/admin-management`, `AdminPageGrant` migration |
+| Prompt 4 instructor dashboard: course list + per-course control center + feature toggles + discussion badge/pin/threading | ✅ PASS | Live SSR: AI off hides panel, community off hides discussion tab entirely (2026-08-01 4th) |
+| Earnings approval-state split: Pending Approval / Approved & Processing / Total Paid Out | ✅ PASS | Live `getInstructorEarnings`: pending=300 / approved=500 / completed=200 |
+| Course controls surfaced on dashboard homepage: hero CTA + per-course control cards + quick action | ✅ PASS | Headless Chrome CDP render: 3 course cards, Manage → control center links (2026-08-01 4th) |
 
 **Overall Regression:** ✅ **ALL PRIOR DoD CRITERIA PASS**
 

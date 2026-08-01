@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { usePermission } from "@/lib/hooks";
-import type { Action } from "@/lib/permissions";
+import { SUPER_ADMIN_ONLY_ACTIONS, type Action } from "@/lib/permissions";
 import {
   LayoutDashboard,
   BookOpen,
@@ -100,7 +100,7 @@ const ADMIN_NAV: NavItem[] = [
 export function Sidebar() {
   const t = useTranslations("nav");
   const pathname = usePathname();
-  const { can, roles } = usePermission();
+  const { can, roles, isSuperAdmin, canAdminPage } = usePermission();
 
   const hasRole = (role: string) => {
     return roles.some((ra) => ra.role === role);
@@ -113,7 +113,11 @@ export function Sidebar() {
 
   const adminVisible = (item: NavItem) => {
     if (!item.actions) return false;
-    return item.actions.some((action) => can(action));
+    const granted = item.actions.some((action) => can(action));
+    if (!granted) return false;
+    if (isSuperAdmin) return true;
+    if (item.actions.every((action) => SUPER_ADMIN_ONLY_ACTIONS.includes(action))) return false;
+    return canAdminPage(item.href);
   };
 
   return (

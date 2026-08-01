@@ -3,10 +3,23 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
-import { can, getUserWithRoles } from "@/lib/authorization";
+import { can, getUserWithRoles, ADMIN_PAGES } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { inviteAdminSchema } from "@/lib/validations/admin";
+import crypto from "crypto";
+import { hashPassword } from "@better-auth/utils/password";
+
+function generateTempPassword(): string {
+  return crypto.randomBytes(4).toString("hex").toUpperCase();
+}
+
+const DEMO_ACCOUNT_PASSWORDS: Record<string, string> = {
+  "admin@lnkademy.com": "Admin123!",
+  "instructor@lnkademy.com": "Instructor123!",
+  "student@lnkademy.com": "Student123!",
+};
 
 async function requireSuperAdminSession() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -54,9 +67,57 @@ export async function listAdmins() {
 
   const countMap = new Map(auditCounts.map((a) => [a.actorUserId, a._count.id]));
 
+  const pageGrants = await db.adminPageGrant.findMany({
+    where: { userId: { in: adminIds } },
+    select: { userId: true, page: true },
+  });
+
+  const grantsMap = new Map<string, string[]>();
+  for (const g of pageGrants) {
+    const arr = grantsMap.get(g.userId) ?? [];
+    arr.push(g.page);
+    grantsMap.set(g.userId, arr);
+  }
+
   return admins.map((a) => ({
     ...a,
     actionsCount: countMap.get(a.userId) ?? 0,
+    pages: grantsMap.get(a.userId) ?? [],
+  }));
+}
+
+export async function searchUsers(query: string) {
+  await requireSuperAdminSession();
+  if (!query?.trim()) return [];
+  const q = query.trim();
+
+  const users = await db.user.findMany({
+    where: {
+      OR: [
+        { name: { contains: q, mode: "insensitive" } },
+        { email: { contains: q, mode: "insensitive" } },
+      ],
+    },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      avatarUrl: true,
+      roleAssignments: {
+        where: { revokedAt: null },
+        select: { role: true },
+      },
+    },
+    take: 10,
+    orderBy: { createdAt: "desc" },
+  });
+
+  return users.map((u) => ({
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    avatarUrl: u.avatarUrl,
+    roles: u.roleAssignments.map((r) => r.role),
   }));
 }
 
@@ -79,7 +140,7 @@ export async function getAdminActivity(adminUserId: string, page: number = 1, pa
   return { logs, total, page, pageSize, totalPages: Math.ceil(total / pageSize) };
 }
 
-export async function promoteToAdmin(userId: string) {
+export async function promoteToAdmin(userId: string, pages: string[] = []) {
   const { userId: superAdminId } = await requireSuperAdminSession();
   const { allowed } = await checkRateLimit(`adminAction:${superAdminId}`, RATE_LIMITS.ADMIN_ACTION);
   if (!allowed) throw new Error("RATE_LIMITED: Too many admin actions. Please wait.");
@@ -92,6 +153,8 @@ export async function promoteToAdmin(userId: string) {
   });
   if (existing) throw new Error("CONFLICT: User already has ADMIN role");
 
+  const validPages = pages.filter((p) => ADMIN_PAGES.some((ap) => ap.href === p));
+
   const assignment = await db.roleAssignment.create({
     data: {
       userId,
@@ -101,6 +164,12 @@ export async function promoteToAdmin(userId: string) {
       notes: "Promoted to Admin by Super Admin",
     },
   });
+
+  if (validPages.length > 0) {
+    await db.adminPageGrant.createMany({
+      data: validPages.map((page) => ({ userId, page, grantedByUserId: superAdminId })),
+    });
+  }
 
   await createNotification({
     userId,
@@ -115,10 +184,148 @@ export async function promoteToAdmin(userId: string) {
     action: "superadmin.admin.promote",
     targetType: "RoleAssignment",
     targetId: assignment.id,
-    details: { userId, role: "ADMIN" },
+    details: { userId, role: "ADMIN", pages: validPages },
   });
 
-  return assignment;
+  return { ...assignment, pages: validPages };
+}
+
+export async function inviteAdmin(input: { name: string; email: string; pages: string[] }) {
+  const { userId: superAdminId } = await requireSuperAdminSession();
+  const { allowed } = await checkRateLimit(`adminAction:${superAdminId}`, RATE_LIMITS.ADMIN_ACTION);
+  if (!allowed) throw new Error("RATE_LIMITED: Too many admin actions. Please wait.");
+
+  const parsed = inviteAdminSchema.parse(input);
+
+  const existingUser = await db.user.findUnique({ where: { email: parsed.email } });
+  if (existingUser) throw new Error("CONFLICT: A user with this email already exists");
+
+  const tempPassword = generateTempPassword();
+  const username = `admin-${parsed.name.toLowerCase().replace(/[^a-z0-9]/g, "")}-${Date.now().toString(36)}`;
+
+  const newUser = await db.user.create({
+    data: {
+      email: parsed.email,
+      name: parsed.name,
+      username,
+    },
+  });
+
+  const hashedPassword = await hashPassword(tempPassword);
+  await db.account.create({
+    data: {
+      userId: newUser.id,
+      providerId: "credential",
+      accountId: newUser.id,
+      password: hashedPassword,
+    },
+  });
+
+  await db.roleAssignment.create({
+    data: {
+      userId: newUser.id,
+      role: "ADMIN",
+      scopeType: "GLOBAL",
+      grantedByUserId: superAdminId,
+      notes: "Invited as Admin by Super Admin",
+    },
+  });
+
+  const validPages = parsed.pages.filter((p) => ADMIN_PAGES.some((ap) => ap.href === p));
+  if (validPages.length > 0) {
+    await db.adminPageGrant.createMany({
+      data: validPages.map((page) => ({ userId: newUser.id, page, grantedByUserId: superAdminId })),
+    });
+  }
+
+  await createNotification({
+    userId: newUser.id,
+    type: "role_granted",
+    title: "Admin Role Granted",
+    body: `You have been granted the Admin role by a Super Admin. Sign in with your email and this temporary password: ${tempPassword}`,
+    link: "/dashboard/admin",
+  });
+
+  await createAuditLog({
+    actorUserId: superAdminId,
+    action: "superadmin.admin.invite",
+    targetType: "User",
+    targetId: newUser.id,
+    details: { email: parsed.email, role: "ADMIN", pages: validPages },
+  });
+
+  return {
+    userId: newUser.id,
+    email: parsed.email,
+    name: parsed.name,
+    tempPassword,
+  };
+}
+
+export async function updateAdminPageGrants(userId: string, pages: string[]) {
+  const { userId: superAdminId } = await requireSuperAdminSession();
+  const { allowed } = await checkRateLimit(`adminAction:${superAdminId}`, RATE_LIMITS.ADMIN_ACTION);
+  if (!allowed) throw new Error("RATE_LIMITED: Too many admin actions. Please wait.");
+
+  const targetUser = await db.user.findUnique({ where: { id: userId } });
+  if (!targetUser) throw new Error("NOT_FOUND: User not found");
+
+  const isAdmin = await db.roleAssignment.findFirst({
+    where: { userId, role: "ADMIN", revokedAt: null },
+  });
+  if (!isAdmin) throw new Error("FORBIDDEN: Target user is not an Admin");
+
+  const validPages = pages.filter((p) => ADMIN_PAGES.some((ap) => ap.href === p));
+
+  await db.$transaction([
+    db.adminPageGrant.deleteMany({ where: { userId } }),
+    db.adminPageGrant.createMany({
+      data: validPages.map((page) => ({ userId, page, grantedByUserId: superAdminId })),
+    }),
+  ]);
+
+  await createAuditLog({
+    actorUserId: superAdminId,
+    action: "superadmin.admin.pages.update",
+    targetType: "User",
+    targetId: userId,
+    details: { pages: validPages },
+  });
+
+  return { pages: validPages };
+}
+
+export async function getAdminPageGrants(userId: string) {
+  await requireSuperAdminSession();
+  const grants = await db.adminPageGrant.findMany({
+    where: { userId },
+    select: { page: true },
+  });
+  return grants.map((g) => g.page);
+}
+
+export async function listDemoAccounts() {
+  await requireSuperAdminSession();
+
+  const users = await db.user.findMany({
+    where: { email: { endsWith: "@lnkademy.com" } },
+    include: {
+      roleAssignments: {
+        where: { revokedAt: null },
+        select: { role: true, scopeType: true, scopeId: true },
+      },
+    },
+    orderBy: { createdAt: "asc" },
+  });
+
+  return users.map((u) => ({
+    id: u.id,
+    email: u.email,
+    name: u.name,
+    roles: u.roleAssignments.map((r) => r.role),
+    scopeTypes: u.roleAssignments.map((r) => r.scopeType),
+    password: DEMO_ACCOUNT_PASSWORDS[u.email] ?? null,
+  }));
 }
 
 export async function demoteFromAdmin(roleAssignmentId: string) {

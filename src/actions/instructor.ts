@@ -310,7 +310,11 @@ export async function getInstructorEarnings() {
     .reduce((sum, e) => sum + Math.abs(Number(e.amount)), 0);
 
   const pendingPayoutAmount = payoutRequests
-    .filter((pr) => pr.status === "PENDING_APPROVAL" || pr.status === "APPROVED")
+    .filter((pr) => pr.status === "PENDING_APPROVAL")
+    .reduce((sum, pr) => sum + Number(pr.amount), 0);
+
+  const approvedPayoutAmount = payoutRequests
+    .filter((pr) => pr.status === "APPROVED" || pr.status === "PROCESSING")
     .reduce((sum, pr) => sum + Number(pr.amount), 0);
 
   const completedPayoutAmount = payoutRequests
@@ -323,6 +327,7 @@ export async function getInstructorEarnings() {
     totalPaidOut,
     availableForPayout: Number(wallet.balance),
     pendingPayoutAmount,
+    approvedPayoutAmount,
     completedPayoutAmount,
     ledgerEntries: ledgerEntries.map((e) => ({ ...e, amount: Number(e.amount) })),
     payoutRequests: payoutRequests.map((pr) => ({ ...pr, amount: Number(pr.amount) })),

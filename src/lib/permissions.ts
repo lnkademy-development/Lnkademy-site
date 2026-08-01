@@ -225,6 +225,55 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
   "superadmin.volunteer.oversight": { roles: ["SUPER_ADMIN"] },
 };
 
+export interface AdminPage {
+  href: string;
+  label: string;
+  actions: Action[];
+}
+
+export const SUPER_ADMIN_ONLY_ACTIONS: Action[] = [
+  "admin.audit.view",
+  "superadmin.reports.generate",
+  "superadmin.analytics.view",
+];
+
+export const ADMIN_PAGES: AdminPage[] = [
+  { href: "/dashboard/admin", label: "Admin Home", actions: ["admin.users.manage"] },
+  { href: "/dashboard/admin/approval-queue", label: "Approval Queue", actions: ["admin.users.manage"] },
+  { href: "/dashboard/admin/topup-requests", label: "Top-up Requests", actions: ["admin.users.manage"] },
+  { href: "/dashboard/admin/users", label: "User Management", actions: ["admin.users.manage"] },
+  { href: "/dashboard/admin/courses", label: "Course Management", actions: ["admin.users.manage"] },
+  { href: "/dashboard/admin/commission", label: "Commission", actions: ["commission.manage"] },
+  { href: "/dashboard/admin/instructor-applications", label: "Instructor Applications", actions: ["instructor.application.review"] },
+  { href: "/dashboard/admin/payouts", label: "Payouts", actions: ["payout.approve"] },
+  { href: "/dashboard/admin/certificates", label: "Certificates", actions: ["admin.users.manage"] },
+  { href: "/dashboard/admin/affiliates", label: "Affiliates", actions: ["admin.users.manage"] },
+  { href: "/dashboard/admin/volunteer-oversight", label: "Volunteer Oversight", actions: ["committee.view.all"] },
+  { href: "/dashboard/admin/promo-codes", label: "Promo Codes", actions: ["admin.promo.manage"] },
+  { href: "/dashboard/admin/homepage-editor", label: "Homepage Editor", actions: ["admin.homepage.edit"] },
+  { href: "/dashboard/admin/sponsored-pricing", label: "Sponsored Pricing", actions: ["admin.sponsored.edit"] },
+  { href: "/dashboard/admin/committees", label: "Committees", actions: ["admin.committee.manage"] },
+  { href: "/dashboard/admin/direct-credit", label: "Wallet Funding", actions: ["wallet.credit.admin"] },
+];
+
+export function isSuperAdmin(user: UserWithRoles | null): boolean {
+  if (!user) return false;
+  return user.roleAssignments.some(
+    (ra) => ra.role === "SUPER_ADMIN" && ra.revokedAt === null
+  );
+}
+
+export function canAdminPage(
+  user: UserWithRoles | null,
+  page: string,
+  pageGrants: string[] = []
+): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user)) return true;
+  if (!hasRole(user, "ADMIN")) return false;
+  return pageGrants.includes(page);
+}
+
 export function can(
   user: UserWithRoles | null,
   action: Action,

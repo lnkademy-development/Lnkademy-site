@@ -228,6 +228,8 @@ model User {
   ambassadorProfile AmbassadorProfile?
   volunteerCertificates VolunteerCertificate[]
   issuedCertificates VolunteerCertificate[] @relation("CertificateIssuer")
+  adminPageGrants AdminPageGrant[]
+  pageGrantsGiven AdminPageGrant[] @relation("PageGrantGrantor")
 }
 
 model Session {
@@ -294,6 +296,19 @@ model RoleAssignment {
   @@index([userId])
   @@index([role])
   @@index([userId, role, scopeType, scopeId])
+}
+
+model AdminPageGrant {
+  id              String    @id @default(cuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  page            String
+  grantedByUserId String?
+  grantedBy       User?     @relation("PageGrantGrantor", fields: [grantedByUserId], references: [id], onDelete: SetNull)
+  grantedAt       DateTime  @default(now())
+
+  @@unique([userId, page])
+  @@index([userId])
 }
 
 // ─── COURSE CATALOG ─────────────────────────────────────
