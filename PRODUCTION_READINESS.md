@@ -387,7 +387,7 @@ After this round, the known gaps in `PROJECT_MAP.md` have been reorganized into 
 - [ ] Configure Redis persistence (RDB/AOF) if used for BullMQ job recovery
 
 ### Post-Launch (Low Priority)
-- [ ] Implement i18n (Phase 13)
+- [x] Implement i18n (Phase 13) — completed 2026-07-31 (infra + en/ar parity)
 - [ ] Build dedicated AFFILIATE dashboard
 - [ ] Build dedicated INSTRUCTOR_ASSOCIATE dashboard
 - [ ] Wire real AI backend for AI assistant panel

@@ -5,6 +5,39 @@
 ## 2026-07-31
 
 ### Phase
+i18n Completion — Stale "Phase 13 NOT IMPLEMENTED" Docs + en↔ar Key-Parity Gaps
+
+### Type
+Doc Correction + Translation Completion
+
+### Summary
+- **Stale docs corrected**: `PROJECT_MAP.md`, `TODO.md`, and `PRODUCTION_READINESS.md` claimed Phase 13 (i18n) was "NOT IMPLEMENTED" (skeleton only). The app had actually been running under `src/app/[locale]/` for many phases: `next-intl/plugin` in `next.config.ts`, `src/i18n/{routing,request,navigation}.ts` (`locales ["en","ar"]`, `defaultLocale "en"`, `localePrefix "as-needed"`), `generateStaticParams` layouts, `NextIntlClientProvider` + `dir="rtl"` for ar in `[locale]/layout.tsx`, and 1200+ keys in `messages/{en,ar}/common.json`. All three docs updated to reflect completion; the low-priority "Implement i18n" checkbox in PRODUCTION_READINESS is now checked.
+- **Key-parity gaps closed (script-verified, both directions now 0 missing):**
+  - `messages/ar/common.json`: added the 87 missing `dashboard.instructor.*` keys (earnings/performance, assistants, promo codes, payouts, review counts, empty states, buttons) plus `dashboard.admin.viewFullDetails` — the Instructor dashboard was rendering raw English keys in Arabic. Full Arabic translations provided.
+  - `messages/en/common.json`: back-ported the 18 ar-only keys (`dashboard.admin.*`: startDate/endDate, evaluate, createCommittee, searchByName, sectionKey, reason placeholders, committee/affiliate/certificate titles, etc.; `dashboard.volunteer.description`) — the English UI was rendering literal key strings for those.
+  - Both files now have exactly 1261 flat keys; en↔ar parity is 1:1.
+- **Data-integrity note (pre-existing, NOT changed)**: both files contain a duplicate `title` key inside the `dashboard.admin` object (en: "Admin Dashboard" then a stray "Title"; ar: "لوحة تحكم الإدارة" then stray "العنوان"). Standard JSON parsers resolve to the last occurrence, but `dashboard.admin.title` is not referenced anywhere in `src/`, so it has no visible effect. Left untouched to avoid unrelated churn; flagged for a future dedupe pass.
+
+### Files Changed
+1. `messages/ar/common.json` — +88 keys (87 instructor + 1 admin), text-level insertion, no reformatting.
+2. `messages/en/common.json` — +18 keys (17 admin + 1 volunteer), text-level insertion, no reformatting.
+3. `PROJECT_MAP.md` — Phase 13 gap entry rewritten as COMPLETE (2026-07-31).
+4. `TODO.md` — Phase 13 section rewritten as COMPLETE with implementation + parity details.
+5. `PRODUCTION_READINESS.md` — "Implement i18n (Phase 13)" moved to checked.
+
+### Verification
+- en↔ar flat-key parity: 0 missing in both directions (1261 = 1261).
+- Both JSON files parse cleanly; all inserted keys at correct nesting depth.
+- `tsc --noEmit` exit 0; `next build` ✓ Compiled successfully in 8.5s.
+
+### Status
+**✅ PASS** — i18n documentation accurate; full en↔ar translation parity restored.
+
+---
+
+## 2026-07-31
+
+### Phase
 Dashboard Access + Profile Pages Audit — Multi-Scope Access, Outdated Admin Dashboard, Super Admin Profile 404s
 
 ### Type

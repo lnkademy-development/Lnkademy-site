@@ -787,7 +787,24 @@
       "oversightInfo": "Committee creation and Head of Volunteers management is handled by Super Admin.",
       "noCommitteesFound": "No committees found",
       "membersCount": "Members ({count})",
-      "noMembersYet": "No members yet"
+      "noMembersYet": "No members yet",
+      "add": "Add",
+      "affiliatesAdminTitle": "Affiliates",
+      "certificatesAdminTitle": "Certificates",
+      "course": "Course",
+      "createCommittee": "Create Committee",
+      "endDate": "End Date",
+      "evaluate": "Evaluate",
+      "instructor": "Instructor",
+      "members": "Members",
+      "noCommittees": "No committees yet",
+      "reasonPlaceholder": "Rejection reason",
+      "searchByName": "Search by name or email...",
+      "sectionKey": "Section key",
+      "startDate": "Start Date",
+      "student": "Student",
+      "tasks": "Tasks",
+      "topupReasonPlaceholder": "Rejection reason"
     },
     "superAdmin": {
       "title": "Super Admin Dashboard",
@@ -972,7 +989,8 @@
       "pointsHistoryTitle": "Points History",
       "noPointsEntries": "No points entries yet.",
       "committeeInfoTitle": "Committee Info",
-      "joined": "Joined"
+      "joined": "Joined",
+      "description": "Description"
     }
   },
   "wallet": {

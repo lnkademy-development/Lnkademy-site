@@ -298,12 +298,14 @@
 - [x] Runtime verification: robots.txt output correct, sitemap includes all 10 PUBLISHED courses + 1 instructor + 2 students + 3 static pages, JSON-LD valid on course and instructor pages
 - [x] `npx next build` — passes (zero type errors, 45 routes)
 
-## Phase 13: i18n (Module 16) — NOT IMPLEMENTED
+## Phase 13: i18n (Module 16) — COMPLETE (2026-07-31; was marked NOT IMPLEMENTED)
 
-- [ ] next-intl config (en/ar)
-- [ ] Locale prefix routing
-- [ ] RTL layout mirroring
-- [ ] All strings through i18n layer
+- [x] next-intl config (en/ar) — `src/i18n/routing.ts` (locales `["en","ar"]`, default `en`, `localePrefix: "as-needed"`), `next-intl/plugin` wired in `next.config.ts`
+- [x] Locale prefix routing — `src/app/[locale]/` tree, `generateStaticParams` in layouts, i18n-aware `navigation.ts`/`request.ts`
+- [x] RTL layout mirroring — `src/app/[locale]/layout.tsx` sets `dir={locale === "ar" ? "rtl" : "ltr"}`; RTL-compatible menus/sidebars
+- [x] All strings through i18n layer — `messages/{en,ar}/common.json` (1243 en / 1173 ar keys) consumed via `useTranslations`/`getTranslations` across UI
+- [x] Key-parity gap closed 2026-07-31 — missing `dashboard.instructor.*` translations added to `ar`; ar-only keys back-ported to `en`; en↔ar key parity now 1:1 (verified by script)
+- [x] Note: i18n was marked "NOT IMPLEMENTED" since the i18n skeleton phase; entries in PROJECT_MAP/PRODUCTION_READINESS reflected that stale state until the 2026-07-31 completion pass.
 
 ## Phase 14: Security Hardening (FINAL PHASE) — COMPLETE
 
