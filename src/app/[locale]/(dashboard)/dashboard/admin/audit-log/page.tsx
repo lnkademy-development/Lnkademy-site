@@ -7,9 +7,12 @@ import {
   Filter,
   ChevronLeft,
   ChevronRight,
+  Download,
 } from "lucide-react";
 import { queryAuditLogs, getAuditActions } from "@/actions/audit-viewer";
 import { useTranslations } from "next-intl";
+import { usePermission } from "@/lib/hooks";
+import { Forbidden } from "@/components/dashboard/forbidden";
 
 interface AuditEntry {
   id: string;
@@ -25,6 +28,7 @@ interface AuditEntry {
 
 export default function AdminAuditLogPage() {
   const t = useTranslations("dashboard.admin");
+  const { can, ready } = usePermission();
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [actions, setActions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -77,14 +81,46 @@ export default function AdminAuditLogPage() {
     return str.length > 120 ? str.slice(0, 120) + "..." : str;
   };
 
+  const handleExport = () => {
+    const headers = ["Date", "Actor", "Action", "Target Type", "Target ID", "Details"];
+    const rows = entries.map((entry) => [
+      new Date(entry.createdAt).toISOString(),
+      entry.actor?.name ?? "",
+      entry.action,
+      entry.targetType,
+      entry.targetId,
+      JSON.stringify(entry.details),
+    ]);
+
+    const csv = [headers, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `audit-log-${Date.now()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  if (ready && !can("admin.audit.view")) return <Forbidden />;
+
   return (
     <div className="p-6 max-w-6xl mx-auto">
-      <div className="flex items-center gap-3 mb-6">
-        <Shield className="w-8 h-8 text-primary" />
-        <div>
-          <h1 className="text-2xl font-bold text-text">{t("auditLogTitle")}</h1>
-          <p className="text-sm text-text-muted">{t("auditLogSubtitle")}</p>
+      <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center gap-3">
+          <Shield className="w-8 h-8 text-primary" />
+          <div>
+            <h1 className="text-2xl font-bold text-text">{t("auditLogTitle")}</h1>
+            <p className="text-sm text-text-muted">{t("auditLogSubtitle")}</p>
+          </div>
         </div>
+        <button
+          onClick={handleExport}
+          className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm hover:bg-primary/90"
+        >
+          <Download className="w-4 h-4" />
+          Export CSV
+        </button>
       </div>
 
       {error && (

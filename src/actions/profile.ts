@@ -267,7 +267,7 @@ export interface MyProfileData {
   } | null;
 }
 
-export async function getMyProfile(): Promise<MyProfileData | null> {
+export async function getMyProfile(profileType?: "student" | "instructor"): Promise<MyProfileData | null> {
   const session = await auth.api.getSession({
     headers: await headers(),
   });
@@ -306,15 +306,16 @@ export async function getMyProfile(): Promise<MyProfileData | null> {
       username: user.username,
       avatarUrl: user.avatarUrl,
     },
-    publicProfile: user.publicProfile,
-    instructorProfile: user.instructorProfile
-      ? {
-          bio: user.instructorProfile.bio,
-          experience: user.instructorProfile.experience,
-          domains: user.instructorProfile.domains,
-          socialLinks: user.instructorProfile.socialLinks as Record<string, string>,
-        }
-      : null,
+    publicProfile: profileType === "instructor" ? null : user.publicProfile,
+    instructorProfile: profileType === "student" ? null
+      : user.instructorProfile
+        ? {
+            bio: user.instructorProfile.bio,
+            experience: user.instructorProfile.experience,
+            domains: user.instructorProfile.domains,
+            socialLinks: user.instructorProfile.socialLinks as Record<string, string>,
+          }
+        : null,
   };
 }
 
@@ -323,6 +324,7 @@ function stripHtml(input: string): string {
 }
 
 export async function updateMyProfile(formData: {
+  profileType?: "student" | "instructor";
   name?: string;
   bio?: string;
   visible?: boolean;
@@ -388,18 +390,48 @@ export async function updateMyProfile(formData: {
       where: { userId: targetUserId },
     });
 
-    if (instructorProfile) {
-      const instructorUpdate: {
-        bio?: string;
-        experience?: string | null;
-        domains?: string[];
-        socialLinks?: Record<string, string>;
-      } = {};
-      if (data.bio !== undefined) instructorUpdate.bio = data.bio;
-      if (data.experience !== undefined) instructorUpdate.experience = data.experience;
-      if (data.domains !== undefined) instructorUpdate.domains = data.domains;
-      if (data.socialLinks !== undefined) instructorUpdate.socialLinks = data.socialLinks;
+    const publicProfile = await db.publicProfile.findUnique({
+      where: { userId: targetUserId },
+    });
 
+    const instructorUpdate: {
+      bio?: string;
+      experience?: string | null;
+      domains?: string[];
+      socialLinks?: Record<string, string>;
+    } = {};
+    if (data.bio !== undefined) instructorUpdate.bio = data.bio;
+    if (data.experience !== undefined) instructorUpdate.experience = data.experience;
+    if (data.domains !== undefined) instructorUpdate.domains = data.domains;
+    if (data.socialLinks !== undefined) instructorUpdate.socialLinks = data.socialLinks;
+
+    const publicUpdate: { bio?: string; visible?: boolean } = {};
+    if (data.bio !== undefined) publicUpdate.bio = data.bio;
+    if (data.visible !== undefined) publicUpdate.visible = data.visible;
+
+    if (data.profileType === "instructor") {
+      if (instructorProfile && Object.keys(instructorUpdate).length > 0) {
+        await db.instructorProfile.update({
+          where: { userId: targetUserId },
+          data: instructorUpdate,
+        });
+      }
+    } else if (data.profileType === "student") {
+      if (publicProfile && Object.keys(publicUpdate).length > 0) {
+        await db.publicProfile.update({
+          where: { userId: targetUserId },
+          data: publicUpdate,
+        });
+      } else if (!publicProfile && (data.bio !== undefined || data.visible !== undefined)) {
+        await db.publicProfile.create({
+          data: {
+            userId: targetUserId,
+            bio: data.bio ?? "",
+            visible: data.visible ?? true,
+          },
+        });
+      }
+    } else if (instructorProfile) {
       if (Object.keys(instructorUpdate).length > 0) {
         await db.instructorProfile.update({
           where: { userId: targetUserId },
@@ -407,21 +439,11 @@ export async function updateMyProfile(formData: {
         });
       }
     } else {
-      const publicProfile = await db.publicProfile.findUnique({
-        where: { userId: targetUserId },
-      });
-
-      if (publicProfile) {
-        const publicUpdate: { bio?: string; visible?: boolean } = {};
-        if (data.bio !== undefined) publicUpdate.bio = data.bio;
-        if (data.visible !== undefined) publicUpdate.visible = data.visible;
-
-        if (Object.keys(publicUpdate).length > 0) {
-          await db.publicProfile.update({
-            where: { userId: targetUserId },
-            data: publicUpdate,
-          });
-        }
+      if (publicProfile && Object.keys(publicUpdate).length > 0) {
+        await db.publicProfile.update({
+          where: { userId: targetUserId },
+          data: publicUpdate,
+        });
       } else if (data.bio !== undefined || data.visible !== undefined) {
         await db.publicProfile.create({
           data: {

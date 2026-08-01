@@ -99,7 +99,7 @@ function EditProfileModal({ profileType, onClose }: EditProfileModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    getMyProfile().then((data) => {
+    getMyProfile(profileType).then((data) => {
       if (data) {
         setProfileData(data);
         setName(data.user.name);
@@ -189,6 +189,7 @@ function EditProfileModal({ profileType, onClose }: EditProfileModalProps) {
     }
 
     const result = await updateMyProfile({
+      profileType,
       name,
       bio,
       visible: profileType === "student" ? visible : undefined,

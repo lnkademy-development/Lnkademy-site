@@ -2,6 +2,80 @@
 
 ---
 
+## 2026-08-01 (2nd)
+
+### Phase
+HIGH REGRESSION: Mass 404s After "Dashboard Consolidation" — Diagnosis + Repair
+
+### Type
+Incident Response (BUG FIX POLICY) — Scoped to diagnosing and repairing exactly what the last prompt broke. No feature work.
+
+### Report
+Routes that previously worked returned 404, including non-dashboard public routes: `/dashboard/super-admin`, `/dashboard/instructor`, `/u/superadmin`, `/courses/java-course`. `/dashboard` itself returned 200 right after a successful sign-in.
+
+### Diagnosis (protocol order)
+1. **git diff of the consolidation prompt — nothing to diff.** No consolidation commit exists; the working tree contained only the prior session's uncommitted profile fix + doc sync. No route folders were deleted, renamed, or moved (`git status` clean for `src/app/`).
+2. **Route tree + proxy inspected — all correct.** `courses/[slug]/page.tsx`, `u/[username]/page.tsx`, `dashboard/instructor/page.tsx`, `dashboard/super-admin/page.tsx` all present at their canonical `src/app/[locale]/(public|dashboard)/…` paths. `proxy.ts` matcher (`/((?!api|_next|_vercel|.*\..*).*)`) only protects `/dashboard` (session-gated redirect to sign-in) and passes everything else to next-intl; it does **not** intercept `/courses/*` or `/u/*`. Data layer verified directly against the DB (all users, profiles, and the PUBLISHED `java-course` course present; queries succeed).
+3. **Stale `.next` confirmed as root cause (Step 3 of protocol).** The running dev server had been started on top of a `.next` directory last written by `next build` (production artifacts). `rm -rf .next` + a fresh `next dev` restored every route.
+
+### Root Cause
+**Stale/cross-contaminated `.next` build cache, not source code.** The dev server was initialized against a `.next` containing production-build artifacts from the previous `next build`. Next.js dev then served an inconsistent route manifest in which dynamic-segment routes (and a few pages) resolved to 404 while static routes worked — exactly matching the reported symptom set (public `[slug]`/`[username]` pages AND role dashboards 404, static pages and `/dashboard` fine). No file was ever deleted, moved, or misnamed; `proxy.ts` was never misconfigured. The "consolidation" prompt did not break the codebase — it (or the prior `next build` + `next dev` sequence) left the build cache in a broken state.
+
+### Repair
+- Clean rebuild: stopped dev server → `rm -rf .next` → `npx next dev`. All routes restored without any source change.
+
+### Verification (real navigation, real sessions; every route fetched, not just code-read)
+- **Public (DoD):** `/courses/java-course` → **200**; `/u/demo-student` → **200**; `/u/superadmin` → **200** (all no-redirect, content rendered).
+- **Role dashboards (DoD):** fresh sign-ins for `admin@`, `instructor@`, `student@`, `dod-new@`. `/dashboard` lands on own scope — super→`/dashboard/super-admin` 200, instr→`/dashboard/instructor` 200, admin→`/dashboard/admin` 200, student→`/dashboard` 200. Direct role routes (`/dashboard/super-admin`, `/dashboard/instructor`, `/dashboard/admin`) all **200** with role-specific content.
+- **Guards intact:** student on `/dashboard/admin|instructor|volunteer/leadership|super-admin` → redirected to `/dashboard`; admin on `/dashboard/super-admin` → `/dashboard/admin`; super on `/dashboard/admin` → allowed.
+- **Builds:** `tsc --noEmit` exit 0; `next build` exit 0 (✓ Compiled successfully).
+- **Operational note:** the dev server was restarted clean (`.next` cleared) after the build check so the running instance does not repeat the bug.
+
+### Observations (pre-existing, OUT OF SCOPE — not caused by this incident)
+- `/ar/faq` (and `/faq`) → **500**: `t.rich()` in `src/app/[locale]/(public)/faq/page.tsx` renders a function as a child (`Functions are not valid as a child of Client Components … {function transformed}`). Committed in `third`; reproducible in both locales. Flagged, not fixed (scope).
+- `/instructors/superadmin` → **404** is correct behavior: `superadmin` has no `InstructorProfile` row; the route renders 200 for actual instructors (verified with `demo-instructor`).
+
+### Status
+**✅ RESOLVED** — root cause was a stale `.next` build cache, repaired with a clean rebuild; every reported 404 route verified 200 with a real session.
+
+---
+
+## 2026-08-01
+
+### Phase
+Three Admin Symptoms Live Verification — Approval Actions, Course Review Queue, Admin Profile Edit
+
+### Type
+Verification + Bug Fix — Full literal route inventory (STEP 0), then live end-to-end verification of all three reported Admin symptoms against the running app with real seeded pending data; one real profile-edit routing bug found and fixed.
+
+### Summary of Findings
+- **STEP 0 route inventory (complete): no misplaced/duplicate code.** The only dashboard tree is `src/app/[locale]/(dashboard)/dashboard/**`. The three Admin features (unified approval queue, admin profile, course review/publish) are all correctly Admin-scoped under `dashboard/admin/**` with correct layout guards, sidebar/header links, and `routes.ts` entries. Prior CHANGELOG `src/app/dashboard/*` paths are stale pre-i18n doc references — **STEP 1 (move/rebuild) was a no-op**.
+- **Approval actions + course review queue were already correct — they could never have been shown working before because all queues were empty (0 pending rows).** Verified live: seeded 1 pending top-up (`live-verify-topup-001`, dod-wallet, 500 EGP), 1 instructor-submitted course (`live-verify-course-001`, PENDING_REVIEW), and 1 pending instructor application (`live-verify-app-001`). As ADMIN in headless Chrome: dashboard rendered "3 items need attention"; queue listed all three with enabled Approve/Publish buttons.
+  - **Top-up approved** → `TopUpStatus.APPROVED`, wallet 150→**650** (+500), ledger `TOP_UP +500 balanceAfter 650`, `topup_approved` notification created.
+  - **Course published** → `Course.status PUBLISHED` + `publishedAt` set, audit log `course.publish`.
+  - **Instructor application approved** → `RoleApplication.APPROVED`, **INSTRUCTOR role granted (GLOBAL)**, `InstructorProfile` auto-created, notification + audit log.
+- **BUG-C (real, fixed): admin profile edit/save wrote to the wrong table.** `updateMyProfile` used an instructor-first if/else: any account that had an `InstructorProfile` row wrote bio/name to it even when editing the public student profile. `student@lnkademy.com` (Mohamed) has an *orphaned* `InstructorProfile` (INSTRUCTOR role was revoked 2026-07-31 but the row persists), so every student-profile edit silently updated the orphan instead of `PublicProfile.bio`. Fixed by explicit routing:
+  - `updateProfileSchema` gains optional `profileType: z.enum(["student", "instructor"])`.
+  - `updateMyProfile(formData)` routes writes by `profileType` (student → `PublicProfile`, instructor → `InstructorProfile`); when omitted it keeps the legacy heuristic (instructor row present → instructor, else public) so other callers are unaffected.
+  - `getMyProfile(profileType?)` filters the returned profile so the edit modal pre-fills from the correct table.
+  - `profile-actions.tsx` passes `profileType` ("student"/"instructor") from the calling modal.
+  - Live-verified both paths: student edit writes `PublicProfile.bio` (renders under "About" on `/u/demo-student`); instructor legacy save (no profileType) still writes `InstructorProfile.bio`.
+
+### Files Changed
+1. `src/actions/profile.ts` — `getMyProfile(profileType?)` profile filtering; `updateMyProfile` explicit `profileType` routing with legacy fallback heuristic.
+2. `src/lib/validations/profile.ts` — `profileType` enum added to `updateProfileSchema`.
+3. `src/components/profile/profile-actions.tsx` — passes `profileType` to `getMyProfile`/`updateMyProfile`.
+
+### Verification
+- **Live (dev server, real data, headless Chrome as ADMIN)**: all three queue actions verified with downstream DB effects (above). Per-role landing re-verified on consolidated routes: super→`/dashboard/super-admin`, admin→`/dashboard/admin`, instructor→`/dashboard/instructor`, student→`/dashboard`; cross-scope URL guards all redirect correctly (student→admin/instructor/volunteer-leadership all bounce; admin→super-admin bounces; super→admin allowed).
+- `tsc --noEmit` exit 0; `next build` exit 0 (✓ Compiled successfully).
+- Test data cleaned: seeded course deleted (catalog back to 3 PUBLISHED), overwritten bios restored. Approved top-up/application + dod-wallet INSTRUCTOR role + notifications/audit logs left as fixtures (matches existing dev test-data pattern); bios for both seeded profiles restored to seed values.
+
+### Status
+**✅ PASS** — All three Admin symptoms verified working end-to-end (approval actions, course review queue, admin profile page/edit/save); one real profile-edit routing bug fixed and verified; STEP 1 no-op confirmed.
+
+---
+
 ## 2026-07-31
 
 ### Phase

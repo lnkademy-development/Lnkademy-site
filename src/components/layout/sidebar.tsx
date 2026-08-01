@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useUserRoles } from "@/lib/hooks";
+import { usePermission } from "@/lib/hooks";
+import type { Action } from "@/lib/permissions";
 import {
   LayoutDashboard,
   BookOpen,
@@ -29,10 +30,10 @@ import {
   Eye,
   Heart,
   User,
+  FileDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
-  ADMIN_ROLES,
   INSTRUCTOR_ROLES,
   VOLUNTEER_ROLES,
 } from "@/lib/routes";
@@ -42,6 +43,7 @@ interface NavItem {
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   roles?: string[];
+  actions?: Action[];
 }
 
 const STUDENT_NAV: NavItem[] = [
@@ -71,38 +73,48 @@ const VOLUNTEER_NAV: NavItem[] = [
 ];
 
 const ADMIN_NAV: NavItem[] = [
-  { labelKey: "adminHome", href: "/dashboard/admin", icon: Shield, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { labelKey: "approvalQueue", href: "/dashboard/admin/approval-queue", icon: Inbox, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { labelKey: "topupRequests", href: "/dashboard/admin/topup-requests", icon: CreditCard, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { labelKey: "users", href: "/dashboard/admin/users", icon: Users, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { labelKey: "courses", href: "/dashboard/admin/courses", icon: FileText, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { labelKey: "commission", href: "/dashboard/admin/commission", icon: Percent, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { labelKey: "instructorApps", href: "/dashboard/admin/instructor-applications", icon: GraduationCap, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { labelKey: "payouts", href: "/dashboard/admin/payouts", icon: DollarSign, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { labelKey: "certificates", href: "/dashboard/admin/certificates", icon: Award, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { labelKey: "affiliates", href: "/dashboard/admin/affiliates", icon: Star, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { labelKey: "volunteerOversight", href: "/dashboard/admin/volunteer-oversight", icon: Heart, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { labelKey: "promoCodes", href: "/dashboard/admin/promo-codes", icon: Tag, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { labelKey: "settings", href: "/dashboard/admin/settings", icon: Settings, roles: ["SUPER_ADMIN"] },
-  { labelKey: "auditLog", href: "/dashboard/admin/audit-log", icon: Shield, roles: ["SUPER_ADMIN"] },
-  { labelKey: "homepageEditor", href: "/dashboard/admin/homepage-editor", icon: Palette, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { labelKey: "sponsoredPricing", href: "/dashboard/admin/sponsored-pricing", icon: Megaphone, roles: ["ADMIN", "SUPER_ADMIN"] },
-  { labelKey: "committees", href: "/dashboard/admin/committees", icon: Users, roles: ["HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
+  { labelKey: "adminHome", href: "/dashboard/admin", icon: Shield, actions: ["admin.users.manage"] },
+  { labelKey: "approvalQueue", href: "/dashboard/admin/approval-queue", icon: Inbox, actions: ["admin.users.manage"] },
+  { labelKey: "topupRequests", href: "/dashboard/admin/topup-requests", icon: CreditCard, actions: ["admin.users.manage"] },
+  { labelKey: "users", href: "/dashboard/admin/users", icon: Users, actions: ["admin.users.manage"] },
+  { labelKey: "courses", href: "/dashboard/admin/courses", icon: FileText, actions: ["admin.users.manage"] },
+  { labelKey: "commission", href: "/dashboard/admin/commission", icon: Percent, actions: ["commission.manage"] },
+  { labelKey: "instructorApps", href: "/dashboard/admin/instructor-applications", icon: GraduationCap, actions: ["instructor.application.review"] },
+  { labelKey: "payouts", href: "/dashboard/admin/payouts", icon: DollarSign, actions: ["payout.approve"] },
+  { labelKey: "certificates", href: "/dashboard/admin/certificates", icon: Award, actions: ["admin.users.manage"] },
+  { labelKey: "affiliates", href: "/dashboard/admin/affiliates", icon: Star, actions: ["admin.users.manage"] },
+  { labelKey: "volunteerOversight", href: "/dashboard/admin/volunteer-oversight", icon: Heart, actions: ["committee.view.all"] },
+  { labelKey: "promoCodes", href: "/dashboard/admin/promo-codes", icon: Tag, actions: ["admin.promo.manage"] },
+  { labelKey: "homepageEditor", href: "/dashboard/admin/homepage-editor", icon: Palette, actions: ["admin.homepage.edit"] },
+  { labelKey: "sponsoredPricing", href: "/dashboard/admin/sponsored-pricing", icon: Megaphone, actions: ["admin.sponsored.edit"] },
+  { labelKey: "committees", href: "/dashboard/admin/committees", icon: Users, actions: ["admin.committee.manage"] },
+  { labelKey: "directCredit", href: "/dashboard/admin/direct-credit", icon: Wallet, actions: ["wallet.credit.admin"] },
+  { labelKey: "adminManagement", href: "/dashboard/admin/admin-management", icon: Shield, actions: ["admin.audit.view"] },
+  { labelKey: "financialPolicy", href: "/dashboard/admin/financial-policy", icon: DollarSign, actions: ["admin.audit.view"] },
+  { labelKey: "reports", href: "/dashboard/admin/reports", icon: FileDown, actions: ["superadmin.reports.generate"] },
+  { labelKey: "analytics", href: "/dashboard/admin/analytics", icon: BarChart3, actions: ["superadmin.analytics.view"] },
+  { labelKey: "auditLog", href: "/dashboard/admin/audit-log", icon: Eye, actions: ["admin.audit.view"] },
+  { labelKey: "settings", href: "/dashboard/admin/settings", icon: Settings, actions: ["admin.audit.view"] },
 ];
 
 export function Sidebar() {
   const t = useTranslations("nav");
   const pathname = usePathname();
-  const userRoles = useUserRoles();
+  const { can, roles } = usePermission();
 
   const hasRole = (role: string) => {
-    return userRoles.some((ra) => ra.role === role);
+    return roles.some((ra) => ra.role === role);
   };
 
   const showStudent = true;
   const showInstructor = INSTRUCTOR_ROLES.some(hasRole);
   const showVolunteer = VOLUNTEER_ROLES.some(hasRole);
-  const showAdmin = ADMIN_ROLES.some(hasRole);
+  const showAdmin = can("admin.users.manage");
+
+  const adminVisible = (item: NavItem) => {
+    if (!item.actions) return false;
+    return item.actions.some((action) => can(action));
+  };
 
   return (
     <aside className="w-64 bg-surface border-r border-border min-h-screen p-4">
@@ -203,13 +215,13 @@ export function Sidebar() {
               {t("admin")}
             </h3>
             <div className="space-y-1">
-              {ADMIN_NAV.filter((item) => !item.roles || item.roles.some(hasRole)).map((item) => (
+              {ADMIN_NAV.filter(adminVisible).map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
                   className={cn(
                     "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
-                    pathname === item.href
+                    pathname === item.href || pathname.startsWith(item.href)
                       ? "bg-primary text-white"
                       : "text-text-muted hover:bg-surface-muted hover:text-text"
                   )}

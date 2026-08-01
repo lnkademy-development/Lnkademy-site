@@ -1,0 +1,325 @@
+export type Role =
+  | "STUDENT"
+  | "INSTRUCTOR"
+  | "INSTRUCTOR_ASSOCIATE"
+  | "AFFILIATE"
+  | "VOLUNTEER"
+  | "COMMITTEE_HEAD"
+  | "COMMITTEE_VICE_HEAD"
+  | "HEAD_OF_VOLUNTEERS"
+  | "ADMIN"
+  | "SUPER_ADMIN";
+
+export type ScopeType = "GLOBAL" | "COURSE" | "COMMITTEE";
+
+export type Action =
+  // Course
+  | "course.create"
+  | "course.edit"
+  | "course.publish"
+  | "course.unpublish"
+  | "course.archive"
+  | "course.view.draft"
+  | "course.view.byOwner"
+  // Enrollment
+  | "enrollment.create"
+  | "enrollment.approve"
+  | "enrollment.reject"
+  | "enrollment.view"
+  // Wallet
+  | "wallet.topup.request"
+  | "wallet.topup.approve"
+  | "wallet.topup.reject"
+  | "wallet.credit.admin"
+  | "wallet.view.own"
+  | "wallet.view.any"
+  // Payout
+  | "payout.request"
+  | "payout.approve"
+  | "payout.reject"
+  | "payout.process"
+  // Instructor
+  | "instructor.apply"
+  | "instructor.application.review"
+  | "instructor.analytics.view"
+  | "instructor.earnings.view"
+  | "instructor.assistant.appoint"
+  // Admin
+  | "admin.settings.edit"
+  | "admin.users.manage"
+  | "admin.audit.view"
+  | "admin.homepage.edit"
+  | "admin.sponsored.edit"
+  | "admin.promo.manage"
+  | "admin.committee.manage"
+  // Volunteer
+  | "volunteer.task.create"
+  | "volunteer.task.assign"
+  | "volunteer.task.complete"
+  | "volunteer.task.edit"
+  | "volunteer.task.delete"
+  | "volunteer.points.award"
+  | "volunteer.points.view"
+  | "committee.create"
+  | "committee.edit"
+  | "committee.delete"
+  | "committee.member.approve"
+  | "committee.member.remove"
+  | "committee.view.all"
+  | "committee.member.add"
+  | "volunteer.register"
+  | "ambassador.manage"
+  | "volunteer.certificate.issue"
+  // Notification
+  | "notification.view.own"
+  // Certificate
+  | "certificate.issue"
+  | "certificate.view.own"
+  | "certificate.verify"
+  // Discussion
+  | "discussion.message.create"
+  | "discussion.message.pin"
+  | "discussion.message.delete"
+  // Submission & Review
+  | "submission.create"
+  | "submission.view"
+  | "review.create"
+  | "review.view"
+  | "rubric.manage"
+  // Learning
+  | "lesson.read"
+  | "lesson.complete"
+  // AI
+  | "ai.assistant.use"
+  // Profile
+  | "profile.edit"
+  // Commission & Financial Policy
+  | "commission.manage"
+  | "promo.pricing.manage"
+  | "promo.purchase.create"
+  | "promo.purchase.approve"
+  | "promo.purchase.reject"
+  // Super Admin
+  | "superadmin.admin.manage"
+  | "superadmin.audit.export"
+  | "superadmin.reports.generate"
+  | "superadmin.analytics.view"
+  | "superadmin.certificates.registry"
+  | "superadmin.volunteer.oversight";
+
+export interface UserWithRoles {
+  id: string;
+  roleAssignments: {
+    role: Role;
+    scopeType: ScopeType;
+    scopeId: string | null;
+    revokedAt: Date | null;
+  }[];
+}
+
+const ROLE_HIERARCHY: Record<Role, number> = {
+  STUDENT: 0,
+  INSTRUCTOR: 1,
+  INSTRUCTOR_ASSOCIATE: 1,
+  AFFILIATE: 1,
+  VOLUNTEER: 1,
+  COMMITTEE_VICE_HEAD: 2,
+  COMMITTEE_HEAD: 3,
+  HEAD_OF_VOLUNTEERS: 4,
+  ADMIN: 5,
+  SUPER_ADMIN: 6,
+};
+
+const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType }> = {
+  "course.create": { roles: ["INSTRUCTOR"] },
+  "course.edit": { roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"], requireScope: "COURSE" },
+  "course.publish": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "course.unpublish": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "course.archive": { roles: ["INSTRUCTOR", "ADMIN", "SUPER_ADMIN"], requireScope: "COURSE" },
+  "course.view.draft": { roles: ["INSTRUCTOR", "ADMIN", "SUPER_ADMIN"] },
+  "course.view.byOwner": { roles: ["INSTRUCTOR"] },
+
+  "enrollment.create": { roles: ["STUDENT"] },
+  "enrollment.approve": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "enrollment.reject": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "enrollment.view": { roles: ["STUDENT", "INSTRUCTOR", "ADMIN", "SUPER_ADMIN"] },
+
+  "wallet.topup.request": { roles: ["STUDENT", "INSTRUCTOR", "VOLUNTEER", "AFFILIATE"] },
+  "wallet.topup.approve": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "wallet.topup.reject": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "wallet.credit.admin": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "wallet.view.own": { roles: ["STUDENT", "INSTRUCTOR", "VOLUNTEER", "AFFILIATE"] },
+  "wallet.view.any": { roles: ["ADMIN", "SUPER_ADMIN"] },
+
+  "payout.request": { roles: ["INSTRUCTOR", "AFFILIATE"] },
+  "payout.approve": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "payout.reject": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "payout.process": { roles: ["ADMIN", "SUPER_ADMIN"] },
+
+  "instructor.apply": { roles: ["STUDENT"] },
+  "instructor.application.review": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "instructor.analytics.view": { roles: ["INSTRUCTOR"] },
+  "instructor.earnings.view": { roles: ["INSTRUCTOR"] },
+  "instructor.assistant.appoint": { roles: ["INSTRUCTOR"], requireScope: "COURSE" },
+
+  "admin.settings.edit": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "admin.users.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "admin.audit.view": { roles: ["SUPER_ADMIN"] },
+  "admin.homepage.edit": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "admin.sponsored.edit": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "admin.promo.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "admin.committee.manage": { roles: ["HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
+
+  "volunteer.task.create": { roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
+  "volunteer.task.assign": { roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"], requireScope: "COMMITTEE" },
+  "volunteer.task.complete": { roles: ["VOLUNTEER"], requireScope: "COMMITTEE" },
+  "volunteer.task.edit": { roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"], requireScope: "COMMITTEE" },
+  "volunteer.task.delete": { roles: ["COMMITTEE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"], requireScope: "COMMITTEE" },
+  "volunteer.points.award": { roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
+  "volunteer.points.view": { roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
+  "committee.create": { roles: ["HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
+  "committee.edit": { roles: ["HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"], requireScope: "COMMITTEE" },
+  "committee.delete": { roles: ["HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
+  "committee.member.approve": { roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"], requireScope: "COMMITTEE" },
+  "committee.member.remove": { roles: ["COMMITTEE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"], requireScope: "COMMITTEE" },
+  "committee.view.all": { roles: ["HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
+  "committee.member.add": { roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"], requireScope: "COMMITTEE" },
+  "volunteer.register": { roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
+  "ambassador.manage": { roles: ["HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
+  "volunteer.certificate.issue": { roles: ["COMMITTEE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
+
+  "notification.view.own": { roles: ["STUDENT", "INSTRUCTOR", "VOLUNTEER", "AFFILIATE", "ADMIN", "SUPER_ADMIN"] },
+
+  "certificate.issue": { roles: ["STUDENT"] },
+  "certificate.view.own": { roles: ["STUDENT", "INSTRUCTOR", "ADMIN", "SUPER_ADMIN"] },
+  "certificate.verify": { roles: ["STUDENT", "INSTRUCTOR", "ADMIN", "SUPER_ADMIN"] },
+
+  "discussion.message.create": { roles: ["STUDENT", "INSTRUCTOR", "INSTRUCTOR_ASSOCIATE", "VOLUNTEER", "ADMIN", "SUPER_ADMIN"] },
+  "discussion.message.pin": { roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE", "ADMIN", "SUPER_ADMIN"] },
+  "discussion.message.delete": { roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE", "ADMIN", "SUPER_ADMIN"] },
+
+  "submission.create": { roles: ["STUDENT"] },
+  "submission.view": { roles: ["STUDENT", "INSTRUCTOR", "INSTRUCTOR_ASSOCIATE", "ADMIN", "SUPER_ADMIN"] },
+  "review.create": { roles: ["STUDENT", "INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
+  "review.view": { roles: ["STUDENT", "INSTRUCTOR", "INSTRUCTOR_ASSOCIATE", "ADMIN", "SUPER_ADMIN"] },
+  "rubric.manage": { roles: ["INSTRUCTOR", "ADMIN", "SUPER_ADMIN"] },
+
+  "lesson.read": { roles: ["STUDENT", "INSTRUCTOR", "INSTRUCTOR_ASSOCIATE", "ADMIN", "SUPER_ADMIN"] },
+  "lesson.complete": { roles: ["STUDENT"] },
+
+  "ai.assistant.use": { roles: ["STUDENT", "INSTRUCTOR", "INSTRUCTOR_ASSOCIATE", "ADMIN", "SUPER_ADMIN"] },
+
+  "profile.edit": { roles: ["STUDENT", "INSTRUCTOR", "INSTRUCTOR_ASSOCIATE", "VOLUNTEER", "AFFILIATE", "ADMIN", "SUPER_ADMIN"] },
+
+  "commission.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "promo.pricing.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "promo.purchase.create": { roles: ["INSTRUCTOR"] },
+  "promo.purchase.approve": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "promo.purchase.reject": { roles: ["ADMIN", "SUPER_ADMIN"] },
+
+  "superadmin.admin.manage": { roles: ["SUPER_ADMIN"] },
+  "superadmin.audit.export": { roles: ["SUPER_ADMIN"] },
+  "superadmin.reports.generate": { roles: ["SUPER_ADMIN"] },
+  "superadmin.analytics.view": { roles: ["SUPER_ADMIN"] },
+  "superadmin.certificates.registry": { roles: ["SUPER_ADMIN"] },
+  "superadmin.volunteer.oversight": { roles: ["SUPER_ADMIN"] },
+};
+
+export function can(
+  user: UserWithRoles | null,
+  action: Action,
+  resourceScope?: { type: ScopeType; id: string }
+): boolean {
+  if (!user) return false;
+
+  const activeRoles = user.roleAssignments.filter(
+    (ra) => ra.revokedAt === null
+  );
+
+  if (activeRoles.length === 0) return false;
+
+  const actionConfig = ACTION_ROLE_MAP[action];
+  if (!actionConfig) return false;
+
+  const hasMatchingRole = activeRoles.some((ra) =>
+    actionConfig.roles.includes(ra.role)
+  );
+
+  if (!hasMatchingRole) return false;
+
+  if (actionConfig.requireScope && resourceScope) {
+    const hasScope = activeRoles.some(
+      (ra) =>
+        actionConfig.roles.includes(ra.role) &&
+        ra.scopeType === resourceScope.type &&
+        (ra.scopeType === "GLOBAL" || ra.scopeId === resourceScope.id)
+    );
+    return hasScope;
+  }
+
+  if (actionConfig.requireScope && !resourceScope) {
+    const hasGlobalScope = activeRoles.some(
+      (ra) =>
+        actionConfig.roles.includes(ra.role) && ra.scopeType === "GLOBAL"
+    );
+    return hasGlobalScope;
+  }
+
+  return true;
+}
+
+export function getUserHighestRole(user: UserWithRoles): Role | null {
+  const activeRoles = user.roleAssignments.filter(
+    (ra) => ra.revokedAt === null
+  );
+
+  if (activeRoles.length === 0) return null;
+
+  let highest: Role | null = null;
+  let highestLevel = -1;
+
+  for (const ra of activeRoles) {
+    const level = ROLE_HIERARCHY[ra.role] ?? 0;
+    if (level > highestLevel) {
+      highestLevel = level;
+      highest = ra.role;
+    }
+  }
+
+  return highest;
+}
+
+export function getUserRoles(user: UserWithRoles): Role[] {
+  const activeRoles = user.roleAssignments.filter(
+    (ra) => ra.revokedAt === null
+  );
+
+  return [...new Set(activeRoles.map((ra) => ra.role))];
+}
+
+export function hasRole(user: UserWithRoles, role: Role): boolean {
+  return user.roleAssignments.some(
+    (ra) => ra.role === role && ra.revokedAt === null
+  );
+}
+
+export function hasAnyRole(user: UserWithRoles, roles: Role[]): boolean {
+  return user.roleAssignments.some(
+    (ra) => roles.includes(ra.role) && ra.revokedAt === null
+  );
+}
+
+export function isScopedTo(
+  user: UserWithRoles,
+  role: Role,
+  scopeType: ScopeType,
+  scopeId: string
+): boolean {
+  return user.roleAssignments.some(
+    (ra) =>
+      ra.role === role &&
+      ra.scopeType === scopeType &&
+      ra.scopeId === scopeId &&
+      ra.revokedAt === null
+  );
+}

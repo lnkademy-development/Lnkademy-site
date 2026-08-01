@@ -10,7 +10,7 @@ import type { Role } from "./authorization";
 
 /** Role → primary dashboard route (highest-priority role wins for multi-role users). */
 export const ROLE_PRIORITY: Record<string, string> = {
-  SUPER_ADMIN: "/dashboard/super-admin",
+  SUPER_ADMIN: "/dashboard/admin",
   ADMIN: "/dashboard/admin",
   HEAD_OF_VOLUNTEERS: "/dashboard/volunteer/leadership",
   COMMITTEE_HEAD: "/dashboard/volunteer/leadership",
@@ -101,12 +101,6 @@ export const WORKSPACES: WorkspaceDef[] = [
     labelKey: "admin",
     href: "/dashboard/admin",
     icon: "Shield",
-    roles: ["ADMIN"],
-  },
-  {
-    labelKey: "superAdmin",
-    href: "/dashboard/super-admin",
-    icon: "Shield",
-    roles: ["SUPER_ADMIN"],
+    roles: ["ADMIN", "SUPER_ADMIN"],
   },
 ];

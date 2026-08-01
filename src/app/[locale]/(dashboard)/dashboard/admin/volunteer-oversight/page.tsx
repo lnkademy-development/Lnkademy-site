@@ -9,9 +9,21 @@ import {
   Users,
   User,
   Info,
+  Trash2,
+  UserPlus,
+  UserMinus,
+  Plus,
 } from "lucide-react";
 import { getCommittees, getCommitteeById } from "@/actions/volunteer";
+import {
+  listCommitteesWithHeads,
+  appointHeadOfVolunteers,
+  removeHeadOfVolunteers,
+  createCommitteeForSuperAdmin,
+  deleteCommitteeForSuperAdmin,
+} from "@/actions/super-admin";
 import { useTranslations } from "next-intl";
+import { usePermission } from "@/lib/hooks";
 
 interface CommitteeData {
   id: string;
@@ -37,14 +49,28 @@ interface CommitteeDetail extends CommitteeData {
   }[];
 }
 
+interface HeadOfVolunteers {
+  id: string;
+  userId: string;
+  user: { id: string; name: string; email: string };
+}
+
 export default function VolunteerOversightPage() {
   const t = useTranslations("dashboard.admin");
+  const { can, ready } = usePermission();
   const [committees, setCommittees] = useState<CommitteeData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<CommitteeDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+
+  const [headOfVolunteers, setHeadOfVolunteers] = useState<HeadOfVolunteers | null>(null);
+  const [showCommitteeForm, setShowCommitteeForm] = useState(false);
+  const [committeeForm, setCommitteeForm] = useState({ name: "", description: "" });
+  const [appointUserId, setAppointUserId] = useState("");
+
+  const isSuperAdmin = ready && can("admin.audit.view");
 
   useEffect(() => {
     (async () => {
@@ -58,6 +84,24 @@ export default function VolunteerOversightPage() {
       }
     })();
   }, []);
+
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    listCommitteesWithHeads()
+      .then((data) => {
+        setHeadOfVolunteers(data.headOfVolunteers as HeadOfVolunteers | null);
+      })
+      .catch(() => {});
+  }, [isSuperAdmin]);
+
+  const refreshCommittees = async () => {
+    const data = await getCommittees();
+    setCommittees(data as CommitteeData[]);
+    if (isSuperAdmin) {
+      const heads = await listCommitteesWithHeads();
+      setHeadOfVolunteers(heads.headOfVolunteers as HeadOfVolunteers | null);
+    }
+  };
 
   const handleExpand = async (id: string) => {
     if (expandedId === id) {
@@ -74,6 +118,54 @@ export default function VolunteerOversightPage() {
       setError(String(e));
     } finally {
       setDetailLoading(false);
+    }
+  };
+
+  const handleCreateCommittee = async () => {
+    try {
+      setError(null);
+      await createCommitteeForSuperAdmin(committeeForm.name, committeeForm.description);
+      await refreshCommittees();
+      setShowCommitteeForm(false);
+      setCommitteeForm({ name: "", description: "" });
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const handleDeleteCommittee = async (id: string) => {
+    if (!confirm("Delete this committee?")) return;
+    try {
+      setError(null);
+      await deleteCommitteeForSuperAdmin(id);
+      await refreshCommittees();
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const handleAppointHead = async () => {
+    if (!appointUserId.trim()) return;
+    try {
+      setError(null);
+      await appointHeadOfVolunteers(appointUserId.trim());
+      const data = await listCommitteesWithHeads();
+      setHeadOfVolunteers(data.headOfVolunteers as HeadOfVolunteers | null);
+      setAppointUserId("");
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const handleRemoveHead = async () => {
+    if (!headOfVolunteers) return;
+    if (!confirm("Remove Head of Volunteers?")) return;
+    try {
+      setError(null);
+      await removeHeadOfVolunteers(headOfVolunteers.id);
+      setHeadOfVolunteers(null);
+    } catch (e) {
+      setError(String(e));
     }
   };
 
@@ -112,6 +204,86 @@ export default function VolunteerOversightPage() {
         </div>
       )}
 
+      {isSuperAdmin && (
+        <div className="mb-6 space-y-4">
+          <div className="bg-surface border border-border rounded-xl p-6">
+            <h2 className="font-semibold text-text mb-4">Head of Volunteers</h2>
+            {headOfVolunteers ? (
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="font-medium text-text">{headOfVolunteers.user.name ?? "N/A"}</div>
+                  <div className="text-sm text-text-muted">{headOfVolunteers.user.email}</div>
+                </div>
+                <button
+                  onClick={handleRemoveHead}
+                  className="flex items-center gap-1 px-3 py-1.5 bg-red-600 text-white rounded-lg text-sm"
+                >
+                  <UserMinus className="w-4 h-4" /> Remove
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-end gap-3">
+                <div className="flex-1">
+                  <label className="text-xs text-text-muted">User ID to appoint</label>
+                  <input
+                    type="text"
+                    value={appointUserId}
+                    onChange={(e) => setAppointUserId(e.target.value)}
+                    placeholder="Enter user ID"
+                    className="block w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm mt-1"
+                  />
+                </div>
+                <button
+                  onClick={handleAppointHead}
+                  className="flex items-center gap-1 px-4 py-2 bg-primary text-white rounded-lg text-sm"
+                >
+                  <UserPlus className="w-4 h-4" /> Appoint
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between">
+            <h2 className="font-semibold text-text">Committees Management</h2>
+            <button
+              onClick={() => setShowCommitteeForm(!showCommitteeForm)}
+              className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm"
+            >
+              <Plus className="w-4 h-4" /> New Committee
+            </button>
+          </div>
+
+          {showCommitteeForm && (
+            <div className="bg-surface border border-border rounded-xl p-4 flex gap-3 items-end flex-wrap">
+              <div className="flex-1 min-w-[200px]">
+                <label className="text-xs text-text-muted">Name</label>
+                <input
+                  type="text"
+                  value={committeeForm.name}
+                  onChange={(e) => setCommitteeForm({ ...committeeForm, name: e.target.value })}
+                  className="block w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm mt-1"
+                />
+              </div>
+              <div className="flex-1 min-w-[200px]">
+                <label className="text-xs text-text-muted">Description</label>
+                <input
+                  type="text"
+                  value={committeeForm.description}
+                  onChange={(e) => setCommitteeForm({ ...committeeForm, description: e.target.value })}
+                  className="block w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm mt-1"
+                />
+              </div>
+              <button onClick={handleCreateCommittee} className="px-4 py-2 bg-green-600 text-white rounded-lg text-sm">
+                Create
+              </button>
+              <button onClick={() => setShowCommitteeForm(false)} className="px-4 py-2 border border-border rounded-lg text-sm">
+                Cancel
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {committees.length === 0 ? (
         <div className="text-center py-20">
           <Users className="w-12 h-12 text-text-muted mx-auto mb-3" />
@@ -124,54 +296,65 @@ export default function VolunteerOversightPage() {
               key={committee.id}
               className="bg-surface border border-border rounded-lg overflow-hidden"
             >
-              <button
-                onClick={() => handleExpand(committee.id)}
-                className="w-full text-left p-6 hover:bg-surface-muted transition-colors"
-              >
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <h3 className="font-semibold text-text">{committee.name}</h3>
-                    {committee.description && (
-                      <p className="text-sm text-text-muted mt-1">
-                        {committee.description}
-                      </p>
-                    )}
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4 text-sm">
-                      <div>
-                        <p className="text-text-muted text-xs">{t("head")}</p>
-                        <p className="text-text">
-                          {committee.head?.name ?? t("none")}
+              <div className="flex items-start">
+                <button
+                  onClick={() => handleExpand(committee.id)}
+                  className="flex-1 w-full text-left p-6 hover:bg-surface-muted transition-colors"
+                >
+                  <div className="flex items-start justify-between">
+                    <div className="flex-1">
+                      <h3 className="font-semibold text-text">{committee.name}</h3>
+                      {committee.description && (
+                        <p className="text-sm text-text-muted mt-1">
+                          {committee.description}
                         </p>
-                      </div>
-                      <div>
-                        <p className="text-text-muted text-xs">{t("viceHead")}</p>
-                        <p className="text-text">
-                          {committee.viceHead?.name ?? t("none")}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-text-muted text-xs">{t("members")}</p>
-                        <p className="text-text">
-                          {committee._count.members}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-text-muted text-xs">{t("tasks")}</p>
-                        <p className="text-text">
-                          {committee._count.tasks}
-                        </p>
+                      )}
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4 text-sm">
+                        <div>
+                          <p className="text-text-muted text-xs">{t("head")}</p>
+                          <p className="text-text">
+                            {committee.head?.name ?? t("none")}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-text-muted text-xs">{t("viceHead")}</p>
+                          <p className="text-text">
+                            {committee.viceHead?.name ?? t("none")}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-text-muted text-xs">{t("members")}</p>
+                          <p className="text-text">
+                            {committee._count.members}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-text-muted text-xs">{t("tasks")}</p>
+                          <p className="text-text">
+                            {committee._count.tasks}
+                          </p>
+                        </div>
                       </div>
                     </div>
+                    <div className="ml-4 mt-1 text-text-muted">
+                      {expandedId === committee.id ? (
+                        <ChevronUp className="w-5 h-5" />
+                      ) : (
+                        <ChevronDown className="w-5 h-5" />
+                      )}
+                    </div>
                   </div>
-                  <div className="ml-4 mt-1 text-text-muted">
-                    {expandedId === committee.id ? (
-                      <ChevronUp className="w-5 h-5" />
-                    ) : (
-                      <ChevronDown className="w-5 h-5" />
-                    )}
-                  </div>
-                </div>
-              </button>
+                </button>
+                {isSuperAdmin && (
+                  <button
+                    onClick={() => handleDeleteCommittee(committee.id)}
+                    className="p-4 text-red-600 hover:text-red-800 self-start"
+                    title="Delete committee"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
 
               {expandedId === committee.id && (
                 <div className="border-t border-border px-6 py-4 bg-surface-muted">

@@ -21,7 +21,7 @@ import {
 import { getAdminDashboardStats } from "@/actions/admin";
 import { queryAuditLogs } from "@/actions/audit-viewer";
 import { formatPrice } from "@/lib/format";
-import { useUserRoles } from "@/lib/hooks";
+import { usePermission } from "@/lib/hooks";
 import { TiltCard } from "@/components/dashboard/tilt-card";
 import { HealthIndicator } from "@/components/dashboard/health-indicator";
 import { ActivityFeed } from "@/components/dashboard/activity-feed";
@@ -55,8 +55,8 @@ export default function AdminHomePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const userRoles = useUserRoles();
-  const isSuperAdmin = userRoles.some((ra) => ra.role === "SUPER_ADMIN");
+  const { can, ready } = usePermission();
+  const isSuperAdmin = ready && can("admin.audit.view");
 
   useEffect(() => {
     setLoading(true);
@@ -320,6 +320,56 @@ export default function AdminHomePage() {
                 >
                   <Activity className="w-5 h-5 text-primary" />
                   <span className="text-sm font-medium text-text">Audit Log</span>
+                  <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
+                </Link>
+              )}
+              {isSuperAdmin && (
+                <Link
+                  href="/dashboard/admin/admin-management"
+                  className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+                >
+                  <Shield className="w-5 h-5 text-primary" />
+                  <span className="text-sm font-medium text-text">Admin Management</span>
+                  <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
+                </Link>
+              )}
+              {isSuperAdmin && (
+                <Link
+                  href="/dashboard/admin/financial-policy"
+                  className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+                >
+                  <DollarSign className="w-5 h-5 text-primary" />
+                  <span className="text-sm font-medium text-text">Financial Policy</span>
+                  <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
+                </Link>
+              )}
+              {isSuperAdmin && (
+                <Link
+                  href="/dashboard/admin/reports"
+                  className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+                >
+                  <FileText className="w-5 h-5 text-primary" />
+                  <span className="text-sm font-medium text-text">Reports</span>
+                  <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
+                </Link>
+              )}
+              {isSuperAdmin && (
+                <Link
+                  href="/dashboard/admin/analytics"
+                  className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+                >
+                  <TrendingUp className="w-5 h-5 text-primary" />
+                  <span className="text-sm font-medium text-text">Analytics</span>
+                  <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
+                </Link>
+              )}
+              {can("wallet.credit.admin") && (
+                <Link
+                  href="/dashboard/admin/direct-credit"
+                  className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+                >
+                  <DollarSign className="w-5 h-5 text-primary" />
+                  <span className="text-sm font-medium text-text">Wallet Funding</span>
                   <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
                 </Link>
               )}

@@ -1,5 +1,5 @@
 # LNKADEMY — TODO.md
-**Last updated:** 2026-07-31 (Phase 4 — Dashboard access audit + profile page fixes)  
+**Last updated:** 2026-08-01 (2nd — HIGH regression: mass 404s = stale `.next` build cache; clean rebuild repaired, no source change)  
 
 ---
 
@@ -693,6 +693,19 @@
 - [x] `/u/superadmin`, `/u/dodnew1785515245`, `/u/demo-student` → 200; owner `/instructors/[id]` → 200 with Edit/Share buttons (was 500)
 - [x] `tsc --noEmit` exit 0; `next build` passes (144 pages)
 - [x] Docs synced (CHANGELOG.md, PROJECT_MAP.md, TODO.md)
+
+## Phase 4 follow-up — Three Admin Symptoms Live Verification + Profile-Edit Bug (COMPLETE 2026-08-01)
+
+- [x] **STEP 0 route inventory (complete)**: single canonical dashboard tree `src/app/[locale]/(dashboard)/dashboard/**`; no `src/app/dashboard/**` or `src/app/admin/**` duplicate; all three Admin features correctly scoped under `dashboard/admin/**`; layouts/guards, routes.ts, sidebar/header links correct; **no dead routes, no orphaned files → STEP 1 (move/rebuild) is a no-op**
+- [x] **Live verification with real seeded data (headless Chrome as ADMIN)**: seeded 1 pending top-up (500 EGP), 1 PENDING_REVIEW course, 1 pending instructor application; dashboard "3 items need attention"; queue lists all 3 with enabled Approve/Publish buttons
+- [x] Top-up approved → `APPROVED`, wallet 150→650 (+500), ledger `TOP_UP +500 balanceAfter 650`, `topup_approved` notification
+- [x] Course published → `PUBLISHED` + `publishedAt`, audit `course.publish`
+- [x] Application approved → INSTRUCTOR role granted (GLOBAL), `InstructorProfile` auto-created, notification + audit
+- [x] **BUG-C (real) fixed**: `updateMyProfile` instructor-first if/else wrote student-profile edits to an *orphaned* `InstructorProfile` (student@lnkademy.com's INSTRUCTOR role was revoked 2026-07-31 but row persists). Fix: `profileType` enum in `updateProfileSchema`; `updateMyProfile` routes by `profileType` (legacy heuristic retained when omitted); `getMyProfile(profileType?)` filters; `profile-actions.tsx` passes `profileType`
+- [x] Live re-verified both paths: student edit → `PublicProfile.bio` (renders under "About"); instructor legacy save → `InstructorProfile.bio`
+- [x] Per-role landing re-verified on consolidated routes (super/admin/instructor/student) + cross-scope guard bounces
+- [x] `tsc --noEmit` exit 0; `next build` exit 0
+- [x] Test data cleaned (seeded course deleted, bios restored; approved rows + audit/notifications kept as fixtures); docs synced
 
 ## Open Questions (from Architecture Plan)
 

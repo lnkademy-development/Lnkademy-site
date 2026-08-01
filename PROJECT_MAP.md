@@ -1,6 +1,6 @@
 # LNKADEMY — PROJECT_MAP.md
-**Last updated:** 2026-07-31 (Dashboard access + profile 404/500 fix — role data cleanup, `PublicProfile` auto-creation, `ProfileActions` useSession removal)
 
+**Last updated:** 2026-08-01 (2nd — mass-404 incident: stale `.next` cache repaired with clean rebuild; `proxy.ts` + route tree verified intact)
 ---
 
 ## [TECH_STACK]
@@ -473,6 +473,10 @@ See `ARCHITECTURE_PLAN.md` Section 2 for full Prisma schema specification.
   - **Role data cleanup**: demo `student@lnkademy.com` returned to `STUDENT + ADMIN` (test-granted `INSTRUCTOR` revoked, audited `role.revoke`); it was the source of the "student account seeing Instructor+Admin scopes" report (multi-role is a designed feature — workspace switcher / `ROLE_PRIORITY`).
   - **`/u/[username]` 404 fixed**: `completeSignUp` now auto-creates `PublicProfile` (bio `""`, `visible true`); all 7 existing users backfilled. Every account's header Profile link now resolves (previously 404 when `PublicProfile` was only created lazily on first profile edit).
   - **`/instructors/[id]` owner 500 fixed**: `ProfileActions` no longer calls better-auth `useSession()` (which crashed in the Turbopack SSR bundle with `Cannot read properties of null (reading 'useRef')` in `better-auth/react` `react-store`); `isOwner` is now passed as a prop from the server pages. Fixed in dev + production.
+- 2026-08-01 (3 Admin symptoms live verification + profile-edit routing bug):
+  - **STEP 0 inventory (complete)**: single canonical dashboard tree `src/app/[locale]/(dashboard)/dashboard/**`; no misplaced/duplicate/orphaned dashboard code; the three Admin features (unified approval queue `/dashboard/admin/approval-queue` [+`[type]/[id]` details], admin profile, course review/publish under `/dashboard/admin/courses`) all correctly Admin-scoped with verified guards and links.
+  - **Approval actions & course review queue verified live end-to-end** (were previously unverifiable — all queues empty): seeded pending top-up → approved → wallet 150→650 + ledger `TOP_UP +500 balanceAfter 650` + `topup_approved` notification; PENDING_REVIEW course → published → `PUBLISHED` + `publishedAt` + audit `course.publish`; pending instructor application → approved → INSTRUCTOR role granted (GLOBAL) + `InstructorProfile` auto-created + notification + audit.
+  - **BUG-C fixed (profile-edit routing)**: `updateMyProfile` instructor-first if/else wrote student edits to an orphaned `InstructorProfile` (student@lnkademy.com still holds the row after its INSTRUCTOR role was revoked 2026-07-31). `updateProfileSchema` now takes optional `profileType` ("student"|"instructor"); `updateMyProfile`/`getMyProfile` route by it (legacy heuristic retained when omitted); `profile-actions.tsx` passes it from the modal. Live-verified: student edit writes `PublicProfile.bio`; instructor legacy path still writes `InstructorProfile.bio`.
 - Build: zero errors (68 routes)
 
 ### Role→Route Mapping Consolidation (COMPLETE)
