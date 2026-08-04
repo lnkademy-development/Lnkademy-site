@@ -15,6 +15,24 @@ export const adminCreditSchema = z.object({
   message: "Amount cannot be zero",
 });
 
+export const bulkRecipientSchema = z
+  .object({
+    userId: z.string().min(1),
+    amount: z.number(),
+  })
+  .refine((r) => r.amount !== 0, {
+    message: "Amount cannot be zero",
+    path: ["amount"],
+  });
+
+export const bulkAdminCreditSchema = z.object({
+  recipients: z
+    .array(bulkRecipientSchema)
+    .min(1, "At least one recipient is required")
+    .max(100, "Maximum 100 recipients per batch"),
+  reason: z.string().min(1, "Reason is required").max(500),
+});
+
 export const approveTopUpSchema = z.object({
   topUpRequestId: z.string().min(1),
 });
@@ -85,6 +103,7 @@ export const issueCertificateSchema = z.object({
 
 export type TopUpRequestInput = z.infer<typeof topUpRequestSchema>;
 export type AdminCreditInput = z.infer<typeof adminCreditSchema>;
+export type BulkAdminCreditInput = z.infer<typeof bulkAdminCreditSchema>;
 export type EnrollCourseInput = z.infer<typeof enrollCourseSchema>;
 export type RequestPayoutInput = z.infer<typeof requestPayoutSchema>;
 export type CreatePromoCodeInput = z.infer<typeof createPromoCodeSchema>;

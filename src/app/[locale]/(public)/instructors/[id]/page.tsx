@@ -101,6 +101,7 @@ export default async function InstructorProfilePage(props: InstructorPageProps) 
         user={data.user}
         profile={data.profile}
         stats={data.stats}
+        badgeStanding={data.badgeStanding}
         courses={data.courses}
         sections={sections}
         theme={theme}

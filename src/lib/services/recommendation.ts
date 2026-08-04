@@ -1,6 +1,13 @@
 import { db } from "@/lib/db";
+import {
+  getInstructorBadgeWeight,
+  getInstructorStandingScoreMap,
+} from "@/lib/services/badges";
 
 // ─── Scoring Weights ────────────────────────────────────
+// The instructor-standing weight (admin-tunable via PlatformSetting
+// `instructor_badge_weight`) scales the four classic components down so the
+// composite stays in [0, 1]: composite = (1-w) * classic + w * standing.
 const WEIGHT_CATEGORY_AFFINITY = 0.35;
 const WEIGHT_RECENCY = 0.25;
 const WEIGHT_COMPLETION = 0.20;
@@ -62,10 +69,18 @@ export async function computeRecommendationScores(userId: string) {
       enrolledCount: true,
       averageRating: true,
       createdAt: true,
+      instructorId: true,
     },
   });
 
   if (candidateCourses.length === 0) return [];
+
+  // 3b. Instructor standing (badge-based) for the candidates' instructors,
+  // normalized to [0,1] and weighted by the admin-tunable setting.
+  const standingWeight = await getInstructorBadgeWeight();
+  const instructorStandingMap = await getInstructorStandingScoreMap(
+    candidateCourses.map((c) => c.instructorId)
+  );
 
   // 4. Compute scores for each candidate
   const scores: Array<{
@@ -74,6 +89,7 @@ export async function computeRecommendationScores(userId: string) {
     recencyScore: number;
     completionSignal: number;
     popularityScore: number;
+    instructorStanding: number;
     compositeScore: number;
   }> = [];
 
@@ -112,12 +128,20 @@ export async function computeRecommendationScores(userId: string) {
     // Popularity: normalized enrollment count
     const popularityScore = course.enrolledCount / maxEnrolled;
 
-    // Composite score
-    const compositeScore =
+    // Instructor standing: badge-based reputation signal (normalized 0..1)
+    const instructorStanding =
+      instructorStandingMap.get(course.instructorId) ?? 0;
+
+    // Composite score (classic components scaled by (1 - standing weight),
+    // standing weighted by the admin-tunable `instructor_badge_weight`)
+    const classicScore =
       WEIGHT_CATEGORY_AFFINITY * categoryAffinity +
       WEIGHT_RECENCY * recencyScore +
       WEIGHT_COMPLETION * completionSignal +
       WEIGHT_POPULARITY * popularityScore;
+
+    const compositeScore =
+      (1 - standingWeight) * classicScore + standingWeight * instructorStanding;
 
     scores.push({
       courseId: course.id,
@@ -125,6 +149,7 @@ export async function computeRecommendationScores(userId: string) {
       recencyScore,
       completionSignal,
       popularityScore,
+      instructorStanding,
       compositeScore,
     });
   }
@@ -157,6 +182,7 @@ export async function recomputeAndPersistScores(userId: string) {
       recencyScore: s.recencyScore,
       completionSignal: s.completionSignal,
       popularityScore: s.popularityScore,
+      instructorStanding: s.instructorStanding,
       compositeScore: s.compositeScore,
       computedAt: now,
     })),
@@ -193,6 +219,7 @@ export async function getRecommendedCourses(
       recencyScore: s.recencyScore,
       completionSignal: s.completionSignal,
       popularityScore: s.popularityScore,
+      instructorStanding: s.instructorStanding,
     },
   }));
 }

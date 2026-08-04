@@ -93,12 +93,6 @@ export function SearchHero({ categories }: { categories?: CategoryData[] }) {
           {t('homepage.hero.cta')}
           <ArrowRight className="w-4 h-4" />
         </Link>
-        <Link
-          href="/for-instructors"
-          className="px-8 py-3 bg-white/10 text-white border border-white/30 rounded-lg font-semibold hover:bg-white/20 transition-colors"
-        >
-          {t('homepage.hero.ctaInstructor')}
-        </Link>
       </div>
     </section>
   );

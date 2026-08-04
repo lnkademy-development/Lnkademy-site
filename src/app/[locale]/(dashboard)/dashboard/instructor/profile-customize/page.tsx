@@ -32,10 +32,13 @@ import {
   ALLOWED_FONTS,
   DEFAULT_SECTIONS,
   DEFAULT_PROFILE_THEME,
+  SECTION_LAYOUTS,
   type ProfileSection,
   type ProfileTheme,
 } from "@/lib/validations/profile-layout";
 import { getMyProfile, updateMyProfile, type MyProfileData } from "@/actions/profile";
+import { CustomHtmlSandbox } from "@/components/instructor/custom-html-sandbox";
+import { sanitizeCustomHtml, sanitizeCss } from "@/lib/sanitize/custom-html";
 
 function updateTheme(
   setTheme: React.Dispatch<React.SetStateAction<ProfileTheme>>,
@@ -51,17 +54,67 @@ const SECTION_DESCRIPTIONS: Record<string, string> = {};
 const SECTION_ICONS: Record<string, string> = {
   hero: "🎨",
   stats: "📊",
+  badges: "🏅",
   bio: "📝",
   courses: "📚",
   social: "🔗",
   testimonials: "💬",
   faq: "❓",
   why_learn: "🎓",
+  custom_html: "🧩",
 };
 
-const ALL_TYPES = ["hero", "stats", "bio", "courses", "social", "testimonials", "faq", "why_learn"] as const;
-const CONTENT_TYPES = ["hero", "stats", "bio", "courses", "social"] as const;
-const CUSTOM_TYPES = ["testimonials", "faq", "why_learn"] as const;
+const ALL_TYPES = ["hero", "stats", "badges", "bio", "courses", "social", "testimonials", "faq", "why_learn", "custom_html"] as const;
+const CONTENT_TYPES = ["hero", "stats", "badges", "bio", "courses", "social"] as const;
+const CUSTOM_TYPES = ["testimonials", "faq", "why_learn", "custom_html"] as const;
+
+const CUSTOM_HTML_TEMPLATES = [
+  {
+    key: "blank",
+    label: "Blank",
+    html: "",
+    css: "",
+  },
+  {
+    key: "badges",
+    label: "Award badges",
+    html: `<div class="badges">
+  <div class="badge">🏆 Top Rated</div>
+  <div class="badge">🎓 500+ Students</div>
+  <div class="badge">⭐ 4.9 Average</div>
+</div>`,
+    css: `.badges{display:flex;gap:12px;flex-wrap:wrap}
+.badge{background:#1a3a8f;color:#fff;padding:14px 20px;border-radius:12px;font-weight:600;font-size:15px;box-shadow:0 4px 12px rgba(26,58,143,.25)}`,
+  },
+  {
+    key: "contact",
+    label: "Contact card",
+    html: `<div class="card">
+  <h3>Get in touch</h3>
+  <p>Questions about my courses or mentorship? I usually reply within 24 hours.</p>
+  <a class="btn" href="mailto:me@example.com">Send an email</a>
+</div>`,
+    css: `.card{background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:24px;text-align:center;font-family:inherit}
+.card h3{margin:0 0 8px;font-size:18px;color:#0f172a}
+.card p{margin:0 0 16px;font-size:14px;color:#64748b;line-height:1.5}
+.btn{display:inline-block;background:#1a3a8f;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;font-size:14px}`,
+  },
+  {
+    key: "feature-grid",
+    label: "Feature grid",
+    html: `<div class="grid">
+  <div class="item"><h4>Project-based</h4><p>Build real apps while you learn.</p></div>
+  <div class="item"><h4>Lifetime access</h4><p>Revisit every lesson anytime.</p></div>
+  <div class="item"><h4>Community</h4><p>Learn with thousands of peers.</p></div>
+</div>`,
+    css: `.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
+.item{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:18px}
+.item h4{margin:0 0 6px;font-size:16px;color:#0f172a}
+.item p{margin:0;font-size:13px;color:#64748b}`,
+  },
+];
+
+type CustomHtmlTemplateKey = (typeof CUSTOM_HTML_TEMPLATES)[number]["key"];
 
 function ThemeColorPicker({
   label,
@@ -329,6 +382,125 @@ function CustomSectionEditor({
   return null;
 }
 
+function CustomHtmlEditor({
+  section,
+  onUpdate,
+  t,
+}: {
+  section: ProfileSection;
+  onUpdate: (data: ProfileSection["data"]) => void;
+  t: (key: string, values?: Record<string, string | number>) => string;
+}) {
+  const existing =
+    section.data && "html" in section.data
+      ? (section.data as { type: "custom_html"; html: string; css: string; height: number })
+      : null;
+  const [html, setHtml] = useState(existing?.html ?? "");
+  const [css, setCss] = useState(existing?.css ?? "");
+  const [height, setHeight] = useState(existing?.height ?? 400);
+  const [previewKey, setPreviewKey] = useState(0);
+
+  const pushUpdate = (nextHtml: string, nextCss: string, nextHeight: number) => {
+    onUpdate({ type: "custom_html", html: nextHtml, css: nextCss, height: nextHeight });
+  };
+
+  const applyTemplate = (key: string) => {
+    const template = CUSTOM_HTML_TEMPLATES.find((tpl) => tpl.key === key);
+    if (!template) return;
+    setHtml(template.html);
+    setCss(template.css);
+    pushUpdate(template.html, template.css, height);
+  };
+
+  return (
+    <div className="mt-3 space-y-3">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <select
+          value=""
+          onChange={(e) => e.target.value && applyTemplate(e.target.value)}
+          className="px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm"
+        >
+          <option value="">{t("customHtmlStartFromTemplate")}</option>
+          {CUSTOM_HTML_TEMPLATES.map((tpl) => (
+            <option key={tpl.key} value={tpl.key}>
+              {tpl.label}
+            </option>
+          ))}
+        </select>
+        <label className="flex items-center gap-2 text-xs text-text-muted">
+          {t("customHtmlHeight")}
+          <input
+            type="number"
+            min={100}
+            max={2000}
+            step={20}
+            value={height}
+            onChange={(e) => {
+              const h = Math.min(2000, Math.max(100, Number(e.target.value) || 400));
+              setHeight(h);
+              pushUpdate(html, css, h);
+            }}
+            className="w-20 px-2 py-1 border border-border rounded bg-surface text-text text-sm"
+          />
+        </label>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <div className="space-y-2">
+          <div>
+            <p className="text-xs font-medium text-text-muted mb-1">{t("customHtmlHtml")}</p>
+            <textarea
+              value={html}
+              onChange={(e) => {
+                setHtml(e.target.value);
+                pushUpdate(e.target.value, css, height);
+              }}
+              rows={16}
+              spellCheck={false}
+              className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm font-mono resize-y"
+            />
+          </div>
+          <div>
+            <p className="text-xs font-medium text-text-muted mb-1">{t("customHtmlCss")}</p>
+            <textarea
+              value={css}
+              onChange={(e) => {
+                setCss(e.target.value);
+                pushUpdate(html, e.target.value, height);
+              }}
+              rows={10}
+              spellCheck={false}
+              className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm font-mono resize-y"
+            />
+          </div>
+        </div>
+
+        <div className="min-w-0">
+          <div className="flex items-center justify-between mb-1">
+            <p className="text-xs font-medium text-text-muted">{t("customHtmlPreview")}</p>
+            <button
+              onClick={() => setPreviewKey((k) => k + 1)}
+              className="text-[11px] text-primary hover:text-primary/80"
+            >
+              {t("customHtmlRefreshPreview")}
+            </button>
+          </div>
+          <div className="border border-border rounded-lg overflow-hidden bg-white">
+            <CustomHtmlSandbox
+              key={previewKey}
+              html={sanitizeCustomHtml(html)}
+              css={sanitizeCss(css)}
+              height={height}
+            />
+          </div>
+        </div>
+      </div>
+
+      <p className="text-[11px] text-text-muted">{t("customHtmlHint")}</p>
+    </div>
+  );
+}
+
 export default function ProfileCustomizePage() {
   const tc = useTranslations("dashboard.instructor") as unknown as (key: string, values?: Record<string, string | number>) => string;
   const [config, setConfig] = useState<ProfileLayoutConfig | null>(null);
@@ -415,6 +587,8 @@ export default function ProfileCustomizePage() {
       newSection.data = { type: "faq", items: [] };
     } else if (newSectionType === "why_learn") {
       newSection.data = { type: "why_learn", heading: tc("sectionLabels.why_learn"), points: [] };
+    } else if (newSectionType === "custom_html") {
+      newSection.data = { type: "custom_html", html: "", css: "", height: 400 };
     }
     setSections([...sections, newSection]);
     setNewSectionType("");
@@ -592,12 +766,47 @@ export default function ProfileCustomizePage() {
             {/* Section Editors */}
             {sections.map((section) => {
               const type = section.type;
-              if (CUSTOM_TYPES.includes(type as typeof CUSTOM_TYPES[number])) {
+              if (type === "custom_html") {
                 return (
                   <div key={`editor-${section.id}`} className="ml-8 mt-2 mb-2">
                     <p className="text-xs font-medium text-text-muted mb-1">
                       {tc("editLabel")}: {section.title}
                     </p>
+                    <CustomHtmlEditor
+                      section={section}
+                      onUpdate={(data) => updateSectionData(section.id, data)}
+                      t={tc}
+                    />
+                  </div>
+                );
+              }
+              if (CUSTOM_TYPES.includes(type as typeof CUSTOM_TYPES[number])) {
+                return (
+                  <div key={`editor-${section.id}`} className="ml-8 mt-2 mb-2">
+                    <div className="flex items-center gap-2 flex-wrap mb-1">
+                      <p className="text-xs font-medium text-text-muted">
+                        {tc("editLabel")}: {section.title}
+                      </p>
+                      {type === "testimonials" && (
+                        <select
+                          value={section.layout ?? "default"}
+                          onChange={(e) =>
+                            setSections((prev) =>
+                              prev.map((s) =>
+                                s.id === section.id ? { ...s, layout: e.target.value as ProfileSection["layout"] } : s,
+                              ),
+                            )
+                          }
+                          className="px-2 py-1 border border-border rounded bg-surface text-text text-xs"
+                        >
+                          {SECTION_LAYOUTS.map((layout) => (
+                            <option key={layout} value={layout}>
+                              {tc(`sectionLayouts.${layout}`)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
                     <CustomSectionEditor
                       section={section}
                       onUpdate={(data) => updateSectionData(section.id, data)}
@@ -609,9 +818,30 @@ export default function ProfileCustomizePage() {
               if (CONTENT_TYPES.includes(type as typeof CONTENT_TYPES[number])) {
                 return (
                   <div key={`note-${section.id}`} className="ml-8 mt-1 mb-1">
-                    <p className="text-[11px] text-text-muted">
-                      {tc("editContentInProfileCard")}
-                    </p>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-[11px] text-text-muted">
+                        {tc("editContentInProfileCard")}
+                      </p>
+                      {(type === "stats" || type === "bio" || type === "testimonials") && (
+                        <select
+                          value={section.layout ?? "default"}
+                          onChange={(e) =>
+                            setSections((prev) =>
+                              prev.map((s) =>
+                                s.id === section.id ? { ...s, layout: e.target.value as ProfileSection["layout"] } : s,
+                              ),
+                            )
+                          }
+                          className="px-2 py-1 border border-border rounded bg-surface text-text text-xs"
+                        >
+                          {SECTION_LAYOUTS.map((layout) => (
+                            <option key={layout} value={layout}>
+                              {tc(`sectionLayouts.${layout}`)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
                   </div>
                 );
               }

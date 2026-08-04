@@ -12,6 +12,7 @@ import {
   Edit,
   Star,
   DollarSign,
+  Megaphone,
 } from "lucide-react";
 import { getMyCourses } from "@/actions/instructor";
 import { useTranslations } from "next-intl";
@@ -124,13 +125,22 @@ export default function InstructorCoursesPage() {
                   </span>
                 </div>
               </div>
-              <Link
-                href={`/dashboard/instructor/courses/${course.id}`}
-                className="flex items-center gap-2 px-3 py-2 border border-border rounded-lg text-sm text-text hover:bg-surface-muted transition-colors"
-              >
-                <Edit className="w-4 h-4" />
-                {t("manage")}
-              </Link>
+              <div className="flex items-center gap-2">
+                <Link
+                  href={`/dashboard/instructor/courses/${course.id}`}
+                  className="flex items-center gap-2 px-3 py-2 border border-border rounded-lg text-sm text-text hover:bg-surface-muted transition-colors"
+                >
+                  <Edit className="w-4 h-4" />
+                  {t("manage")}
+                </Link>
+                <Link
+                  href={`/dashboard/instructor/advertising/new?course=${course.id}`}
+                  className="flex items-center gap-2 px-3 py-2 border border-primary/40 bg-primary/5 rounded-lg text-sm text-primary hover:bg-primary/10 transition-colors"
+                >
+                  <Megaphone className="w-4 h-4" />
+                  {t("advertiseCourse")}
+                </Link>
+              </div>
             </div>
           ))}
         </div>

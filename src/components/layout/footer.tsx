@@ -1,9 +1,60 @@
 import Link from "next/link";
 import { Globe } from "lucide-react";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
+import { getSiteFooter } from "@/actions/site-pages";
+import { NewsletterForm } from "@/components/site/newsletter-form";
+
+interface FooterColumn {
+  title: string;
+  links: { label: string; href: string; external: boolean }[];
+}
 
 export async function Footer() {
   const t = await getTranslations("footer");
+  const locale = await getLocale();
+  const footer = await getSiteFooter(locale);
+
+  let columns: FooterColumn[];
+  if (footer && footer.groups.length > 0) {
+    columns = footer.groups
+      .filter((g) => g.links.length > 0)
+      .map((g) => ({
+        title: g.title,
+        links: g.links.map((l) => ({ label: l.label, href: l.href, external: l.external })),
+      }));
+  } else {
+    columns = [
+      {
+        title: t("categories"),
+        links: [
+          { label: t("webDevelopment"), href: "/courses?category=web-development", external: false },
+          { label: t("mobileDevelopment"), href: "/courses?category=mobile-development", external: false },
+          { label: t("dataScience"), href: "/courses?category=data-science", external: false },
+          { label: t("cybersecurity"), href: "/courses?category=ciberseguridad", external: false },
+          { label: t("allCategories"), href: "/courses", external: false },
+        ],
+      },
+      {
+        title: t("company"),
+        links: [{ label: t("forInstructors"), href: "/for-instructors", external: false }],
+      },
+      {
+        title: t("support"),
+        links: [
+          { label: t("faq"), href: "/faq", external: false },
+          { label: t("contactUs"), href: "/contact", external: false },
+        ],
+      },
+      {
+        title: t("legal"),
+        links: [
+          { label: t("termsOfService"), href: "/terms", external: false },
+          { label: t("privacyPolicy"), href: "/privacy", external: false },
+        ],
+      },
+    ];
+  }
+
   return (
     <footer className="bg-surface-muted border-t border-border">
       <div className="max-w-6xl mx-auto px-6 py-12">
@@ -18,85 +69,37 @@ export async function Footer() {
             <p className="text-sm text-text-muted mt-3 leading-relaxed max-w-xs">
               {t("description")}
             </p>
+            <NewsletterForm />
           </div>
 
-          {/* Categories */}
-          <div>
-            <h3 className="font-semibold text-text text-sm mb-3">{t("categories")}</h3>
-            <ul className="space-y-2 text-sm text-text-muted">
-              <li>
-                <Link href="/courses?category=web-development" className="hover:text-primary transition-colors">
-                  {t("webDevelopment")}
-                </Link>
-              </li>
-              <li>
-                <Link href="/courses?category=mobile-development" className="hover:text-primary transition-colors">
-                  {t("mobileDevelopment")}
-                </Link>
-              </li>
-              <li>
-                <Link href="/courses?category=data-science" className="hover:text-primary transition-colors">
-                  {t("dataScience")}
-                </Link>
-              </li>
-              <li>
-                <Link href="/courses?category=ciberseguridad" className="hover:text-primary transition-colors">
-                  {t("cybersecurity")}
-                </Link>
-              </li>
-              <li>
-                <Link href="/courses" className="hover:text-primary transition-colors font-medium">
-                  {t("allCategories")} →
-                </Link>
-              </li>
-            </ul>
-          </div>
-
-          {/* Company */}
-          <div>
-            <h3 className="font-semibold text-text text-sm mb-3">{t("company")}</h3>
-            <ul className="space-y-2 text-sm text-text-muted">
-              <li>
-                <Link href="/for-instructors" className="hover:text-primary transition-colors">
-                  {t("forInstructors")}
-                </Link>
-              </li>
-            </ul>
-          </div>
-
-          {/* Support */}
-          <div>
-            <h3 className="font-semibold text-text text-sm mb-3">{t("support")}</h3>
-            <ul className="space-y-2 text-sm text-text-muted">
-              <li>
-                <Link href="/faq" className="hover:text-primary transition-colors">
-                  {t("faq")}
-                </Link>
-              </li>
-              <li>
-                <Link href="/contact" className="hover:text-primary transition-colors">
-                  {t("contactUs")}
-                </Link>
-              </li>
-            </ul>
-          </div>
-
-          {/* Legal */}
-          <div>
-            <h3 className="font-semibold text-text text-sm mb-3">{t("legal")}</h3>
-            <ul className="space-y-2 text-sm text-text-muted">
-              <li>
-                <Link href="/terms" className="hover:text-primary transition-colors">
-                  {t("termsOfService")}
-                </Link>
-              </li>
-              <li>
-                <Link href="/privacy" className="hover:text-primary transition-colors">
-                  {t("privacyPolicy")}
-                </Link>
-              </li>
-            </ul>
-          </div>
+          {/* Link columns (DB-managed, i18n fallback) */}
+          {columns.map((col) => (
+            <div key={col.title}>
+              <h3 className="font-semibold text-text text-sm mb-3">{col.title}</h3>
+              <ul className="space-y-2 text-sm text-text-muted">
+                {col.links.map((link) =>
+                  link.external ? (
+                    <li key={`${col.title}-${link.href}-${link.label}`}>
+                      <a
+                        href={link.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="hover:text-primary transition-colors"
+                      >
+                        {link.label}
+                      </a>
+                    </li>
+                  ) : (
+                    <li key={`${col.title}-${link.href}-${link.label}`}>
+                      <Link href={link.href} className="hover:text-primary transition-colors">
+                        {link.label}
+                      </Link>
+                    </li>
+                  )
+                )}
+              </ul>
+            </div>
+          ))}
         </div>
 
         {/* Connector Node divider */}
@@ -149,7 +152,7 @@ export async function Footer() {
             {/* Locale indicator */}
             <div className="flex items-center gap-1 ml-2 text-text-muted">
               <Globe className="w-3.5 h-3.5" />
-              <span>EN</span>
+              <span>{locale === "ar" ? "AR" : "EN"}</span>
             </div>
           </div>
         </div>

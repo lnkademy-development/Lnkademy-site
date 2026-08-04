@@ -11,8 +11,36 @@ import {
   ShieldOff,
   Wallet,
   BookOpen,
+  Copy,
+  Check,
 } from "lucide-react";
 import { listUsers, getUserDetail, grantUserRole, revokeUserRole } from "@/actions/admin";
+
+function UserIdCopy({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const copy = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard unavailable — user can still select the text manually
+    }
+  };
+
+  return (
+    <button
+      onClick={copy}
+      title="Copy User ID"
+      className="flex items-center gap-1 font-mono text-[10px] text-text-muted hover:text-primary"
+    >
+      {copied ? <Check className="w-3 h-3 text-green-600" /> : <Copy className="w-3 h-3" />}
+      <span className="max-w-[150px] truncate">{id}</span>
+    </button>
+  );
+}
 
 interface RoleAssignment {
   id: string;
@@ -168,7 +196,7 @@ export default function AdminUsersPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-            placeholder="Search by name or email..."
+            placeholder="Search by name, email, or User ID..."
             className="w-full pl-10 pr-4 py-2 border border-border rounded-lg bg-surface text-text text-sm"
           />
         </div>
@@ -187,7 +215,13 @@ export default function AdminUsersPage() {
               <h2 className="text-lg font-bold text-text">{selectedUser.name}</h2>
               <button onClick={() => setSelectedUser(null)} className="text-text-muted hover:text-text text-sm">Close</button>
             </div>
-            <p className="text-sm text-text-muted mb-4">{selectedUser.email} | Created: {new Date(selectedUser.createdAt).toLocaleDateString()}</p>
+            <p className="text-sm text-text-muted mb-4">
+              {selectedUser.email} | Created: {new Date(selectedUser.createdAt).toLocaleDateString()}
+            </p>
+            <div className="mb-4 flex items-center justify-between">
+              <span className="text-xs text-text-muted">User ID</span>
+              <UserIdCopy id={selectedUser.id} />
+            </div>
 
             <div className="grid grid-cols-3 gap-3 mb-4">
               <div className="bg-surface-muted rounded-lg p-3 text-center">
@@ -291,15 +325,16 @@ export default function AdminUsersPage() {
               className="bg-surface border border-border rounded-lg p-4 flex items-center justify-between cursor-pointer hover:border-primary/50 transition-colors"
               onClick={() => openDetail(user.id)}
             >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-sm font-bold text-primary">
-                  {user.name.charAt(0).toUpperCase()}
-                </div>
-                <div>
-                  <p className="font-medium text-text text-sm">{user.name}</p>
-                  <p className="text-xs text-text-muted">{user.email}</p>
-                </div>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-sm font-bold text-primary">
+                {user.name.charAt(0).toUpperCase()}
               </div>
+              <div className="min-w-0">
+                <p className="font-medium text-text text-sm">{user.name}</p>
+                <p className="text-xs text-text-muted">{user.email}</p>
+                <UserIdCopy id={user.id} />
+              </div>
+            </div>
               <div className="flex items-center gap-4">
                 <div className="flex flex-wrap gap-1">
                   {activeRoles(user).map((ra) => (

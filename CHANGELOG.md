@@ -2,6 +2,325 @@
 
 ---
 
+## 2026-08-04 (7th)
+
+### Phase
+Prompt 11 — Email Broadcast Campaigns (real provider wired via the Q6 transport abstraction)
+
+### Type
+Feature — admin-composed email broadcasts delivered through the existing pluggable `NotificationTransport`: a new `ResendTransport` (Resend v6) is wired when `RESEND_API_KEY` is present, replacing the dev `ConsoleLogTransport`; 5 recipient segments resolved as real Prisma queries at send time (all users, active newsletter subscribers, course students, category interest, ML-recommended); blocks-to-HTML email builder reusing the safe 5-type content model (no raw HTML); BullMQ queue + worker dispatching per-recipient through the transport with QUEUED→PROCESSING→SENT/PARTIAL/FAILED lifecycle, per-recipient failure capture, and audit trail; Compose tab added to the admin Newsletter page with recipient-count preview and campaign history.
+
+### Schema (`prisma/schema.prisma`, `prisma db push` + `generate`)
+- New `enum EmailCampaignStatus {QUEUED, PROCESSING, SENT, PARTIAL, FAILED}`.
+- New `model EmailCampaign`: `subject`, `bodyBlocks Json`, `segment Json`, `status @default(QUEUED)`, `recipientCount @default(0)`, `failedCount @default(0)`, `queuedAt @default(now())`, `startedAt?`, `sentAt?`, `createdByUserId` → User("EmailCampaignCreator", Restrict); indexes `[status]` + `[createdAt]`.
+
+### Transport wiring
+- `src/lib/services/transports/resend-transport.ts`: `ResendTransport implements NotificationTransport` — `new Resend(process.env.RESEND_API_KEY)`, `EMAIL_FROM` env (default `LNKADEMY <onboarding@resend.dev>`), throws on `result.error`.
+- `src/instrumentation.ts`: `setNotificationTransport(new ResendTransport())` when `RESEND_API_KEY` set (ConsoleLog fallback otherwise) + starts `@/lib/jobs/email-campaigns`.
+- `.env` (gitignored): `RESEND_API_KEY` + `EMAIL_FROM` added; key never hardcoded in source.
+
+### Segments + validation
+- `src/lib/services/email-segments.ts`: `resolveEmailSegmentRecipients` + `countEmailSegmentRecipients` for `all_users`, `newsletter_subscribers` (active only), `course_students` (ACTIVE/COMPLETED enrollment), `category_interest` (via existing `resolveSegmentUserIds`), `ml_recommended` (RecommendationScore compositeScore ≥ 0.3). User-based segments exclude newsletter-unsubscribed emails (opt-out honored).
+- `src/lib/validations/email-campaigns.ts`: `emailSegmentSchema` (discriminatedUnion) + `emailCampaignSchema` (subject ≤200, bodyBlocks reusing `sitePageBlockSchema` ≤50, segment).
+
+### Dispatch pipeline
+- `src/lib/services/email-html.ts`: `renderEmailHtml` — all text HTML-escaped, renders the 5 safe block types into table-based email HTML.
+- `src/lib/queue.ts`: `email-campaign` queue + `enqueueEmailCampaign` (deduped `campaign-<id>` jobId).
+- `src/lib/jobs/email-campaigns.ts`: resolves recipients at send time, renders HTML once, `getNotificationTransport().send()` per recipient in a try/catch (failedCount), transitions status, writes `emailCampaign.dispatch` audit; `failed` handler marks campaign FAILED.
+- `src/actions/email-campaigns.ts` (gated by `admin.sitePages.manage` + `RATE_LIMITS.ADMIN_ACTION`): `getEmailCampaignOptions`, `previewEmailCampaign` (count only), `createEmailCampaign` (EMPTY_SEGMENT guard, audit create+queue, enqueue), `listEmailCampaigns`, `getEmailCampaign`, `getSegmentRecipientEmails`.
+
+### Admin UI
+- `dashboard/admin/newsletter` → Subscribers / Compose tabs; `src/components/admin/email-composer.tsx`: subject, segment selector (course/category pickers for dependent segments), block editor (5 types, add/remove/reorder), "Preview count", send with confirm, success banner, campaign-history panel with status badges. Hardcoded English per repo admin convention (14/17 admin pages) — no i18n changes.
+
+### Verified (live)
+- Suite `src/actions/verify-email-campaigns.ts` + `/api/dev-verify-email-campaigns` → **8/8 PASS**: schema accept/reject; newsletter segment count; deduped resolution; HTML escape/render; unsubscribe suppression; queue→worker terminal transition (QUEUED→PROCESSING→FAILED in dev — Resend rejects sends from the unverified `onboarding@resend.dev` sender; worker correctly records failedCount and reaches terminal state); audit trail; cleanup.
+- Prompt 10 regression (admin session) → **11/11 PASS**; `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN.
+- Dev note: Turbopack chunks hold separate module instances of `notification.ts`, so a transport override from a route chunk doesn't reach the worker chunk — the worker uses the transport wired at boot. Deployment: verify a Resend domain and set `EMAIL_FROM` to an address on it before real sends.
+
+---
+
+## 2026-08-03 (5th)
+
+### Phase
+Prompt 9 — Instructor Profile Builder Fixes + Sandboxed Custom HTML/CSS Blocks
+
+### Type
+Feature + Bugfix — audited the full save→persist→DB→public-render pipeline and fixed 4 defects (section titles ignored, profile-info save failing on empty social URLs, missing storage image-serving route, theme save 500 after image upload), then added a `custom_html` section type delivered exclusively through a strict `<iframe sandbox="">` (no `allow-scripts` in v1) with a scoped CSP and an independent server-side sanitizer (defense in depth: each layer neutralizes injection on its own), plus a live split-preview editor and expanded constrained-block flexibility (4 section layouts + 8 new palette colors).
+
+## 2026-08-03 (6th)
+
+### Phase
+Prompt 10 — SitePage CMS + Footer Management + Newsletter Signup
+
+### Type
+Feature — per-locale (en/ar) site pages with a 5-block-type drag-and-drop editor (heading/paragraph/image/list/cta, no raw HTML), DB-driven footer link columns with translation fallback ("Use defaults" clears config), and a single opt-in newsletter with unsubscribe tokens, subscriber management, and rate-limited subscribe/unsubscribe; plus a live 11-test verification suite and a rate-limit module fix (`checkRateLimit` awaited the module Redis connection — fire-and-forget `lazyConnect` caused "Stream isn't writeable" → spurious 60s RATE_LIMITED on first newsletter subscribe; also fixed a latent `retryAfter` ReferenceError in the catch fallback).
+
+### Pipeline fixes (audited + verified live)
+- **FIX 1 — section titles ignored**: `profile-renderer.tsx` hardcoded headings (`About`, `Connect`, `Testimonials`); all section components now accept and render `section.title`. Verified: renamed headings appear on `/instructors/cms8zqyyr0004lsdcq9xsq2xd`.
+- **FIX 2 — profile-info save silently fails**: editor sends all 5 social fields; empty strings failed `z.string().url()` in `updateProfileSchema`, aborting the whole bio/social save with `Invalid URL`. `updateMyProfile` now filters empty social entries pre-validation. Verified: bio + social save succeeds end-to-end.
+- **FIX 3 — missing storage route**: uploaded logo/banner/avatar URLs pointed at `/api/storage/signed?...` but no such route existed (files existed on disk, 404 on render). Added `src/app/api/storage/signed/route.ts` — safe path resolution under `storage/`, token validation via `validateSignedUrl`, extension-allowlisted image MIME types, CSP `default-src 'none'; sandbox` + cache headers. Verified: `200 image/png`; traversal `..%2F` → `400`; `.svg` → `415`.
+- **FIX 4 — layout save 500 after image upload**: `uploadProfileImage` persists relative `/api/storage/signed?...` URLs but `profileThemeSchema` required `z.string().url()`. Added `storageImageUrlSchema` accepting the storage-route prefix or absolute http(s). Verified: layout save with image URLs → 200; banner `background-image` + Poppins font render on public page.
+
+### Sandboxed Custom HTML/CSS blocks
+- `ALLOWED_SECTION_TYPES` extended with `custom_html` (existing registry, no new table).
+- **Sanitizer** `src/lib/sanitize/custom-html.ts`: `sanitizeCustomHtml` (isomorphic-dompurify — already a dependency, no new deps — with `FORBID_TAGS` script/iframe/object/embed/form/style/svg/video, `FORBID_ATTR` srcdoc/sandbox/formaction, hooks stripping non-allowlisted `src` and external CSS `url()`), `sanitizeCss` (strips `@import`, `-moz-binding`, `behavior`, `expression`, `javascript:`; rewrites disallowed `url()` → `none`), `buildCustomHtmlSrcDoc` (scoped CSP `default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: <origin>; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'`), size constants (html/css ≤30k, height 100–2000, default 400).
+- **Schema**: `profileSectionSchema` gains optional `layout`; new `SECTION_LAYOUTS = ["default","grid-2","grid-3","centered"]`; `customHtmlSchema` (html/css/height); `ALLOWED_COLORS` 12→20 (added `#6366f1`,`#8b5cf6`,`#ec4899`,`#f43f5e`,`#0ea5e9`,`#10b981`,`#f59e0b`,`#78350f`).
+- **Save hardening**: `saveProfileLayout` runs `sanitizeCustomHtml` + `sanitizeCss` on every `custom_html` section before persistence. Verified via live attack-payload save → DB stores fully sanitized content (script/onclick/javascript:/iframe/style-with-exfil-`url()` all stripped).
+- **Renderer**: `src/components/instructor/custom-html-sandbox.tsx` (client) — `<iframe sandbox="" srcDoc referrerPolicy="no-referrer">`; `CustomHtmlSection` re-sanitizes server-side before render with `SITE_ORIGIN` derived; render loop passes `section.title` + `section.layout` into hero/stats/bio/testimonials.
+- **Editor**: `custom_html` in the section library; new `CustomHtmlEditor` (blank/award-badges/contact-card/feature-grid templates, height input, HTML+CSS textareas left, live sandboxed preview right with refresh); layout pickers for stats/bio/testimonials.
+- **i18n**: `messages/en/common.json` + `messages/ar/common.json` — custom_html labels, sectionLayouts, editor UI; parity re-checked (both directions), JSON validated.
+
+### Security DoD (verified in headless Chrome)
+- **Sanitizer alone** strips `<script>`, `onclick`/`onerror`, `javascript:` links, `<iframe>/<object>/<embed>/<form>/<svg>`, `<style>` with exfil `url()`, external `<img src>`.
+- **Sandbox alone** (raw unsanitized attack srcdoc): script execution, cookie read/write, parent-origin access/navigation, `localStorage` all blocked — zero `/__sandbox_probe_script_ran__`/`/__sandbox_cookie_read__`/`/__sandbox_parent_nav__` hits on the dev server log, while a static control probe did register (proving the probe channel works and the sandbox genuinely suppresses it).
+- **Site isolation**: attack payload in a custom block cannot read cookies, access `localStorage`, navigate, or touch the parent origin; v1 is script-free by design (`sandbox=""` without `allow-scripts`).
+- **Flagged for future (NOT implemented here)**: full script-execution support would require `allow-scripts` + subdomain/document.domain isolation — a separate, larger security-review decision.
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN; public profile rendered in headless Chrome (sandboxed iframe present, `text-center`/`grid-2` layouts applied, page intact); demo instructor restored to clean default config.
+
+---
+
+## 2026-08-03 (4th)
+
+### Phase
+Prompt 8 — Real Instructor Advertising Purchase Flow
+
+### Type
+Feature — admin-CRUD `AdvertisingPlan` pricing (no live formula), instructor calculator (Top Placement / Targeted Email Blast / Both), atomic wallet-debit + activation ONLY on admin approval (per Round 3 Q1: enrollment auto-activates on debit but NEW flows require manual approval), purchase request → `PENDING_APPROVAL` → admin approve → `$transaction` (debit + SponsoredPlacement activation + APPROVED), Sponsored-rail surfacing with clean auto-expiry, full website display; targeting-segment concept built now for Prompt 12's real email transport to consume. New system COEXISTS with the old Phase 5c `purchaseSponsoredPlacement` rate-card flow (not deprecated; both feed the same Sponsored rail).
+
+### Schema (`prisma/schema.prisma`, `prisma db push` + `generate`, no migrate)
+- `WalletLedgerType.ADVERTISING` added.
+- New `enum AdvertisingAdType {TOP_PLACEMENT, EMAIL_BLAST, BOTH}` and `enum AdvertisingPurchaseStatus {PENDING_APPROVAL, APPROVED, REJECTED, EXPIRED}`.
+- New `model AdvertisingPlan`: `name`, `description?`, `adType`, `durationDays`, `price Decimal(10,2)`, `isActive @default(true)`, `sortOrder @default(0)`, `purchases`; indexes `[isActive, sortOrder]` + `[adType]`.
+- New `model AdvertisingPurchase`: `instructorId`→User("AdvertisingPurchaseInstructor", cascade), `planId`→AdvertisingPlan (Restrict), `courseId`→Course (Restrict), `price Decimal(10,2)` snapshot, `status @default(PENDING_APPROVAL)`, `startDate?`, `endDate?`, `targetingSegment String?` (JSON), `blastDispatchedAt?`, `reviewedByUserId?`→User("AdvertisingPurchaseReviewer"), `rejectionReason?`, `reviewedAt?`; indexes `[instructorId] [planId] [courseId] [status] [endDate]`.
+- `User` + `advertisingPurchases` + `reviewedAdvertisingPurchases`; `Course` + `advertisingPurchases`.
+
+### Permissions + nav
+- `src/lib/permissions.ts`: Actions `advertising.plan.manage` / `advertising.plan.view` (ADMIN/SUPER_ADMIN + view also INSTRUCTOR) / `advertising.purchase.create` (INSTRUCTOR) / `advertising.purchase.approve` / `.reject` (ADMIN/SUPER_ADMIN); `ADMIN_PAGES` + `/dashboard/admin/advertising-plans` + `/dashboard/admin/advertising-purchases`.
+- Sidebar: instructor `advertising` nav (advertising/advertisingPlans), admin `advertisingPlans` + `advertisingPurchases`.
+
+### Notifications + validation
+- `src/lib/services/notification.ts`: 4 new `NotificationType`s — `advertising_purchase_approved`, `advertising_purchase_rejected`, `advertising_expired`, `advertising_blast_sent`.
+- `src/lib/validations/advertising.ts` (new): `createAdvertisingPlanSchema`, `updateAdvertisingPlanSchema` (refine ≥1 field), `deleteAdvertisingPlanSchema`, `createAdvertisingPurchaseSchema`, `reviewAdvertisingPurchaseSchema` + inferred types; re-exported from `src/lib/validations/index.ts`.
+
+### Services + workers
+- `src/lib/services/advertising-segments.ts` (new): `AdvertisingTargetingSegment {categoryId}`, `serializeSegment`/`parseSegment` (validated, malformed → null), `resolveSegmentUserIds` — students with ACTIVE enrollment in PUBLISHED courses of the category. **Prompt 12 email-transport consumption point.**
+- `src/lib/services/advertising-expiry.ts` (new): `expireExpiredAdvertisingPurchases` — APPROVED purchases with `endDate < now` → EXPIRED, audit `advertising.purchase.expire`, notification `advertising_expired` (link `/dashboard/instructor/advertising`). The rail query itself filters by `startDate <= now <= endDate`, so placement disappears from the rail regardless of job state (job = status hygiene).
+- `src/lib/queue.ts`: `getAdvertisingBlastQueue` / `enqueueAdvertisingBlast(purchaseId)` and `getAdvertisingExpiryQueue` / `enqueueAdvertisingExpirySweep()` (repeat every 15 min, jobId `advertising-expiry-sweep`, deduped).
+- `src/lib/jobs/advertising-blast.ts` (new): worker resolves the segment via `resolveSegmentUserIds`, delivers in-app `advertising_blast_sent` notifications per recipient through the existing pluggable transport, sets `blastDispatchedAt`, audit `advertising.blast.dispatch`. Real email delivery deferred to Prompt 12 (reuses segment resolver).
+- `src/lib/jobs/advertising-expiry.ts` (new): worker calls `expireExpiredAdvertisingPurchases`. Both workers mirror the `recommendations.ts` singleton pattern and are started on import by `src/instrumentation.ts` (all 3 workers boot with the app).
+
+### Server actions (`src/actions/advertising.ts`, new)
+- Session guards `requireInstructorSession` (`advertising.purchase.create`), `requireAdminSession` (`advertising.purchase.approve`), `assertInstructorCourseOwner`.
+- Instructor: `getAdvertisingPlans` (active, price→Number), `getMyCoursesForAdvertising` (owned, PUBLISHED, w/ category), `getAdvertisingTargetCategories`, `createAdvertisingPurchaseRequest` (plan-active check; EMAIL_BLAST/BOTH require `targetCategoryId` → `serializeSegment`; price snapshot only, NOT authoritative; status PENDING_APPROVAL; NO debit; audit `advertising.purchase.request`), `getMyAdvertisingPurchases` (ISO date serialization).
+- Admin: `listAdvertisingPlans` (w/ `_count.purchases`), `createAdvertisingPlan`, `updateAdvertisingPlan`, `deleteAdvertisingPlan` (CONFLICT if purchases exist → "deactivate instead"), `listAdvertisingPurchases` (ISO dates), `approveAdvertisingPurchase` (`$transaction`: availability + CURRENT plan `price` re-read server-side, ADVERTISING ledger entry `referenceType:"AdvertisingPurchase"`, wallet balance update, [TOP_PLACEMENT/BOTH → SponsoredPlacement `homepageSection:"sponsored"` start=now end=now+durationDays `costEntryId`=ledger id], status APPROVED + `reviewedByUserId`/`reviewedAt`; then notification + audit + enqueue blast for EMAIL_BLAST/BOTH), `rejectAdvertisingPurchase` (reason default "Rejected by admin"; notification + audit; wallet NEVER touched).
+- Admin approval is rate-limited (`RATE_LIMITS.ADMIN_ACTION`); purchase requests `RATE_LIMITS.ADVERTISING_PURCHASE` (5/60s) — added to `src/lib/rate-limit.ts` along with a reusable `resetRateLimitKey`.
+
+### Approval queue integration
+- `src/actions/admin.ts`: `getUnifiedApprovalQueue` now resolves 6 collections; ADVERTISING_PURCHASE items mapped (title `Advertising — {plan.name} ({course.title})`, amount `price`, badge `type` + `action` context `/dashboard/admin/advertising-purchases`); `getQueueItemDetail` case returns purchase + instructorProfile; `QueueItemDetail` union extended.
+- `[type]/[id]` detail page: `TYPE_LABELS`/`TYPE_COLORS` extended + `AdvertisingPurchaseDetail` component; approve → `approveAdvertisingPurchase`, reject → `rejectAdvertisingPurchase`. Main queue page: filter/badge colors/action context + approve/reject cases wired.
+
+### Admin + instructor UI
+- Admin `dashboard/admin/advertising-plans/page.tsx`: plan cards (ad-type badge, price/duration/usage), create/edit inline form, active toggle, delete-with-confirm.
+- Admin `dashboard/admin/advertising-purchases/page.tsx`: filter tabs w/ counts, pending-summary banner, inline approve/reject (reject-reason input), status badges (EXPIRED grayed), runs-until column.
+- Instructor `dashboard/instructor/advertising/page.tsx`: status icons/badges (PENDING_APPROVAL/APPROVED/REJECTED/EXPIRED), plan/course/price/end-date, empty state, New-Ad link. `.../advertising/new/page.tsx`: course select (owned PUBLISHED), ad-type segmented cards, plan dropdown filtered by chosen adType, targeting-category select (EMAIL_BLAST/BOTH only), price summary card + "debited after approval" note.
+
+### i18n
+- `messages/{en,ar}/common.json`: nav keys (`advertising`, `advertisingPlans`, `advertisingPurchases`), `dashboard.instructor.advertising*` (21 keys), `dashboard.admin` advertising keys (21) + `adApprove`; `typeAdvertising` added to queue labels. Parity verified 1375/1375 each direction; both JSON-validated.
+
+### Verification (live, real sessions via dev server)
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN; i18n JSON validated; pages return 200 for instructor + admin cookies.
+- **Phase 1 (instructor session, 6/6):** calculator lists active plans (Top Placement 100 / Email Blast 50); TOP_PLACEMENT request → PENDING_APPROVAL, snapshot price 100, wallet unchanged, zero ADVERTISING ledger entries, zero placements; EMAIL_BLAST request serializes `{"categoryId":...}`; BOTH request pending; validation guards reject unknown plan/course + missing target category; blast recipient seed present.
+- **Phase 2 (admin session, 7/7):** plan edit 100→120 reflected immediately; approve TOP_PLACEMENT debits CURRENT price 120 (NOT the 100 snapshot), ledger entry `ADVERTISING` −120 `referenceId`=purchase, SponsoredPlacement `sponsored` window exactly 7 days covering now, `costEntryId`=ledger id, purchase APPROVED, **wallet invariant holds** (balance 1007.5 === ledgerSum), approved notification + audit created; EMAIL_BLAST approve → segment resolved, blast dispatched via transport (`blastDispatchedAt` set, 1 recipient notified), invariant holds (957.5); BOTH reject → REJECTED + reason, wallet untouched, NO ledger entry/placement, reject notification; double-approve → CONFLICT; synthetic past-dated APPROVED → EXPIRED by `expireExpiredAdvertisingPurchases` + expiry notification + audit, live placements still filtered correctly by dates; insufficient-balance approve → CONFLICT guard.
+- **Phase 3 (instructor session, 3/3):** calculator reflects the 120 edit; my-purchases shows APPROVED(2)/REJECTED(1) with ISO date serialization; published courses surfaced.
+- **Website display:** persisted homepage layout config `["hero","sponsored","popular_courses","category_browser"]` (admin action) → homepage HTML contains the Sponsored rail (Megaphone + Ad label) rendering the purchased "java course" live placement only; expired placement filtered out by the rail query.
+- Verify suite kept per repo convention: `src/actions/verify-advertising.ts` (3 phases + cleanup, cleans its own fixtures/ledger entries/notifications/audit logs and restores wallet invariants) + temp pages `dev/phase8c-verify` (instructor) and `dev/phase8d-verify` (admin). Temp API routes and helper scripts removed after verification.
+- Test data left for demo: 3 active plans (Top Placement 7d/100, Email Blast 3d/50, Both 10d/130), the approved live TOP_PLACEMENT placement (expires 2026-08-10), and the `en` homepage layout with the `sponsored` section.
+
+### Follow-up (same session) — Advertising surfaced on instructor course controls
+- Per-course **Advertise** button (Megaphone) added next to the existing **Manage** button in the instructor dashboard "Manage Courses" section (`dashboard/instructor/page.tsx`) and on the course list page (`dashboard/instructor/courses/page.tsx`); each links to `/dashboard/instructor/advertising/new?course=<id>`.
+- `/dashboard/instructor/advertising/new` now reads `?course=` via `useSearchParams` and pre-selects that course in the form (falls back to first course when absent/invalid). Dashboard routes are dynamic (headers/session), so the client-page `useSearchParams` is safe without a Suspense wrapper.
+- New i18n key `advertiseCourse` (en `Advertise` / ar `أعلن عن الدورة`) — parity 1376/1376. `tsc` exit 0; `CI=1 npx next build` GREEN (170/170); routes return 200 with instructor cookies.
+
+### Notes / known inconsistency (documented, not silently fixed)
+- Old Phase 5c `purchaseSponsoredPlacement` auto-activates on wallet debit with NO admin approval — pre-Q1 behavior. New advertising system requires admin approval per Round 3 Q1. Both flows coexist; traffic from both renders in the same Sponsored rail. Intentional; flagged in docs/audit rather than altered.
+
+---
+
+## 2026-08-03 (3rd)
+
+### Phase
+Prompt 7 — Real Automatic Instructor Badge System
+
+### Type
+Feature — DB-driven, admin-managed instructor badge criteria; automatic award on real platform events (publish, enrollment, review, certificate); four tier titles from badge points; admin-tunable 0.05 weight inside the Phase 11 organic ranking composite; badge-aware homepage best-instructors rail tiebreak; badges render on public instructor profiles and course cards; full auto-award + A/B + SSR verification.
+
+### Schema (`prisma/schema.prisma`, `prisma db push` + `generate`, no migrate)
+- New `enum BadgeMetric` (`first_published`, `published_author`, `students_100`, `students_500`, `top_rated`, `community_trusted`, `certified_completions`).
+- `RecommendationScore.instructorStanding Float @default(0)` (placed after `popularityScore`).
+- `User.badgeAwards` relation (`@relation("BadgeAwardInstructor")`).
+- `model InstructorBadge`: `key @unique`, `title`, `description`, `metric`, `threshold Float`, `points Int`, `icon @default("Award")`, `enabled @default(true)`, `sortOrder @default(0)`, index `[enabled, sortOrder]`.
+- `model InstructorBadgeAward`: `instructorId` → `User` (cascade), `badgeId` → `InstructorBadge` (cascade), `metricValue`, `awardedAt`, `@@unique([instructorId,badgeId])`, indexes `[instructorId]` + `[badgeId]`.
+
+### Seed (`prisma/seed.ts`)
+- `DEFAULT_BADGES` (7): first_published 5pts, published_author 15, students_100 15, students_500 25, top_rated 15 (≥4.5), community_trusted 15 (≥20 reviews), certified_completions 10 (≥10).
+- `PLATFORM_SETTINGS` `instructor_badge_weight = 0.05`.
+- Seed recomputes badges for the demo instructor (distinct `Enrollment.userId` TOTAL_STUDENTS). Seed is idempotent and works over prior data.
+
+### Badge engine (`src/lib/services/badges.ts`, new)
+- `BADGE_TITLE_TIERS` (80 master / 50 expert / 25 established / 10 rising), `titleKeyForPoints`.
+- `DEFAULT_BADGE_WEIGHT = 0.05` + `getInstructorBadgeWeight()` (clamped 0–0.5, from PlatformSetting).
+- `computeBadgeMetricValue` — live aggregates from Course/Enrollment/CourseReview/Certificate.
+- `recomputeInstructorBadges` — idempotent upsert-award (ledger-style `@@unique([instructorId,badgeId])`), returns `{newlyAwarded, points}`, emits `Notification` type `badge_earned`.
+- `getInstructorBadgeStanding` → `{points, maxAchievablePoints, titleKey, badges[]}`; `getInstructorBadgePointsMap(ids)` + `getInstructorStandingScoreMap(ids)` for ranking.
+
+### Phase 11 ranking integration (`src/lib/services/recommendation.ts`)
+- 5th component `instructorStanding` persisted in `RecommendationScore` + exposed in `scoreBreakdown`.
+- Composite = `(1-w)*classic + w*standing` where `w = getInstructorBadgeWeight()` (default 0.05) — stand-alone ranking A/B stays equal when badges are equal.
+
+### Event hooks (fire-and-forget `.catch(console.error)`)
+- `publishCourse` → recompute after audit; `enrollCourse` → all 3 paths (free, instant-active-after-promo, paid) right after `enqueueRecommendationRecompute`; `tryIssueCertificate` → recompute when issued; `submitCourseReview` (new action in `course.ts`) → creates review, recomputes course `averageRating`, recomputes instructor badges.
+
+### Homepage rail + cards
+- `homepage.ts` `InstructorRef`/`InstructorRailData` gain `badgePoints`/`badgeTitleKey`; `attachCourseBadges` batched enrichment; top-instructors sorted by `totalStudents` then `badgePoints`.
+- `instructors-rail.tsx` Award chip (tier title else points); homepage + catalog + courses `course-card.tsx` instructor badge chip.
+- `getCatalogCourses` attaches badge info (single batched map).
+
+### Admin (DB-driven criteria management)
+- `permissions.ts` `admin.badges.manage` (ADMIN/SUPER_ADMIN); sidebar `instructorBadges` nav.
+- `src/actions/admin-badges.ts` (new): list/create/update/delete badges, `recomputeAllInstructorBadges` (per-instructor isolated), `getBadgeWeight`/`updateBadgeWeight` (0–0.5), all audit-logged.
+- `src/lib/validations/badges.ts` `badgeSchema`; page `dashboard/admin/badges/page.tsx` (CRUD with awardCount, toggle, recompute-all, weight input, metric-select create form).
+
+### Public rendering
+- `profile.ts` `badgeStanding: InstructorBadgeStanding` (same `Promise.all` as stats); `profile-layout.ts` `badges` section type + `DEFAULT_SECTIONS`; `profile-renderer.tsx` hero tier chip + `BadgesSection` grid (earned/unearned, points, date); public `instructors/[id]/page.tsx` passes `badgeStanding`.
+
+### i18n
+- `badge.*` namespace + `nav.instructorBadges` in `messages/{en,ar}/common.json`; AR trailing-brace JSON bug fixed; both JSON-validated.
+
+### Instructor dashboard display
+- `getMyBadgeStanding` server action in `src/actions/instructor.ts`: session/instructor-gated, returns points/max, tier `titleKey`, `nextTier` (key + minPoints via `BADGE_TITLE_TIERS`), and per-badge LIVE metric progress (computed via `computeBadgeMetricValue`, overriding the award snapshot) — all serialized (ISO dates).
+- Instructor dashboard homepage gains a full-width "Instructor Badges" card: points chip, tier chip (`badge.tiers.*`), points→max progress bar, next-tier hint, and a badge grid showing earned badges (with earned date) and unearned badges with live `value/threshold` progress bars. i18n `dashboard.instructor.badges*` keys (en+ar, parity verified).
+- Verified live (headless Chrome, real instructor session): "Instructor Badges · 35 / 100 pts · Established Instructor · Next tier at 80 pts · Master Instructor" + badge grid with earned dates and live progress (2/100, 2/500, 1/20, 0/10).
+
+### Verification (live, real sessions via dev server)
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN; JSON validated.
+- `verify-phase11.ts` Tests 11 (badge standing persisted + weight) and 12 (badge-aware rail tiebreak) PASS.
+- **Auto-award (temp DoD page, real student session):** demo instructor had `first_published` + `published_author`; demo student submitted a 5-star review → `top_rated` auto-awarded WITHOUT manual admin action (PASS). Demo instructor now: 3 badges, 35 pts, "Established Instructor" tier.
+- **A/B (all else equal — same category/price/level/new):** Instructor A (badged, 5 pts) rail position 1 vs Instructor B (plain) position 4 — RAIL PASS; composite A=0.5492 (standing 0.050) vs B=0.5467 (standing 0.000), diff 0.0025 — RECS PASS; `scoreBreakdown` includes `instructorStanding`.
+- **SSR render:** public profile shows tier chip + Badges section ("35 / 100 points", earned badges with date, unearned "Not yet earned") once the `badges` section is present in the profile layout.
+- Temp DoD page, A/B users/courses, and helper scripts removed after verification; layout change reverted.
+
+---
+
+## 2026-08-03 (2nd)
+
+### Phase
+Prompt 4 follow-up (2nd) — Homepage CMS expansion + Admin Users User ID + Bulk Wallet Funding
+
+### Type
+Feature — Extended the in-place Phase 10b/11 homepage CMS (`HomepageLayoutConfig.sections` JSON surface) with per-section subtitles, brand-token style presets, item limits, and Admin-curated course/instructor rails (stored order + DnD reorder); removed the homepage "Become an Instructor" CTA; added copyable system User IDs to Admin Users; and added an audited Bulk Wallet Funding flow with per-recipient ledger/audit/transaction integrity.
+
+### Homepage CMS expansion (in-place, backward compatible)
+- `src/actions/homepage.ts`: `SectionConfig` gains `subtitle?` + `config?` (`SectionConfigData`: `courses?`, `instructors?`, `style?`, `limit?`); `SECTION_STYLES = ["default","surface-muted","primary","accent"]` moved to new `src/lib/homepage-layout.ts` (a `"use server"` file can only export async functions — Turbopack build constraint); `parseSections` normalizes old (enabled/order/config) + new shapes; `getHomepageData` resolves curated rails server-side in stored order via batched queries into `curatedCourses`/`curatedInstructors` maps keyed by section.id — PUBLIC and logged-in homepages pick them up with zero consumer changes; new admin actions `searchCoursesForEditor`/`searchInstructorsForEditor`/`getCoursesByIds`/`getInstructorsByIds`.
+- `src/lib/validations/homepage.ts`: rewritten — `sectionConfigSchema` (courses ≤40, instructors ≤20, style enum, limit int 1–40), section subtitle ≤200, saveLayout sections ≤30.
+- `src/components/homepage/section-renderer.tsx`: `STYLE_PRESETS` (default / surface-muted / primary / accent → wrapper + light/dark tone); curated rails override algorithmic ones; subtitle/limit/tone props.
+- `src/components/homepage/course-rail.tsx` + `instructors-rail.tsx`: `subtitle`, `limit` (default 8), `tone` props with tone-aware heading/link classes.
+- Admin editor (`dashboard/admin/homepage-editor/page.tsx`): `SECTION_REGISTRY` (11 types with courseRail/instructorRail flags), `CuratedListPanel` (async search add, hydration via `getByIds`, draggable selected rows), expandable per-section panel (subtitle / style select / limit), single shared `DragDropContext` routed by `droppableId` (`homepage-sections` vs `courses-${id}` / `instructors-${id}`).
+- i18n en+ar `dashboard.admin` keys; both JSON files validated.
+
+### Homepage CTA cleanup
+- Removed the second hero/search CTA ("Become an Instructor" → `/for-instructors`) from `search-hero.tsx` + `hero-section.tsx` — single "Browse Courses" CTA remains; removed `homepage.hero.ctaInstructor`, `homepage.becomeInstructorCta`, `homepage.becomeInstructorButton` keys (en+ar); zero references in `src/components/homepage/*`. The footer "For Instructors" link stays.
+
+### Admin Users — copyable User ID
+- Users table + detail modal now expose the system User ID with a copy-to-clipboard button (`UserIdCopy`, lucide Copy/Check); `listUsers` search additionally matches the User ID substring (name/email behavior preserved, same filter/pagination contract); search placeholder updated.
+
+### Bulk Wallet Funding (audited, per-recipient integrity)
+- `src/actions/wallet.ts`:
+  - `previewBulkAdminCredit(recipients)` — read-only per-recipient classification (VALID/INVALID with reason), returns name/email/current balance/withdrawable balance, valid/invalid counts, total; enforces the self-credit rule and not-found detection before execution.
+  - `bulkAdminCredit(input)` — single `$transaction`; per-recipient `createWalletEntryTx` (`ADMIN_ADJUSTMENT`, `referenceType: "BulkWalletCredit"`, `referenceId: batchId`); per-recipient `wallet.credit.admin` audit log (`bulk: true`, `batchId`, `ledgerEntryId`, `isSelfFund`); non-Super-Admin self-credit blocked; consumes ONE `ADMIN_CREDIT` rate-limit slot per batch (documented deliberate policy, not per-recipient); returns batchId + per-recipient result + totals.
+  - `searchUsersForFunding(query)` — search by name/email/username/User ID for the picker.
+- `src/lib/validations/wallet.ts`: `bulkRecipientSchema` (amount ≠ 0) + `bulkAdminCreditSchema` (1–100 recipients, reason ≤500); `BulkAdminCreditInput` type.
+- New page `dashboard/admin/bulk-credit/page.tsx`: Search & Select (async) OR Paste User IDs (`userId` or `userId,amount` per line) modes, per-recipient editable amounts, confirmation summary BEFORE execution (valid/invalid counts, total EGP, invalid skip list, current balances, non-reversible warning), per-recipient success/failure report AFTER (batchId, ledger entry ids, error reasons).
+- Sidebar `ADMIN_NAV` `bulkCredit` entry (action `wallet.credit.admin`); cross-links between direct-credit and bulk-credit pages; i18n `nav.bulkCredit` (en+ar).
+
+### Verification (live, real sessions via dev server)
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN. (Turbopack fix: `SECTION_STYLES` value moved out of the `"use server"` actions module — such files may only export async functions.)
+- `verify-financial-policy` suite → **13 PASS / 1 FAIL** (pre-existing "custom 2-week tier" gap, unchanged).
+- Full-table ledger scan → **all wallets `sum===balance`** before AND after the smoke test (student 925, instructor 1127.50, admin 0, platform 300, + 2 fixture wallets consistent).
+- **Bulk credit smoke test (real Super Admin session, temp dev page):** preview classified student/instructor VALID (balances + withdrawable shown), unknown UUID INVALID ("User not found"); execution credited student +25 and instructor +10 (2 `ADMIN_ADJUSTMENT` ledger entries referencing the same `batchId`), skipped the unknown recipient with NOT_FOUND in the per-recipient result; 2 `wallet.credit.admin` audit logs with `bulk:true` + `batchId`; student 900→925, instructor 1117.50→1127.50; invariant held. Temp page removed after test.
+- **Search-by-ID smoke test:** `listUsers` and `searchUsersForFunding` both match by User ID prefix and full ID (and by email); zero false positives on unknown IDs. Temp page removed after test.
+
+### Status
+**✅ PASS** — Homepage CMS supports Admin-curated rails / subtitles / style presets / item limits via the in-place `sections` JSON (backward compatible with seeds), the stale homepage CTA is gone, Admin Users expose copyable User IDs searchable by ID, and Bulk Wallet Funding executes as one audited batch with per-recipient ledger+audit integrity and a confirmation-before-execution summary. Typecheck, build, financial suite, and ledger invariants all green.
+
+---
+
+## 2026-08-03 (1st)
+
+### Phase
+Prompt 4 follow-up (audit + pre-scope UI fix) — Expose the full withdrawal flow inside the user-dashboard Wallet section, plus three audit-found fixes on the money paths
+
+### Type
+Bug Fix + UI gap fix — Re-audited the Prompt 4 wallet-ledger work (money-critical) against the DoD. Found the withdrawal feature was not discoverable from the Wallet area (the `requestPayout` form lived only on the instructor earnings page), plus three genuine defects on the money paths. No ledger-invariant changes needed — the invariant `sum(entries) === balance` held everywhere and is unchanged.
+
+### Pre-scope UI fix — Wallet dashboard now exposes withdrawal end-to-end
+- `dashboard/wallet/page.tsx`: balance card now shows **Total Balance**, **Withdrawable Balance**, and derived **Non-withdrawable Balance** (`balance − withdrawable`); new **Withdraw Funds** form (amount, payment method, payment details) reusing `requestPayout`; new **Withdrawal History** list via existing `getMyPayoutRequests` with status badges (Pending Approval / Approved / Processing / Completed / Rejected); validation + eligibility messages. Non-eligible roles (students) see the "instructors and affiliates only" eligibility message instead of the form. Withdrawal is now discoverable directly from the Wallet area — no disconnected page.
+- `messages/en/common.json` + `messages/ar/common.json`: added wallet-namespace keys (`totalBalance`, `withdrawableBalance`, `nonWithdrawable`, `withdrawFunds`, `withdrawEligibility`, `withdrawSubmit`, `withdrawSuccess`, `withdrawalHistory`, `noWithdrawals`, `paymentDetails`, statuses, validation) and instructor-namespace `paymentDetailsLabel`/`paymentDetailsPlaceholder`.
+
+### Audit-found fixes
+- **`getInstructorEarnings.availableForPayout`** (`src/actions/instructor.ts`): returned raw `wallet.balance`; now returns derived `getWithdrawableBalance(wallet.id)`. The "Available Balance" on the instructor dashboard and earnings page previously overstated what can actually be cashed out after an admin grant.
+- **Instructor earnings payout form** (`dashboard/instructor/earnings/page.tsx`): was sending `paymentDetails: ""`, which always failed `requestPayoutSchema.paymentDetails.min(1)` — every payout submit errored. Added a required payment-details field and wired it through.
+- **`requestPayout`** (`src/actions/payout.ts`): added a pending-payout guard — a new request is rejected while a `PENDING_APPROVAL` request exists (`CONFLICT: You already have a pending payout request for {amount} EGP…`). Previously a user could stack multiple pending requests over their withdrawable cap (pending payouts don't touch the ledger until approval), leaving the later ones un-approvable forever.
+
+### Verification (live, real sessions via dev server)
+- `verify-financial-policy.ts` suite re-run → **13 PASS / 1 FAIL** (unchanged; the only fail remains the pre-existing "custom 2-week tier" pricing gap, reproduced on baseline last phase).
+- Full-table ledger scan → **all wallets `sum===balance`** (instructor 417.50, student 900, admin 0, platform 0, + 2 fixture wallets consistent).
+- **Pending-guard live:** with a pre-existing pending payout the instructor's `requestPayout(500)` → CONFLICT; after clearing it and boosting withdrawable (temp TOP_UP +500), first request → PENDING_APPROVAL created, second request → CONFLICT, `pendingCount=1` (no duplicate). Temp fixtures and the temp `/api/dev-verify` route removed; instructor restored to 417.50 with consistent ledger.
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN.
+
+### Status
+**✅ PASS** — Withdrawal is now visibly exposed in the Wallet dashboard (action, withdrawable/non-withdrawable split, history, validation messages); the three audit-found defects are fixed; ledger invariant unchanged and verified; test suite/build/typecheck all green.
+
+---
+
+## 2026-08-02 (1st)
+
+### Phase
+Prompt 4 — Wallet & Ledger: Part A (non-withdrawable admin funds), Part B (atomic platform commission settlement via system-owned Platform Revenue Wallet + instructor NET display), Part C (Super Admin self-funding, audited)
+
+### Type
+Feature + Bug Fix — Reworked the money paths around an append-only ledger where `withdrawable` is DERIVED (never stored), commission + instructor earning settle in the SAME transaction, and the platform collects its cut into a dedicated system-owned revenue wallet. Preserves the core invariant `sum(WalletLedgerEntry.amount) === Wallet.balance` everywhere.
+
+### Part A — Admin-credited funds are spendable but NOT withdrawable
+- `src/lib/services/wallet.ts`: `WITHDRAWABLE_LEDGER_TYPES = [TOP_UP, INSTRUCTOR_EARNING, AFFILIATE_COMMISSION]`; `getWithdrawableBalance(walletId) = max(0, min(balance, sum(eligible)))`; new `assertSufficientWithdrawableBalance(walletId, amount)` guard; `createWalletEntryTx(tx, params)` extracted for in-transaction use; `verifyWalletBalance` compares stored balance to ledger sum.
+- `src/actions/payout.ts` `requestPayout` now guards on withdrawable balance instead of raw wallet balance — an admin grant can no longer be cashed out. Payout over cap → `INSUFFICIENT_BALANCE: Only {cap} EGP is withdrawable (self-deposited or earned funds). Admin-credited funds cannot be withdrawn.`
+- `getMyWalletBalance`/`getAnyWalletBalance` (`src/actions/wallet.ts`) return `withdrawableBalance`; student wallet page (`dashboard/wallet/page.tsx`) shows total + "Withdrawable" line explaining the rule.
+- Financial report (`src/actions/reports.ts`): admin direct credits now appear as a **cost** row ("Admin Direct Credits (Cost)"), and the report no longer hides the gap between enrollment revenue and instructor earnings (residual `platformCommission = enrollment − earning` removed).
+
+### Part B — Atomic commission settlement + system Platform Revenue Wallet
+- **Schema** (`prisma/schema.prisma`): `User.isSystem Boolean @default(false)`; `WalletLedgerType.PLATFORM_COMMISSION`; new `CommissionSettlement` model (`enrollmentId @unique`, instructorId, grossAmount/commissionAmount/netAmount, ruleId, scope, dual ledger FKs `instructorLedgerEntryId`/`platformLedgerEntryId` with named relations + SetNull, created index); `Enrollment.commissionSettlement`; `WalletLedgerEntry.commissionSettlements` back-relations. Applied via `npx prisma db push` (non-destructive; `migrate dev` would force a DB reset due to pre-existing drift) + `prisma generate`.
+- **Platform Revenue Wallet** = system-owned `platform@lnkademy.com` user (`isSystem: true`, seeded by `prisma/seed.ts`) with its own wallet; `PLATFORM_REVENUE_EMAIL` + `ensurePlatformWalletInTx` (find or lazy-create) in the wallet service; hidden from admin/super-admin listings (`isSystem: false` filters in `actions/admin.ts` + `actions/super-admin.ts`).
+- `settleCourseCommissionInTx(tx, params)` / `settleCourseCommission` — atomic: instructor NET entry + platform commission entry + `CommissionSettlement` record in one transaction. No code path creates one without the other.
+- `src/actions/enrollment.ts` rewritten: commission resolved BEFORE the transaction (`instructorShare = 1 − rate` — fixes the round-3 bug where the instructor was credited with the platform cut); wallet debit + enrollment + settlement all inside `$transaction`; notification posts after commit using `result.settlement?.netAmount`; audit log records `instructorShare`, `commissionRate`, `netAmount`, `commissionAmount`, `commissionRuleId`, `commissionScope`.
+- **NET-first display**: instructor earnings page card shows NET − Commission with "Gross: … − Commission: …" sub-line; instructor dashboard card primary = `netEarnings`; `getInstructorEarnings` (`src/actions/instructor.ts`) returns `netEarnings` (INSTRUCTOR_EARNING ledger total), `grossEarnings` (settled gross + legacy unsettled), `commissionTotal` (gross − net) while keeping `totalEarnings`/`availableForPayout` aliases.
+
+### Part C — Super Admin self-funding (audited)
+- `adminDirectCredit` blocks **regular Admin** self-credit (`FORBIDDEN: Admins cannot credit their own wallet…`); **Super Admin** self-credit allowed and audit-logged with `details.isSelfFund = true`. Regular Admins may still credit other users.
+
+### Verification (live, real sessions via dev server)
+- **Atomic settlement (student@ session):** enrolled in a fresh 1000 EGP published course → student wallet 1900→900; instructor +700 NET (balanceAfter 1117.50); platform wallet +300 commission (balanceAfter 600); `CommissionSettlement` row `gross=1000 / commission=300 / net=700` with both ledger FKs. Rollback proven earlier: a failed attempt (stale dev Prisma client rejected `PLATFORM_COMMISSION`) left zero residue (student back at 1900, 0 enrollments) — transaction atomicity confirmed.
+- **Part A live:** superadmin credited instructor +500 (ADMIN_ADJUSTMENT) → balance 1617.50 but withdrawable stayed **1120** (= 300 TOP_UP + 820 earnings). Payout at cap **1120.00 → allowed**; **1120.01 and 2000 → blocked** with the withdrawable message.
+- **Part C live:** regular Admin (`admin2@`, created for the test) self-credit → FORBIDDEN; same Admin crediting the student → OK; Super Admin self-credit 1000 → OK + `AuditLog.details.isSelfFund=true` (confirmed in DB).
+- **Read views live:** student wallet view → `balance: 950, withdrawableBalance: 950` (min() correct: 1100 eligible vs 950 balance); instructor earnings → `netEarnings=820, grossEarnings=1120, commissionTotal=300`.
+- **Test suite:** `verify-financial-policy.ts` extended to 14 tests (11 admin-grant non-withdrawable + invariant; 12 withdrawable min() across spend/top-up + invariant; 13 atomic settlement incl. invariant; 14 payout guard boundary 200/200.01) → **13 PASS / 1 FAIL** (only the pre-existing "custom 2-week tier not found" fail, reproduced on baseline via `git stash`).
+- **Test-hygiene fix:** test 13's cleanup previously left a PLATFORM_COMMISSION residue in the shared platform wallet; cleanup now tracks `policyPlatformEntryIds` and deletes + reverts the platform wallet. Verified: after re-run, all wallets satisfy `sum===balance` with zero drift, zero `@test.local` fixtures.
+- **Legacy ledger repair:** demo instructor wallet had pre-existing drift (balance 417.50 vs ledger sum −582.50 — a seeded opening balance with no ledger entry). Added a non-withdrawable `ADMIN_ADJUSTMENT +1000` reconciliation entry; all wallets now at zero drift (verified by full-table scan).
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (154/154 pages). Temp proxy route + all scratch scripts removed.
+
+### Status
+**✅ PASS** — Admin-sent funds provably non-withdrawable (payout blocked exactly at the self-funded cap); commission + instructor earning settle atomically into the system Platform Revenue Wallet with a full `CommissionSettlement` audit record; instructor dashboards show NET primary; Super Admin self-funding works and is audit-logged while regular Admin self-funding is blocked; ledger invariant `sum===balance` holds everywhere (live + tests).
+
+---
+
 ## 2026-08-01 (4th)
 
 ### Phase

@@ -93,6 +93,7 @@ export async function searchUsers(query: string) {
 
   const users = await db.user.findMany({
     where: {
+      isSystem: false,
       OR: [
         { name: { contains: q, mode: "insensitive" } },
         { email: { contains: q, mode: "insensitive" } },
@@ -308,7 +309,7 @@ export async function listDemoAccounts() {
   await requireSuperAdminSession();
 
   const users = await db.user.findMany({
-    where: { email: { endsWith: "@lnkademy.com" } },
+    where: { email: { endsWith: "@lnkademy.com" }, isSystem: false },
     include: {
       roleAssignments: {
         where: { revokedAt: null },

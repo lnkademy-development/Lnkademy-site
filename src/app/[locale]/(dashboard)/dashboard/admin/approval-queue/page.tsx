@@ -16,6 +16,7 @@ import { approveTopUpRequest, rejectTopUpRequest } from "@/actions/wallet";
 import { approvePayoutRequest, rejectPayoutRequest } from "@/actions/payout";
 import { publishCourse } from "@/actions/course";
 import { reviewInstructorApplication } from "@/actions/instructor";
+import { approveAdvertisingPurchase, rejectAdvertisingPurchase } from "@/actions/advertising";
 import { useTranslations } from "next-intl";
 
 interface QueueItem {
@@ -30,7 +31,7 @@ interface QueueItem {
   meta: Record<string, unknown>;
 }
 
-type FilterType = "ALL" | "TOP_UP" | "PAYOUT" | "COURSE_REVIEW" | "INSTRUCTOR_APPLICATION" | "PROMO_PURCHASE";
+type FilterType = "ALL" | "TOP_UP" | "PAYOUT" | "COURSE_REVIEW" | "INSTRUCTOR_APPLICATION" | "PROMO_PURCHASE" | "ADVERTISING_PURCHASE";
 
 const TYPE_LABELS: Record<string, string> = {
   TOP_UP: "Top-Up",
@@ -38,6 +39,7 @@ const TYPE_LABELS: Record<string, string> = {
   COURSE_REVIEW: "Course",
   INSTRUCTOR_APPLICATION: "Instructor",
   PROMO_PURCHASE: "Promo",
+  ADVERTISING_PURCHASE: "Advertising",
 };
 
 const TYPE_BADGE_COLORS: Record<string, string> = {
@@ -46,6 +48,7 @@ const TYPE_BADGE_COLORS: Record<string, string> = {
   COURSE_REVIEW: "bg-purple-100 text-purple-700",
   INSTRUCTOR_APPLICATION: "bg-orange-100 text-orange-700",
   PROMO_PURCHASE: "bg-pink-100 text-pink-700",
+  ADVERTISING_PURCHASE: "bg-indigo-100 text-indigo-700",
 };
 
 const TYPE_ACTION_CONTEXT: Record<string, string> = {
@@ -54,6 +57,7 @@ const TYPE_ACTION_CONTEXT: Record<string, string> = {
   COURSE_REVIEW: "/dashboard/admin/courses",
   INSTRUCTOR_APPLICATION: "/dashboard/admin/instructor-applications",
   PROMO_PURCHASE: "/dashboard/admin/promo-codes",
+  ADVERTISING_PURCHASE: "/dashboard/admin/advertising-purchases",
 };
 
 export default function ApprovalQueuePage() {
@@ -64,6 +68,7 @@ export default function ApprovalQueuePage() {
     COURSE_REVIEW: t("typeCourse"),
     INSTRUCTOR_APPLICATION: t("typeInstructor"),
     PROMO_PURCHASE: t("typePromo"),
+    ADVERTISING_PURCHASE: t("typeAdvertising"),
   };
   const [items, setItems] = useState<QueueItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -116,6 +121,9 @@ export default function ApprovalQueuePage() {
         case "PROMO_PURCHASE":
           await approvePromoPurchase({ promoPurchaseId: item.id });
           break;
+        case "ADVERTISING_PURCHASE":
+          await approveAdvertisingPurchase({ advertisingPurchaseId: item.id });
+          break;
       }
       await load();
     } catch (e) {
@@ -141,6 +149,9 @@ export default function ApprovalQueuePage() {
         case "PROMO_PURCHASE":
           await rejectPromoPurchase({ promoPurchaseId: item.id, reason: rejectReason || "Rejected by admin" });
           break;
+        case "ADVERTISING_PURCHASE":
+          await rejectAdvertisingPurchase({ advertisingPurchaseId: item.id, reason: rejectReason || "Rejected by admin" });
+          break;
       }
       setRejectingId(null);
       setRejectReason("");
@@ -159,6 +170,7 @@ export default function ApprovalQueuePage() {
     { key: "COURSE_REVIEW", label: t("typeCourse"), count: counts["COURSE_REVIEW"] || 0 },
     { key: "INSTRUCTOR_APPLICATION", label: t("typeInstructor"), count: counts["INSTRUCTOR_APPLICATION"] || 0 },
     { key: "PROMO_PURCHASE", label: t("typePromo"), count: counts["PROMO_PURCHASE"] || 0 },
+    { key: "ADVERTISING_PURCHASE", label: t("typeAdvertising"), count: counts["ADVERTISING_PURCHASE"] || 0 },
   ];
 
   return (

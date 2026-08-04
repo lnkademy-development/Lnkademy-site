@@ -21,6 +21,7 @@ const PLATFORM_SETTINGS = [
   { key: "instructor_earning_percent", value: "70", valueType: "NUMBER" as const, description: "Percentage of enrollment price credited to instructor as earning" },
   { key: "payout_sla_days", value: "7", valueType: "NUMBER" as const, description: "SLA window in days for admin to process payout requests" },
   { key: "admin_max_commission_rate", value: "0.5", valueType: "NUMBER" as const, description: "Maximum commission rate (0-1) that Admins can set for per-instructor overrides" },
+  { key: "instructor_badge_weight", value: "0.05", valueType: "NUMBER" as const, description: "Weight (0-1) of instructor badge standing inside the Phase 11 recommendation composite score" },
   { key: "default_homepage_layout", value: JSON.stringify([
     { type: "search_hero", enabled: true, order: 0, config: {} },
     { type: "category_pills", enabled: true, order: 1, config: {} },
@@ -45,6 +46,16 @@ const DEFAULT_CATEGORIES = [
   { name: "Cybersecurity", slug: "cybersecurity", icon: "Shield", sortOrder: 7 },
   { name: "DevOps", slug: "devops", icon: "Server", sortOrder: 8 },
   { name: "Database", slug: "database", icon: "Database", sortOrder: 9 },
+];
+
+const DEFAULT_BADGES = [
+  { key: "first_published", title: "First Published Course", description: "Published your first course on the platform.", metric: "PUBLISHED_COURSES" as const, threshold: 1, points: 5, icon: "Rocket", sortOrder: 1 },
+  { key: "published_author", title: "Published Author", description: "Published 5 courses on the platform.", metric: "PUBLISHED_COURSES" as const, threshold: 5, points: 15, icon: "BookOpen", sortOrder: 2 },
+  { key: "students_100", title: "100 Students Taught", description: "Taught 100 students across your courses.", metric: "TOTAL_STUDENTS" as const, threshold: 100, points: 15, icon: "Users", sortOrder: 3 },
+  { key: "students_500", title: "500 Students Taught", description: "Taught 500 students across your courses.", metric: "TOTAL_STUDENTS" as const, threshold: 500, points: 25, icon: "Users", sortOrder: 4 },
+  { key: "top_rated", title: "Top-Rated Instructor", description: "Maintain an average rating of 4.5 or higher.", metric: "AVERAGE_RATING" as const, threshold: 4.5, points: 15, icon: "Star", sortOrder: 5 },
+  { key: "community_trusted", title: "Community Trusted", description: "Collected 20 reviews across your courses.", metric: "TOTAL_REVIEWS" as const, threshold: 20, points: 15, icon: "MessageSquareHeart", sortOrder: 6 },
+  { key: "certified_completions", title: "Certified Completions", description: "Graduated 10 students with certificates.", metric: "CERTIFIED_STUDENTS" as const, threshold: 10, points: 10, icon: "GraduationCap", sortOrder: 7 },
 ];
 
 async function seedUser(
@@ -113,6 +124,48 @@ async function seedUser(
   return user;
 }
 
+async function recomputeBadgesFor(instructorId: string) {
+  const badges = await prisma.instructorBadge.findMany({ where: { enabled: true } });
+  if (badges.length === 0) return;
+
+  const [publishedCount, enrollments, ratingAgg, reviewCount, certCount] = await Promise.all([
+    prisma.course.count({ where: { instructorId, status: "PUBLISHED" } }),
+    prisma.enrollment.findMany({
+      where: {
+        course: { instructorId, status: "PUBLISHED" },
+        status: { in: ["ACTIVE", "COMPLETED"] },
+      },
+      select: { userId: true },
+    }),
+    prisma.course.aggregate({
+      where: { instructorId, status: "PUBLISHED", averageRating: { gt: 0 } },
+      _avg: { averageRating: true },
+    }),
+    prisma.courseReview.count({
+      where: { course: { instructorId, status: "PUBLISHED" } },
+    }),
+    prisma.certificate.count({
+      where: { course: { instructorId, status: "PUBLISHED" } },
+    }),
+  ]);
+
+  const metricValues: Record<string, number> = {
+    PUBLISHED_COURSES: publishedCount,
+    TOTAL_STUDENTS: new Set(enrollments.map((e) => e.userId)).size,
+    AVERAGE_RATING: ratingAgg._avg.averageRating ?? 0,
+    TOTAL_REVIEWS: reviewCount,
+    CERTIFIED_STUDENTS: certCount,
+  };
+
+  const earned = badges
+    .filter((b) => metricValues[b.metric] >= b.threshold)
+    .map((b) => ({ instructorId, badgeId: b.id, metricValue: metricValues[b.metric] }));
+
+  if (earned.length > 0) {
+    await prisma.instructorBadgeAward.createMany({ data: earned, skipDuplicates: true });
+  }
+}
+
 async function main() {
   console.log("Seeding database...");
 
@@ -125,6 +178,30 @@ async function main() {
     null,
   );
   console.log(`Super admin: ${superAdmin.email} (id: ${superAdmin.id})`);
+
+  // ─── System-owned Platform Revenue wallet ───────────────
+  // No login/account — it only accumulates PLATFORM_COMMISSION ledger entries.
+  const platformUser = await prisma.user.upsert({
+    where: { email: "platform@lnkademy.com" },
+    update: {},
+    create: {
+      email: "platform@lnkademy.com",
+      name: "Platform Revenue",
+      username: "platform-revenue",
+      emailVerified: true,
+      locale: "en",
+      isSystem: true,
+    },
+  });
+  const existingPlatformWallet = await prisma.wallet.findUnique({
+    where: { userId: platformUser.id },
+  });
+  if (!existingPlatformWallet) {
+    await prisma.wallet.create({
+      data: { userId: platformUser.id, balance: 0, currency: "EGP" },
+    });
+  }
+  console.log(`Platform revenue wallet: ${platformUser.id}`);
 
   const demoInstructor = await seedUser(
     "instructor@lnkademy.com",
@@ -180,6 +257,18 @@ async function main() {
     });
   }
   console.log(`${DEFAULT_CATEGORIES.length} categories seeded`);
+
+  for (const badge of DEFAULT_BADGES) {
+    await prisma.instructorBadge.upsert({
+      where: { key: badge.key },
+      update: {},
+      create: badge,
+    });
+  }
+  console.log(`${DEFAULT_BADGES.length} instructor badges seeded`);
+
+  await recomputeBadgesFor(demoInstructor.id);
+  console.log(`Demo instructor badges recomputed`);
 
   const defaultLayout = PLATFORM_SETTINGS.find(s => s.key === "default_homepage_layout")?.value ?? "[]";
 

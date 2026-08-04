@@ -17,6 +17,9 @@ import { useTranslations } from "next-intl";
 
 interface EarningsData {
   balance: number;
+  netEarnings: number;
+  grossEarnings: number;
+  commissionTotal: number;
   totalEarnings: number;
   totalPaidOut: number;
   availableForPayout: number;
@@ -47,6 +50,7 @@ export default function InstructorEarningsPage() {
   const [error, setError] = useState<string | null>(null);
   const [payoutAmount, setPayoutAmount] = useState("");
   const [payoutMethod, setPayoutMethod] = useState("BANK_TRANSFER");
+  const [payoutDetails, setPayoutDetails] = useState("");
   const [payoutSubmitting, setPayoutSubmitting] = useState(false);
 
   const loadData = async () => {
@@ -77,14 +81,19 @@ export default function InstructorEarningsPage() {
 
   const handleRequestPayout = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!payoutDetails.trim()) {
+      setError("Payment details are required");
+      return;
+    }
     setPayoutSubmitting(true);
     try {
       await requestPayout({
         amount: parseFloat(payoutAmount),
         paymentMethod: payoutMethod,
-        paymentDetails: "",
+        paymentDetails: payoutDetails.trim(),
       });
       setPayoutAmount("");
+      setPayoutDetails("");
       await loadData();
     } catch (err) {
       setError(String(err));
@@ -136,9 +145,16 @@ export default function InstructorEarningsPage() {
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <div className="bg-surface border border-border rounded-lg p-4">
-          <p className="text-xs font-medium text-text-muted uppercase mb-1">{t("availableBalance")}</p>
-          <p className="text-2xl font-bold text-green-600">{data?.availableForPayout.toFixed(2)} EGP</p>
-          <p className="text-[10px] text-text-muted mt-0.5">{t("totalEarned")}: {data?.totalEarnings.toFixed(2)} EGP</p>
+          <p className="text-xs font-medium text-text-muted uppercase mb-1">
+            Net Earnings (Gross − Commission)
+          </p>
+          <p className="text-2xl font-bold text-green-600">{data?.netEarnings.toFixed(2)} EGP</p>
+          <p className="text-[10px] text-text-muted mt-0.5">
+            Gross: {data?.grossEarnings.toFixed(2)} − Commission: {data?.commissionTotal.toFixed(2)}
+          </p>
+          <p className="text-[10px] text-text-muted mt-0.5">
+            {t("availableBalance")}: {data?.availableForPayout.toFixed(2)} EGP
+          </p>
         </div>
         <div className="bg-surface border border-border rounded-lg p-4">
           <p className="text-xs font-medium text-text-muted uppercase mb-1">{t("pendingApproval")}</p>
@@ -184,6 +200,17 @@ export default function InstructorEarningsPage() {
                 <option value="VODAFONE_CASH">{t("vodafoneCash")}</option>
                 <option value="INSTAPAY">{t("instapay")}</option>
               </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text mb-1">{t("paymentDetailsLabel")}</label>
+              <input
+                type="text"
+                value={payoutDetails}
+                onChange={(e) => setPayoutDetails(e.target.value)}
+                className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                placeholder={t("paymentDetailsPlaceholder")}
+                required
+              />
             </div>
             <button
               type="submit"

@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import Link from "next/link";
-import { Star, Users } from "lucide-react";
+import { Star, Users, Award } from "lucide-react";
 
 interface CourseCardProps {
   id: string;
@@ -12,12 +12,19 @@ interface CourseCardProps {
   price: number;
   averageRating: number;
   enrolledCount: number;
-  instructor: { id: string; name: string };
+  instructor: {
+    id: string;
+    name: string;
+    badgePoints?: number;
+    badgeTitleKey?: string | null;
+  };
   category: { id: string; name: string; slug: string } | null;
 }
 
 export function CourseCard({ course }: { course: CourseCardProps }) {
   const t = useTranslations();
+  const showBadge =
+    Boolean(course.instructor.badgeTitleKey) || (course.instructor.badgePoints ?? 0) > 0;
   return (
     <Link
       href={`/courses/${course.slug}`}
@@ -47,6 +54,16 @@ export function CourseCard({ course }: { course: CourseCardProps }) {
           {course.title}
         </h3>
         <p className="text-xs text-text-muted mb-2">{course.instructor.name}</p>
+        {showBadge && (
+          <p className="flex items-center gap-1 mb-2">
+            <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-primary bg-primary/10 rounded px-1.5 py-0.5">
+              <Award className="w-3 h-3" />
+              {course.instructor.badgeTitleKey
+                ? t(`badge.tiers.${course.instructor.badgeTitleKey}`)
+                : t('badge.points', { count: course.instructor.badgePoints ?? 0 })}
+            </span>
+          </p>
+        )}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1">
             <Star className="w-3.5 h-3.5 fill-yellow-400 text-yellow-400" />

@@ -19,8 +19,11 @@ import {
   Palette,
   Tag,
   Settings,
+  Award,
+  CheckCircle2,
+  Megaphone,
 } from "lucide-react";
-import { getInstructorDashboardSummary, getInstructorAnalytics, getInstructorEarnings } from "@/actions/instructor";
+import { getInstructorDashboardSummary, getInstructorAnalytics, getInstructorEarnings, getMyBadgeStanding, type MyBadgeStanding } from "@/actions/instructor";
 import { formatPrice } from "@/lib/format";
 import { TiltCard } from "@/components/dashboard/tilt-card";
 import { EarningsChart } from "@/components/dashboard/earnings-chart";
@@ -54,6 +57,9 @@ interface DashboardSummary {
 
 interface EarningsData {
   balance: number;
+  netEarnings: number;
+  grossEarnings: number;
+  commissionTotal: number;
   totalEarnings: number;
   totalPaidOut: number;
   availableForPayout: number;
@@ -70,9 +76,11 @@ interface AnalyticsData {
 
 export default function InstructorDashboardPage() {
   const t = useTranslations("dashboard.instructor");
+  const tb = useTranslations("badge");
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
   const [earnings, setEarnings] = useState<EarningsData | null>(null);
+  const [badgeStanding, setBadgeStanding] = useState<MyBadgeStanding | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -92,11 +100,13 @@ export default function InstructorDashboardPage() {
         })
         .catch(() => null),
       getInstructorEarnings().catch(() => null),
+      getMyBadgeStanding().catch(() => null),
     ])
-      .then(([s, a, e]) => {
+      .then(([s, a, e, b]) => {
         setSummary(s);
         setAnalytics(a);
         setEarnings(e);
+        setBadgeStanding(b);
       })
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
@@ -214,8 +224,11 @@ export default function InstructorDashboardPage() {
             </div>
             <span className="text-xs font-medium text-text-muted uppercase tracking-wide">{t("earningsLabel")}</span>
           </div>
-          <p className="text-3xl font-bold text-text">{formatPrice(earnings?.totalEarnings ?? 0)}</p>
-          <p className="text-xs text-text-muted mt-1">{t("available", { amount: formatPrice(earnings?.availableForPayout ?? 0) })}</p>
+          <p className="text-3xl font-bold text-text">{formatPrice(earnings?.netEarnings ?? 0)}</p>
+          <p className="text-xs text-text-muted mt-1">
+            Gross: {formatPrice(earnings?.grossEarnings ?? 0)} − Commission: {formatPrice(earnings?.commissionTotal ?? 0)}
+          </p>
+          <p className="text-xs text-text-muted mt-0.5">{t("available", { amount: formatPrice(earnings?.availableForPayout ?? 0) })}</p>
         </TiltCard>
 
         <TiltCard className="bg-surface border border-border rounded-xl p-5">
@@ -280,16 +293,148 @@ export default function InstructorDashboardPage() {
                     </span>
                   </div>
                 </div>
-                <Link
-                  href={`/dashboard/instructor/courses/${course.id}`}
-                  className="flex items-center gap-1.5 px-3 py-1.5 border border-border rounded-lg text-xs font-medium text-text hover:bg-surface-muted hover:border-primary/30 transition-colors"
-                >
-                  <Settings className="w-3 h-3" />
-                  {t("manage")}
-                </Link>
+                <div className="flex items-center gap-2">
+                  <Link
+                    href={`/dashboard/instructor/courses/${course.id}`}
+                    className="flex items-center gap-1.5 px-3 py-1.5 border border-border rounded-lg text-xs font-medium text-text hover:bg-surface-muted hover:border-primary/30 transition-colors"
+                  >
+                    <Settings className="w-3 h-3" />
+                    {t("manage")}
+                  </Link>
+                  <Link
+                    href={`/dashboard/instructor/advertising/new?course=${course.id}`}
+                    className="flex items-center gap-1.5 px-3 py-1.5 border border-primary/40 bg-primary/5 rounded-lg text-xs font-medium text-primary hover:bg-primary/10 transition-colors"
+                  >
+                    <Megaphone className="w-3 h-3" />
+                    {t("advertiseCourse")}
+                  </Link>
+                </div>
               </div>
             ))}
           </div>
+        )}
+      </div>
+
+      {/* ─── Instructor Badges ─────────────────────────── */}
+      <div className="bg-surface border border-border rounded-2xl p-6">
+        <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
+          <h2 className="text-lg font-bold text-text flex items-center gap-2">
+            <Award className="w-5 h-5 text-primary" />
+            {t("badgesTitle")}
+          </h2>
+          {badgeStanding && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-3 py-1 text-xs font-semibold rounded-full bg-primary/10 text-primary">
+                {t("badgesPointsOf", { count: badgeStanding.points, max: badgeStanding.maxAchievablePoints })}
+              </span>
+              {badgeStanding.titleKey && (
+                <span className="px-3 py-1 text-xs font-semibold rounded-full bg-accent/10 text-accent">
+                  {tb(`tiers.${badgeStanding.titleKey}`)}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {badgeStanding && (
+          <>
+            <div className="mb-6">
+              <div className="h-2 rounded-full bg-surface-muted overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-primary transition-all"
+                  style={{
+                    width: `${Math.min(100, (badgeStanding.points / Math.max(1, badgeStanding.maxAchievablePoints)) * 100)}%`,
+                  }}
+                />
+              </div>
+              {badgeStanding.nextTier ? (
+                <p className="text-xs text-text-muted mt-2">
+                  {t("badgesNextTier", { count: badgeStanding.nextTier.minPoints })} ·{" "}
+                  {tb(`tiers.${badgeStanding.nextTier.key}`)}
+                </p>
+              ) : (
+                <p className="text-xs text-success mt-2">{t("badgesMaxTier")}</p>
+              )}
+            </div>
+
+            {badgeStanding.badges.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                {badgeStanding.badges.map((badge) => {
+                  const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+                  return (
+                    <div
+                      key={badge.id}
+                      className={`rounded-lg border p-4 ${
+                        badge.earned
+                          ? "bg-surface-muted border-primary/30"
+                          : "bg-surface-muted/40 border-border opacity-70"
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <div
+                          className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                            badge.earned ? "bg-primary/15 text-primary" : "bg-border/40 text-text-muted"
+                          }`}
+                        >
+                          <Award className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <h3
+                              className={`text-sm font-semibold truncate ${
+                                badge.earned ? "text-text" : "text-text-muted"
+                              }`}
+                            >
+                              {badge.title}
+                            </h3>
+                            <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-secondary/15 text-secondary shrink-0">
+                              +{badge.points} pts
+                            </span>
+                          </div>
+                          <p className="text-xs text-text-muted mt-1 line-clamp-2">{badge.description}</p>
+                          {badge.earned ? (
+                            badge.awardedAt ? (
+                              <p className="text-[10px] text-success flex items-center gap-1 mt-1.5">
+                                <CheckCircle2 className="w-3 h-3" />
+                                {t("badgesEarnedOn", { date: new Date(badge.awardedAt).toLocaleDateString() })}
+                              </p>
+                            ) : (
+                              <p className="text-[10px] text-success flex items-center gap-1 mt-1.5">
+                                <CheckCircle2 className="w-3 h-3" />
+                                {t("badgesNotEarned")}
+                              </p>
+                            )
+                          ) : (
+                            <div className="mt-1.5">
+                              <div className="flex items-center justify-between text-[10px] text-text-muted">
+                                <span>{t("badgesNotEarned")}</span>
+                                <span>
+                                  {t("badgesInProgress", {
+                                    value: fmt(Math.min(badge.metricValue, badge.threshold)),
+                                    threshold: fmt(badge.threshold),
+                                  })}
+                                </span>
+                              </div>
+                              <div className="h-1 rounded-full bg-border/50 overflow-hidden mt-1">
+                                <div
+                                  className="h-full rounded-full bg-accent/70 transition-all"
+                                  style={{
+                                    width: `${Math.min(100, (badge.metricValue / Math.max(1, badge.threshold)) * 100)}%`,
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-sm text-text-muted text-center py-4">{t("badgesNone")}</p>
+            )}
+          </>
         )}
       </div>
 

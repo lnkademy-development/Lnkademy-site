@@ -70,7 +70,12 @@ export type NotificationType =
   | "committee_member_removed"
   | "promo_purchase_approved"
   | "promo_purchase_rejected"
-  | "affiliate_commission";
+  | "advertising_purchase_approved"
+  | "advertising_purchase_rejected"
+  | "advertising_expired"
+  | "advertising_blast_sent"
+  | "affiliate_commission"
+  | "badge_earned";
 
 interface CreateNotificationParams {
   userId: string;

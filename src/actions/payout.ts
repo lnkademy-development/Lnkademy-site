@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles } from "@/lib/authorization";
-import { createWalletEntry } from "@/lib/services/wallet";
+import { createWalletEntry, assertSufficientWithdrawableBalance } from "@/lib/services/wallet";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { getNumberSetting } from "@/lib/services/settings";
@@ -48,10 +48,20 @@ export async function requestPayout(input: { amount: number; paymentMethod: stri
   const wallet = await db.wallet.findUnique({ where: { userId } });
   if (!wallet) throw new Error("NOT_FOUND: Wallet not found");
 
-  const walletBalance = Number(wallet.balance);
-  if (walletBalance < parsed.amount) {
-    throw new Error("INSUFFICIENT_BALANCE: Insufficient wallet balance for payout");
+  // A pending payout has not debited the ledger yet, so withdrawable is
+  // unchanged. Allow only one open request at a time to prevent a user from
+  // over-subscribing their withdrawable cap with parallel requests (which would
+  // leave a stuck, un-approvable payout).
+  const pendingPayout = await db.payoutRequest.findFirst({
+    where: { userId, status: "PENDING_APPROVAL" },
+  });
+  if (pendingPayout) {
+    throw new Error(
+      `CONFLICT: You already have a pending payout request for ${Number(pendingPayout.amount)} EGP. Wait for it to be reviewed before requesting another.`
+    );
   }
+
+  await assertSufficientWithdrawableBalance(wallet.id, parsed.amount);
 
   const slaDays = await getNumberSetting("payout_sla_days", 7);
   const dueBy = new Date();

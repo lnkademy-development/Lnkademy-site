@@ -4,15 +4,33 @@ import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { getRecommendedCourses } from "@/lib/services/recommendation";
+import {
+  getInstructorBadgePointsMap,
+  titleKeyForPoints,
+} from "@/lib/services/badges";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { createAuditLog } from "@/lib/services/audit";
 import { saveLayoutSchema } from "@/lib/validations/homepage";
+import type { SectionStyleKey } from "@/lib/homepage-layout";
+
+export interface SectionConfigData {
+  /** Curated course IDs in display order. Absent/empty = algorithmic rail (existing behavior). */
+  courses?: string[];
+  /** Curated instructor IDs in display order. Absent/empty = algorithmic rail. */
+  instructors?: string[];
+  /** Brand-token style preset for the section wrapper. */
+  style?: SectionStyleKey;
+  /** Max items to render (CourseRail defaults to 8). */
+  limit?: number;
+}
 
 export interface SectionConfig {
   id: string;
   type: string;
   title: string;
   visible: boolean;
+  subtitle?: string;
+  config?: SectionConfigData;
 }
 
 function parseSections(raw: unknown): SectionConfig[] {
@@ -28,12 +46,39 @@ function parseSections(raw: unknown): SectionConfig[] {
   }
   if (!Array.isArray(sections)) return [];
   // Normalize old format (enabled/order/config) to new format (id/type/title/visible)
-  return sections.map((s: Record<string, unknown>, i: number) => ({
-    id: String(s.id ?? `section-${i}`),
-    type: String(s.type ?? "unknown"),
-    title: String(s.title ?? s.type ?? "Section"),
-    visible: s.visible !== undefined ? Boolean(s.visible) : s.enabled !== undefined ? Boolean(s.enabled) : true,
-  }));
+  return sections.map((s: Record<string, unknown>, i: number) => {
+    const rawConfig = s.config;
+    const config: SectionConfigData | undefined =
+      rawConfig && typeof rawConfig === "object" && !Array.isArray(rawConfig)
+        ? {
+            ...(Array.isArray((rawConfig as SectionConfigData).courses)
+              ? { courses: ((rawConfig as SectionConfigData).courses as unknown[]).filter((c): c is string => typeof c === "string") }
+              : {}),
+            ...(Array.isArray((rawConfig as SectionConfigData).instructors)
+              ? { instructors: ((rawConfig as SectionConfigData).instructors as unknown[]).filter((c): c is string => typeof c === "string") }
+              : {}),
+            ...(typeof (rawConfig as SectionConfigData).style === "string" ? { style: (rawConfig as SectionConfigData).style as SectionStyleKey } : {}),
+            ...(typeof (rawConfig as SectionConfigData).limit === "number" ? { limit: (rawConfig as SectionConfigData).limit } : {}),
+          }
+        : undefined;
+    return {
+      id: String(s.id ?? `section-${i}`),
+      type: String(s.type ?? "unknown"),
+      title: String(s.title ?? s.type ?? "Section"),
+      visible: s.visible !== undefined ? Boolean(s.visible) : s.enabled !== undefined ? Boolean(s.enabled) : true,
+      ...(s.subtitle !== undefined && s.subtitle !== null ? { subtitle: String(s.subtitle) } : {}),
+      ...(config ? { config } : {}),
+    };
+  });
+}
+
+export interface InstructorRef {
+  id: string;
+  name: string;
+  /** Instructor badge points attached during home serialization (course cards). */
+  badgePoints?: number;
+  /** Badge tier title key (i18n), e.g. "risingInstructor". */
+  badgeTitleKey?: string | null;
 }
 
 export interface InstructorRailData {
@@ -44,6 +89,8 @@ export interface InstructorRailData {
   totalStudents: number;
   publishedCourses: number;
   averageRating: number;
+  badgePoints: number;
+  badgeTitleKey: string | null;
 }
 
 export interface SponsoredCourseData {
@@ -54,7 +101,7 @@ export interface SponsoredCourseData {
   price: number;
   averageRating: number;
   enrolledCount: number;
-  instructor: { id: string; name: string };
+  instructor: InstructorRef;
   category: { id: string; name: string; slug: string } | null;
   homepageSection: string;
   endDate: Date;
@@ -68,7 +115,7 @@ export interface RecommendedCourseData {
   price: number;
   averageRating: number;
   enrolledCount: number;
-  instructor: { id: string; name: string };
+  instructor: InstructorRef;
   category: { id: string; name: string; slug: string } | null;
 }
 
@@ -80,7 +127,7 @@ export interface PopularCourseData {
   price: number;
   averageRating: number;
   enrolledCount: number;
-  instructor: { id: string; name: string };
+  instructor: InstructorRef;
   category: { id: string; name: string; slug: string } | null;
 }
 
@@ -101,6 +148,53 @@ export interface HomepageData {
   newReleases: PopularCourseData[];
   categories: CategoryData[];
   topInstructors: InstructorRailData[];
+  /** Per-section curated course rails (resolved from section.config.courses in stored order). */
+  curatedCourses?: Record<string, PopularCourseData[]>;
+  /** Per-section curated instructor rails (resolved from section.config.instructors in stored order). */
+  curatedInstructors?: Record<string, InstructorRailData[]>;
+}
+
+type CourseRow = {
+  id: string;
+  title: string;
+  slug: string;
+  thumbnailUrl: string | null;
+  price: unknown;
+  averageRating: unknown;
+  enrolledCount: number;
+  instructor: InstructorRef;
+  category: { id: string; name: string; slug: string } | null;
+};
+
+function serializeCourse(c: CourseRow): PopularCourseData {
+  return {
+    ...c,
+    price: Number(c.price ?? 0),
+    averageRating: Number(c.averageRating ?? 0),
+  };
+}
+
+/** Attach badge points + tier title to course instructor refs (batched lookup). */
+function attachCourseBadges<T extends { instructor: { id: string } }>(
+  rows: T[],
+  pointsMap: Map<string, number>
+): T[] {
+  return rows.map((row) => {
+    const points = pointsMap.get(row.instructor.id) ?? 0;
+    return {
+      ...row,
+      instructor: {
+        ...row.instructor,
+        badgePoints: points,
+        badgeTitleKey: titleKeyForPoints(points),
+      },
+    };
+  });
+}
+
+function orderByIds<T extends { id: string }>(rows: T[], ids: string[]): T[] {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return ids.map((id) => byId.get(id)).filter((r): r is T => Boolean(r));
 }
 
 export async function getHomepageData(): Promise<HomepageData> {
@@ -168,11 +262,7 @@ export async function getHomepageData(): Promise<HomepageData> {
       take: 12,
     });
 
-    const popularCoursesSerialized = popularCourses.map((c) => ({
-      ...c,
-      price: Number(c.price ?? 0),
-      averageRating: Number(c.averageRating ?? 0),
-    }));
+    const popularCoursesSerialized = popularCourses.map(serializeCourse);
 
     // 5. Get categories with course counts
     const categories = await db.category.findMany({
@@ -197,11 +287,7 @@ export async function getHomepageData(): Promise<HomepageData> {
       take: 12,
     });
 
-    const trendingCoursesSerialized = trendingCourses.map((c) => ({
-      ...c,
-      price: Number(c.price ?? 0),
-      averageRating: Number(c.averageRating ?? 0),
-    }));
+    const trendingCoursesSerialized = trendingCourses.map(serializeCourse);
 
     // 7. Get new releases (recently published courses)
     const newReleases = await db.course.findMany({
@@ -214,45 +300,161 @@ export async function getHomepageData(): Promise<HomepageData> {
       take: 12,
     });
 
-    const newReleasesSerialized = newReleases.map((c) => ({
-      ...c,
-      price: Number(c.price ?? 0),
-      averageRating: Number(c.averageRating ?? 0),
-    }));
+    const newReleasesSerialized = newReleases.map(serializeCourse);
 
-    // 8. Get top instructors by enrolled students
+    // 7b. Batch-fetch badge points for all instructors appearing in organic rails,
+    // then attach points + tier title to each course's instructor ref.
+    const organicInstructorIds = [
+      ...new Set([
+        ...popularCoursesSerialized.map((c) => c.instructor.id),
+        ...trendingCoursesSerialized.map((c) => c.instructor.id),
+        ...newReleasesSerialized.map((c) => c.instructor.id),
+        ...recommendedCourses.map((c) => c.instructor.id),
+      ]),
+    ];
+    const organicBadgePoints = await getInstructorBadgePointsMap(organicInstructorIds);
+    const organicPopular = attachCourseBadges(popularCoursesSerialized, organicBadgePoints);
+    const organicTrending = attachCourseBadges(trendingCoursesSerialized, organicBadgePoints);
+    const organicNewReleases = attachCourseBadges(newReleasesSerialized, organicBadgePoints);
+    const organicRecommended = attachCourseBadges(recommendedCourses, organicBadgePoints);
+
+    // 8. Get top instructors by enrolled students (badge points as tiebreaker)
     const topInstructorsProfiles = await db.instructorProfile.findMany({
       where: {
         user: { roleAssignments: { some: { role: "INSTRUCTOR", revokedAt: null } } },
       },
       include: { user: { select: { id: true, name: true, avatarUrl: true } } },
       orderBy: [{ totalStudents: "desc" }],
-      take: 8,
+      take: 30,
     });
 
-    const topInstructors = topInstructorsProfiles.map((p) => ({
-      id: p.user.id,
-      name: p.user.name,
-      avatarUrl: p.user.avatarUrl,
-      domains: Array.isArray(p.domains) ? (p.domains as string[]) : [],
-      totalStudents: p.totalStudents ?? 0,
-      publishedCourses: p.publishedCourses ?? 0,
-      averageRating: Number(p.averageRating ?? 0),
-    }));
+    const topInstructorPoints = await getInstructorBadgePointsMap(
+      topInstructorsProfiles.map((p) => p.user.id)
+    );
+
+    const topInstructors = topInstructorsProfiles
+      .map((p) => {
+        const points = topInstructorPoints.get(p.user.id) ?? 0;
+        return {
+          id: p.user.id,
+          name: p.user.name,
+          avatarUrl: p.user.avatarUrl,
+          domains: Array.isArray(p.domains) ? (p.domains as string[]) : [],
+          totalStudents: p.totalStudents ?? 0,
+          publishedCourses: p.publishedCourses ?? 0,
+          averageRating: Number(p.averageRating ?? 0),
+          badgePoints: points,
+          badgeTitleKey: titleKeyForPoints(points),
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.totalStudents - a.totalStudents || b.badgePoints - a.badgePoints
+      )
+      .slice(0, 8);
+
+    // 9. Resolve curated course/instructor rails (section.config.courses / .instructors)
+    //    in their stored display order. Curated overrides the algorithmic fallback.
+    const curatedCourses: Record<string, PopularCourseData[]> = {};
+    const curatedInstructors: Record<string, InstructorRailData[]> = {};
+    const allCourseIds = [
+      ...new Set(
+        sections
+          .filter((s) => Array.isArray(s.config?.courses) && s.config!.courses!.length > 0)
+          .flatMap((s) => s.config!.courses!)
+      ),
+    ];
+    const allInstructorIds = [
+      ...new Set(
+        sections
+          .filter((s) => Array.isArray(s.config?.instructors) && s.config!.instructors!.length > 0)
+          .flatMap((s) => s.config!.instructors!)
+      ),
+    ];
+
+    if (allCourseIds.length > 0) {
+      const curatedCoursesRaw = await db.course.findMany({
+        where: { id: { in: allCourseIds }, status: "PUBLISHED" },
+        include: {
+          instructor: { select: { id: true, name: true } },
+          category: { select: { id: true, name: true, slug: true } },
+        },
+      });
+      // Ensure the badge points map covers curated-only instructors.
+      const curatedCourseInstructorIds = [
+        ...new Set(curatedCoursesRaw.map((c) => c.instructor.id)),
+      ];
+      const missing = curatedCourseInstructorIds.filter(
+        (id) => !organicBadgePoints.has(id)
+      );
+      if (missing.length > 0) {
+        const extra = await getInstructorBadgePointsMap(missing);
+        for (const [id, pts] of extra) organicBadgePoints.set(id, pts);
+      }
+      const byId = new Map(
+        attachCourseBadges(curatedCoursesRaw.map(serializeCourse), organicBadgePoints).map(
+          (c) => [c.id, c]
+        )
+      );
+      for (const s of sections) {
+        if (Array.isArray(s.config?.courses) && s.config.courses.length > 0) {
+          curatedCourses[s.id] = orderByIds(
+            s.config.courses.map((id) => byId.get(id)).filter((c): c is PopularCourseData => Boolean(c)),
+            s.config.courses
+          );
+        }
+      }
+    }
+
+    if (allInstructorIds.length > 0) {
+      const curatedInstructorsRaw = await db.instructorProfile.findMany({
+        where: {
+          userId: { in: allInstructorIds },
+          user: { roleAssignments: { some: { role: "INSTRUCTOR", revokedAt: null } } },
+        },
+        include: { user: { select: { id: true, name: true, avatarUrl: true } } },
+      });
+      const curatedPoints = await getInstructorBadgePointsMap(allInstructorIds);
+      const byId = new Map(
+        curatedInstructorsRaw.map((p) => {
+          const points = curatedPoints.get(p.user.id) ?? 0;
+          return [
+            p.user.id,
+            {
+              id: p.user.id,
+              name: p.user.name,
+              avatarUrl: p.user.avatarUrl,
+              domains: Array.isArray(p.domains) ? (p.domains as string[]) : [],
+              totalStudents: p.totalStudents ?? 0,
+              publishedCourses: p.publishedCourses ?? 0,
+              averageRating: Number(p.averageRating ?? 0),
+              badgePoints: points,
+              badgeTitleKey: titleKeyForPoints(points),
+            },
+          ];
+        })
+      );
+      for (const s of sections) {
+        if (Array.isArray(s.config?.instructors) && s.config.instructors.length > 0) {
+          curatedInstructors[s.id] = orderByIds(
+            s.config.instructors.map((id) => byId.get(id)).filter((c): c is InstructorRailData => Boolean(c)),
+            s.config.instructors
+          );
+        }
+      }
+    }
 
     return {
       sections,
       sponsoredCourses,
-      recommendedCourses: recommendedCourses.map((c) => ({
-        ...c,
-        price: Number(c.price ?? 0),
-        averageRating: Number(c.averageRating ?? 0),
-      })),
-      popularCourses: popularCoursesSerialized,
-      trendingCourses: trendingCoursesSerialized,
-      newReleases: newReleasesSerialized,
+      recommendedCourses: organicRecommended,
+      popularCourses: organicPopular,
+      trendingCourses: organicTrending,
+      newReleases: organicNewReleases,
       categories,
       topInstructors,
+      curatedCourses,
+      curatedInstructors,
     };
   } catch {
     // Database unreachable or any other error — return safe defaults
@@ -340,12 +542,7 @@ export async function getStudentRecommendations(userId: string): Promise<Student
 
 // ─── Admin: Layout Config Persistence ──────────────────
 
-export interface Section {
-  id: string;
-  type: string;
-  title: string;
-  visible: boolean;
-}
+export type Section = SectionConfig;
 
 export interface LayoutConfig {
   id: string;
@@ -374,6 +571,80 @@ export async function getHomepageLayout(locale: string = "en"): Promise<LayoutCo
     sections: parseSections(existing.sections),
     updatedAt: existing.updatedAt,
   };
+}
+
+// ─── Admin: Editor search helpers (curated rails) ───────
+
+export async function searchCoursesForEditor(query: string) {
+  await requireAdminSession();
+  if (!query?.trim()) return [];
+  const q = query.trim();
+
+  return db.course.findMany({
+    where: {
+      status: "PUBLISHED",
+      OR: [
+        { title: { contains: q, mode: "insensitive" as const } },
+        { slug: { contains: q, mode: "insensitive" as const } },
+      ],
+    },
+    select: { id: true, title: true, slug: true, thumbnailUrl: true },
+    orderBy: { title: "asc" },
+    take: 10,
+  });
+}
+
+export async function searchInstructorsForEditor(query: string) {
+  await requireAdminSession();
+  if (!query?.trim()) return [];
+  const q = query.trim();
+
+  const profiles = await db.instructorProfile.findMany({
+    where: {
+      user: {
+        roleAssignments: { some: { role: "INSTRUCTOR", revokedAt: null } },
+        OR: [
+          { name: { contains: q, mode: "insensitive" as const } },
+          { email: { contains: q, mode: "insensitive" as const } },
+        ],
+      },
+    },
+    select: { user: { select: { id: true, name: true, avatarUrl: true } } },
+    orderBy: { totalStudents: "desc" },
+    take: 10,
+  });
+
+  return profiles.map((p) => ({
+    id: p.user.id,
+    name: p.user.name,
+    avatarUrl: p.user.avatarUrl,
+  }));
+}
+
+export async function getCoursesByIds(ids: string[]) {
+  await requireAdminSession();
+  if (ids.length === 0) return [];
+  return db.course.findMany({
+    where: { id: { in: ids }, status: "PUBLISHED" },
+    select: { id: true, title: true, slug: true, thumbnailUrl: true },
+  });
+}
+
+export async function getInstructorsByIds(ids: string[]) {
+  await requireAdminSession();
+  if (ids.length === 0) return [];
+  const profiles = await db.instructorProfile.findMany({
+    where: {
+      userId: { in: ids },
+      user: { roleAssignments: { some: { role: "INSTRUCTOR", revokedAt: null } } },
+    },
+    select: { user: { select: { id: true, name: true, avatarUrl: true } } },
+  });
+  return profiles.map((p) => ({
+    id: p.user.id,
+    name: p.user.name,
+    avatarUrl: p.user.avatarUrl,
+  }));
 }
 
 export async function saveHomepageLayout(sections: Section[], locale: string = "en") {

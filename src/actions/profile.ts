@@ -7,6 +7,7 @@ import { notFound } from "next/navigation";
 import { can, getUserWithRoles } from "@/lib/authorization";
 import { updateProfileSchema, uploadAvatarSchema } from "@/lib/validations/profile";
 import { createAuditLog } from "@/lib/services/audit";
+import { getInstructorBadgeStanding, type InstructorBadgeStanding } from "@/lib/services/badges";
 
 export interface InstructorProfileData {
   user: {
@@ -30,6 +31,7 @@ export interface InstructorProfileData {
     averageRating: number;
     yearsActive: number;
   };
+  badgeStanding: InstructorBadgeStanding;
   courses: {
     id: string;
     title: string;
@@ -86,7 +88,7 @@ export async function getInstructorProfile(instructorId: string): Promise<Instru
   }
 
   // Compute stats from live data (not denormalized fields)
-  const [publishedCourses, enrollmentStats, ratingStats] = await Promise.all([
+  const [publishedCourses, enrollmentStats, ratingStats, badgeStanding] = await Promise.all([
     db.course.findMany({
       where: {
         instructorId,
@@ -125,6 +127,7 @@ export async function getInstructorProfile(instructorId: string): Promise<Instru
       },
       _avg: { averageRating: true },
     }),
+    getInstructorBadgeStanding(instructorId),
   ]);
 
   const now = new Date();
@@ -159,6 +162,7 @@ export async function getInstructorProfile(instructorId: string): Promise<Instru
       averageRating: ratingStats._avg.averageRating ?? 0,
       yearsActive,
     },
+    badgeStanding,
     courses: publishedCourses.map((c) => ({
       ...c,
       price: c.price != null ? Number(c.price) : null,
@@ -348,7 +352,9 @@ export async function updateMyProfile(formData: {
     domains: formData.domains?.map(stripHtml),
     socialLinks: formData.socialLinks
       ? Object.fromEntries(
-          Object.entries(formData.socialLinks).map(([k, v]) => [k, stripHtml(v)]),
+          Object.entries(formData.socialLinks)
+            .filter(([, v]) => v != null && v.trim() !== "")
+            .map(([k, v]) => [k, stripHtml(v.trim())]),
         )
       : undefined,
   };

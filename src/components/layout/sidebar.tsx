@@ -31,6 +31,7 @@ import {
   Heart,
   User,
   FileDown,
+  Mail,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -61,6 +62,7 @@ const INSTRUCTOR_NAV: NavItem[] = [
   { labelKey: "earnings", href: "/dashboard/instructor/earnings", icon: DollarSign, roles: ["INSTRUCTOR"] },
   { labelKey: "assistants", href: "/dashboard/instructor/assistants", icon: Users, roles: ["INSTRUCTOR"] },
   { labelKey: "promoCodes", href: "/dashboard/instructor/promo-codes", icon: Tag, roles: ["INSTRUCTOR"] },
+  { labelKey: "advertising", href: "/dashboard/instructor/advertising", icon: Megaphone, roles: ["INSTRUCTOR"] },
   { labelKey: "customizeProfile", href: "/dashboard/instructor/profile-customize", icon: Palette, roles: ["INSTRUCTOR"] },
 ];
 
@@ -87,8 +89,15 @@ const ADMIN_NAV: NavItem[] = [
   { labelKey: "promoCodes", href: "/dashboard/admin/promo-codes", icon: Tag, actions: ["admin.promo.manage"] },
   { labelKey: "homepageEditor", href: "/dashboard/admin/homepage-editor", icon: Palette, actions: ["admin.homepage.edit"] },
   { labelKey: "sponsoredPricing", href: "/dashboard/admin/sponsored-pricing", icon: Megaphone, actions: ["admin.sponsored.edit"] },
+  { labelKey: "advertisingPlans", href: "/dashboard/admin/advertising-plans", icon: Megaphone, actions: ["advertising.plan.manage"] },
+  { labelKey: "advertisingPurchases", href: "/dashboard/admin/advertising-purchases", icon: Inbox, actions: ["advertising.purchase.approve"] },
   { labelKey: "committees", href: "/dashboard/admin/committees", icon: Users, actions: ["admin.committee.manage"] },
   { labelKey: "directCredit", href: "/dashboard/admin/direct-credit", icon: Wallet, actions: ["wallet.credit.admin"] },
+  { labelKey: "bulkCredit", href: "/dashboard/admin/bulk-credit", icon: Wallet, actions: ["wallet.credit.admin"] },
+  { labelKey: "instructorBadges", href: "/dashboard/admin/badges", icon: Award, actions: ["admin.badges.manage"] },
+  { labelKey: "sitePages", href: "/dashboard/admin/site-pages", icon: FileText, actions: ["admin.sitePages.manage"] },
+  { labelKey: "footerEditor", href: "/dashboard/admin/footer-editor", icon: FileText, actions: ["admin.sitePages.manage"] },
+  { labelKey: "newsletter", href: "/dashboard/admin/newsletter", icon: Mail, actions: ["admin.sitePages.manage"] },
   { labelKey: "adminManagement", href: "/dashboard/admin/admin-management", icon: Shield, actions: ["admin.audit.view"] },
   { labelKey: "financialPolicy", href: "/dashboard/admin/financial-policy", icon: DollarSign, actions: ["admin.audit.view"] },
   { labelKey: "reports", href: "/dashboard/admin/reports", icon: FileDown, actions: ["superadmin.reports.generate"] },

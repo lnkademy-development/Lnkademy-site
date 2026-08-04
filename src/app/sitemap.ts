@@ -103,11 +103,30 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.3,
   }));
 
+  // CMS site pages (published, per-locale slugs)
+  const sitePages = await db.sitePage.findMany({
+    where: { status: "PUBLISHED" },
+    select: {
+      slug: true,
+      locale: true,
+      updatedAt: true,
+      publishedAt: true,
+    },
+  });
+
+  const sitePageEntries: MetadataRoute.Sitemap = sitePages.map((page) => ({
+    url: `${BASE_URL}/${page.locale === "en" ? "" : `${page.locale}/`}page/${page.slug}`,
+    lastModified: page.updatedAt ?? page.publishedAt ?? now,
+    changeFrequency: "weekly" as const,
+    priority: 0.5,
+  }));
+
   return [
     ...staticPages,
     ...coursePages,
     ...instructorPages,
     ...studentPages,
     ...certPages,
+    ...sitePageEntries,
   ];
 }

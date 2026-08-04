@@ -84,12 +84,14 @@ export async function listUsers(search?: string, page: number = 1, pageSize: num
 
   const where = search
     ? {
+        isSystem: false,
         OR: [
+          { id: { contains: search, mode: "insensitive" as const } },
           { name: { contains: search, mode: "insensitive" as const } },
           { email: { contains: search, mode: "insensitive" as const } },
         ],
       }
-    : {};
+    : { isSystem: false };
 
   const [users, total] = await Promise.all([
     db.user.findMany({
@@ -620,7 +622,7 @@ export interface QueueItem {
 export async function getUnifiedApprovalQueue() {
   await requireAdminSession();
 
-  const [topUps, payouts, courses, instructorApps, promoPurchases] = await Promise.all([
+  const [topUps, payouts, courses, instructorApps, promoPurchases, advertisingPurchases] = await Promise.all([
     db.topUpRequest.findMany({
       where: { status: "PENDING_APPROVAL" },
       include: { user: { select: { id: true, name: true, email: true } } },
@@ -651,6 +653,15 @@ export async function getUnifiedApprovalQueue() {
         instructor: { select: { id: true, name: true, email: true } },
         course: { select: { title: true } },
         validityTier: { select: { label: true } },
+      },
+      orderBy: { createdAt: "asc" },
+    }),
+    db.advertisingPurchase.findMany({
+      where: { status: "PENDING_APPROVAL" },
+      include: {
+        instructor: { select: { id: true, name: true, email: true } },
+        course: { select: { title: true } },
+        plan: { select: { name: true, adType: true, durationDays: true } },
       },
       orderBy: { createdAt: "asc" },
     }),
@@ -729,6 +740,20 @@ export async function getUnifiedApprovalQueue() {
     });
   }
 
+  for (const ap of advertisingPurchases) {
+    items.push({
+      type: "ADVERTISING_PURCHASE",
+      id: ap.id,
+      title: `Advertising — ${ap.plan.name} (${ap.course.title})`,
+      description: `${ap.plan.adType.replace(/_/g, " ")} • ${ap.plan.durationDays} days`,
+      requesterName: ap.instructor.name ?? ap.instructor.email,
+      requesterEmail: ap.instructor.email,
+      amount: Number(ap.price),
+      createdAt: ap.createdAt,
+      meta: { instructorId: ap.instructorId, courseId: ap.courseId, planId: ap.planId },
+    });
+  }
+
   items.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 
   return items;
@@ -739,7 +764,8 @@ export type QueueItemDetail =
   | { type: "PAYOUT"; request: unknown; walletBalance: number; earningsHistory: unknown[]; payoutHistory: unknown[] }
   | { type: "COURSE_REVIEW"; course: unknown; modules: unknown[]; reviews: unknown[]; instructorProfile: unknown }
   | { type: "INSTRUCTOR_APPLICATION"; application: unknown; existingProfile: unknown }
-  | { type: "PROMO_PURCHASE"; purchase: unknown; pricingBreakdown: unknown; instructorProfile: unknown };
+  | { type: "PROMO_PURCHASE"; purchase: unknown; pricingBreakdown: unknown; instructorProfile: unknown }
+  | { type: "ADVERTISING_PURCHASE"; purchase: unknown; instructorProfile: unknown };
 
 export async function getQueueItemDetail(type: string, id: string): Promise<QueueItemDetail> {
   await requireAdminSession();
@@ -850,6 +876,23 @@ export async function getQueueItemDetail(type: string, id: string): Promise<Queu
           }
         : null;
       return { type: "PROMO_PURCHASE", purchase, pricingBreakdown, instructorProfile };
+    }
+
+    case "ADVERTISING_PURCHASE": {
+      const purchase = await db.advertisingPurchase.findUnique({
+        where: { id },
+        include: {
+          instructor: { select: { id: true, name: true, email: true, avatarUrl: true } },
+          course: { select: { id: true, title: true, slug: true, price: true } },
+          plan: { select: { id: true, name: true, adType: true, durationDays: true, price: true, description: true } },
+          reviewedBy: { select: { id: true, name: true } },
+        },
+      });
+      if (!purchase) throw new Error("NOT_FOUND: Advertising purchase not found");
+      const instructorProfile = await db.instructorProfile.findUnique({
+        where: { userId: purchase.instructorId },
+      });
+      return { type: "ADVERTISING_PURCHASE", purchase, instructorProfile };
     }
 
     default:

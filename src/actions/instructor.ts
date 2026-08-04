@@ -6,6 +6,12 @@ import { db } from "@/lib/db";
 import { can, getUserWithRoles, hasRole, type UserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
+import { getWithdrawableBalance } from "@/lib/services/wallet";
+import {
+  BADGE_TITLE_TIERS,
+  computeBadgeMetricValue,
+  getInstructorBadgeStanding,
+} from "@/lib/services/badges";
 import {
   applyAsInstructorSchema,
   reviewInstructorApplicationSchema,
@@ -301,6 +307,11 @@ export async function getInstructorEarnings() {
     take: 20,
   });
 
+  const settlements = await db.commissionSettlement.findMany({
+    where: { instructorId: userId },
+    select: { grossAmount: true, netAmount: true, commissionAmount: true },
+  });
+
   const totalEarnings = ledgerEntries
     .filter((e) => e.type === "INSTRUCTOR_EARNING")
     .reduce((sum, e) => sum + Number(e.amount), 0);
@@ -308,6 +319,15 @@ export async function getInstructorEarnings() {
   const totalPaidOut = ledgerEntries
     .filter((e) => e.type === "PAYOUT")
     .reduce((sum, e) => sum + Math.abs(Number(e.amount)), 0);
+
+  // NET = gross − commission, kept accounting-consistent. Legacy earnings
+  // (credited before CommissionSettlement existed) are treated as fully net.
+  const settledGross = settlements.reduce((s, x) => s + Number(x.grossAmount), 0);
+  const settledNet = settlements.reduce((s, x) => s + Number(x.netAmount), 0);
+  const settledCommission = settlements.reduce((s, x) => s + Number(x.commissionAmount), 0);
+  const legacyUnsettledNet = Math.max(0, totalEarnings - settledNet);
+  const grossEarnings = settledGross + legacyUnsettledNet;
+  const commissionTotal = grossEarnings - totalEarnings;
 
   const pendingPayoutAmount = payoutRequests
     .filter((pr) => pr.status === "PENDING_APPROVAL")
@@ -323,9 +343,12 @@ export async function getInstructorEarnings() {
 
   return {
     balance: Number(wallet.balance),
+    netEarnings: totalEarnings,
+    grossEarnings,
+    commissionTotal,
     totalEarnings,
     totalPaidOut,
-    availableForPayout: Number(wallet.balance),
+    availableForPayout: await getWithdrawableBalance(wallet.id),
     pendingPayoutAmount,
     approvedPayoutAmount,
     completedPayoutAmount,
@@ -562,5 +585,53 @@ export async function getInstructorDashboardSummary() {
     pendingSubmissions,
     recentEnrollments,
     walletBalance: Number(wallet?.balance ?? 0),
+  };
+}
+
+export interface MyBadgeStanding {
+  points: number;
+  maxAchievablePoints: number;
+  titleKey: string | null;
+  nextTier: { key: string; minPoints: number } | null;
+  badges: {
+    id: string;
+    key: string;
+    title: string;
+    description: string;
+    icon: string;
+    points: number;
+    metric: string;
+    threshold: number;
+    metricValue: number;
+    earned: boolean;
+    awardedAt: string | null;
+  }[];
+}
+
+export async function getMyBadgeStanding(): Promise<MyBadgeStanding> {
+  const { userId } = await requireInstructorSession();
+  const standing = await getInstructorBadgeStanding(userId);
+  const live = await Promise.all(
+    standing.badges.map((b) => computeBadgeMetricValue(userId, b.metric))
+  );
+  const next = BADGE_TITLE_TIERS.find((t) => t.minPoints > standing.points) ?? null;
+  return {
+    points: standing.points,
+    maxAchievablePoints: standing.maxAchievablePoints,
+    titleKey: standing.titleKey,
+    nextTier: next ? { key: next.key, minPoints: next.minPoints } : null,
+    badges: standing.badges.map((b, i) => ({
+      id: b.id,
+      key: b.key,
+      title: b.title,
+      description: b.description,
+      icon: b.icon,
+      points: b.points,
+      metric: b.metric,
+      threshold: b.threshold,
+      metricValue: live[i],
+      earned: b.earned,
+      awardedAt: b.awardedAt ? b.awardedAt.toISOString() : null,
+    })),
   };
 }

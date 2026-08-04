@@ -136,3 +136,35 @@ export type {
   ReviewPromoPurchaseInput,
   CalculatePromoPriceInput,
 } from "./financial-policy";
+
+export {
+  createAdvertisingPlanSchema,
+  updateAdvertisingPlanSchema,
+  deleteAdvertisingPlanSchema,
+  createAdvertisingPurchaseSchema,
+  reviewAdvertisingPurchaseSchema,
+} from "./advertising";
+export type {
+  CreateAdvertisingPlanInput,
+  UpdateAdvertisingPlanInput,
+  DeleteAdvertisingPlanInput,
+  CreateAdvertisingPurchaseInput,
+  ReviewAdvertisingPurchaseInput,
+} from "./advertising";
+
+export {
+  sitePageSchema,
+  updateSitePageSchema,
+  sitePageBlockSchema,
+  siteFooterSchema,
+  newsletterSubscribeSchema,
+} from "./site-pages";
+export type {
+  SitePageInput,
+  SitePageBlock,
+  SitePageBlockType,
+  SiteFooterInput,
+  SiteFooterGroup,
+  SiteFooterLink,
+  NewsletterSubscribeInput,
+} from "./site-pages";

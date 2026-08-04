@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { adminDirectCredit } from "@/actions/wallet";
 import { Wallet, Loader2, CheckCircle2 } from "lucide-react";
+import Link from "next/link";
 import { usePermission } from "@/lib/hooks";
 import { Forbidden } from "@/components/dashboard/forbidden";
 
@@ -73,6 +74,15 @@ export default function DirectCreditPage() {
             entry with an audit log.
           </p>
         </div>
+      </div>
+
+      <div className="mb-4">
+        <Link
+          href="/dashboard/admin/bulk-credit"
+          className="text-sm text-primary hover:underline inline-flex items-center gap-1"
+        >
+          Need to fund many users at once? Use Bulk Credit →
+        </Link>
       </div>
 
       {error && (

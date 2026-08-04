@@ -10,6 +10,7 @@ import { CategoryPills } from "./category-pills";
 import { InstructorsRail } from "./instructors-rail";
 import { WhyLnkademySection } from "./why-lnkademy-section";
 import type { SectionConfig, HomepageData } from "@/actions/homepage";
+import type { SectionStyleKey } from "@/lib/homepage-layout";
 
 interface SectionRendererProps {
   sections: SectionConfig[];
@@ -17,6 +18,19 @@ interface SectionRendererProps {
 }
 
 const ACCENT_LEFT_TYPES = new Set(["new_releases", "recommended_courses"]);
+
+interface StylePreset {
+  wrapper?: string;
+  tone: "light" | "dark";
+}
+
+/** Brand-token style presets — never arbitrary CSS. */
+const STYLE_PRESETS: Record<SectionStyleKey, StylePreset> = {
+  default: { tone: "dark" },
+  "surface-muted": { wrapper: "bg-surface-muted", tone: "dark" },
+  primary: { wrapper: "bg-primary", tone: "light" },
+  accent: { wrapper: "bg-accent", tone: "dark" },
+};
 
 export function SectionRenderer({ sections, data }: SectionRendererProps) {
   const th = useTranslations('homepage');
@@ -31,6 +45,18 @@ export function SectionRenderer({ sections, data }: SectionRendererProps) {
         if (!ownBg) altIndex++;
         const needsAlt = !ownBg && altIndex % 2 === 0;
 
+        const styleKey: SectionStyleKey = (section.config?.style ?? "default") as SectionStyleKey;
+        const preset = STYLE_PRESETS[styleKey] ?? STYLE_PRESETS.default;
+        const tone = preset.tone;
+
+        const curatedCourses = section.config?.courses?.length
+          ? (data.curatedCourses?.[section.id] ?? [])
+          : undefined;
+
+        const curatedInstructors = section.config?.instructors?.length
+          ? (data.curatedInstructors?.[section.id] ?? [])
+          : undefined;
+
         const content = (() => {
           switch (section.type) {
             case "search_hero":
@@ -44,8 +70,11 @@ export function SectionRenderer({ sections, data }: SectionRendererProps) {
                 <CourseRail
                   key={section.id}
                   title={section.title || th('popularCourses')}
-                  courses={data.popularCourses}
+                  subtitle={section.subtitle}
+                  courses={curatedCourses ?? data.popularCourses}
                   viewAllHref="/courses"
+                  limit={section.config?.limit}
+                  tone={tone}
                 />
               );
 
@@ -54,8 +83,11 @@ export function SectionRenderer({ sections, data }: SectionRendererProps) {
                 <CourseRail
                   key={section.id}
                   title={section.title || th('trendingNow')}
-                  courses={data.trendingCourses}
+                  subtitle={section.subtitle}
+                  courses={curatedCourses ?? data.trendingCourses}
                   viewAllHref="/courses"
+                  limit={section.config?.limit}
+                  tone={tone}
                 />
               );
 
@@ -64,9 +96,12 @@ export function SectionRenderer({ sections, data }: SectionRendererProps) {
                 <CourseRail
                   key={section.id}
                   title={section.title || th('newReleases')}
-                  courses={data.newReleases}
+                  subtitle={section.subtitle}
+                  courses={curatedCourses ?? data.newReleases}
                   viewAllHref="/courses"
                   accentLeft
+                  limit={section.config?.limit}
+                  tone={tone}
                 />
               );
 
@@ -75,9 +110,12 @@ export function SectionRenderer({ sections, data }: SectionRendererProps) {
                 <CourseRail
                   key={section.id}
                   title={section.title || th('recommendedTitle')}
-                  courses={data.recommendedCourses}
+                  subtitle={section.subtitle}
+                  courses={curatedCourses ?? data.recommendedCourses}
                   viewAllHref="/courses"
                   accentLeft
+                  limit={section.config?.limit}
+                  tone={tone}
                 />
               );
 
@@ -111,7 +149,9 @@ export function SectionRenderer({ sections, data }: SectionRendererProps) {
                 <InstructorsRail
                   key={section.id}
                   title={section.title || th('trustedInstructors')}
-                  instructors={data.topInstructors}
+                  subtitle={section.subtitle}
+                  instructors={curatedInstructors ?? data.topInstructors}
+                  tone={tone}
                 />
               );
 
@@ -132,8 +172,13 @@ export function SectionRenderer({ sections, data }: SectionRendererProps) {
 
         if (ownBg) return content;
 
+        const wrapperClass =
+          styleKey === "default"
+            ? needsAlt ? "bg-surface-alt" : "bg-surface"
+            : preset.wrapper ?? "bg-surface";
+
         return (
-          <div key={section.id + "-wrap"} className={needsAlt ? "bg-surface-alt" : "bg-surface"}>
+          <div key={section.id + "-wrap"} className={wrapperClass}>
             {content}
           </div>
         );

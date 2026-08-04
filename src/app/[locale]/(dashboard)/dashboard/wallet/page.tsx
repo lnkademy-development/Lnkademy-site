@@ -9,15 +9,18 @@ import {
   XCircle,
   Loader2,
   Send,
+  Banknote,
 } from "lucide-react";
 import { getMyWalletBalance, getTopUpRequestsByUser, submitTopUpRequest } from "@/actions/wallet";
 import { getMyWalletLedger } from "@/actions/wallet";
+import { getMyPayoutRequests, requestPayout } from "@/actions/payout";
 import { formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useTranslations } from "next-intl";
 
 interface WalletBalance {
   balance: number;
+  withdrawableBalance: number;
   currency: string;
 }
 
@@ -40,6 +43,15 @@ interface LedgerEntry {
   createdAt: Date;
 }
 
+interface PayoutRequest {
+  id: string;
+  amount: number;
+  paymentMethod: string;
+  paymentDetails: string | null;
+  status: string;
+  createdAt: Date;
+}
+
 export default function WalletPage() {
   const t = useTranslations("wallet");
   const [wallet, setWallet] = useState<WalletBalance | null>(null);
@@ -54,15 +66,28 @@ export default function WalletPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState(false);
 
+  // Withdrawal state
+  const [canWithdraw, setCanWithdraw] = useState(false);
+  const [payouts, setPayouts] = useState<PayoutRequest[]>([]);
+  const [withdrawAmount, setWithdrawAmount] = useState("");
+  const [withdrawMethod, setWithdrawMethod] = useState<"BANK_TRANSFER" | "VODAFONE_CASH" | "INSTAPAY">("BANK_TRANSFER");
+  const [withdrawDetails, setWithdrawDetails] = useState("");
+  const [withdrawSubmitting, setWithdrawSubmitting] = useState(false);
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  const [withdrawSuccess, setWithdrawSuccess] = useState(false);
+
   const loadData = () => {
     return Promise.all([
       getMyWalletBalance().catch(() => null),
       getTopUpRequestsByUser().catch(() => []),
       getMyWalletLedger().catch(() => []),
-    ]).then(([w, r, l]) => {
+      getMyPayoutRequests().catch(() => null),
+    ]).then(([w, r, l, p]) => {
       setWallet(w);
       setRequests(r);
       setLedger(l);
+      setPayouts((p ?? []).map((pr) => ({ ...pr, amount: Number(pr.amount) })));
+      setCanWithdraw(p !== null);
     });
   };
 
@@ -109,6 +134,39 @@ export default function WalletPage() {
     }
   };
 
+  const handleWithdraw = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setWithdrawError(null);
+    setWithdrawSuccess(false);
+
+    const amount = parseFloat(withdrawAmount);
+    if (isNaN(amount) || amount <= 0) {
+      setWithdrawError(t("enterValidWithdrawAmount"));
+      return;
+    }
+    if (!withdrawDetails.trim()) {
+      setWithdrawError(t("paymentDetailsRequired"));
+      return;
+    }
+
+    setWithdrawSubmitting(true);
+    try {
+      await requestPayout({
+        amount,
+        paymentMethod: withdrawMethod,
+        paymentDetails: withdrawDetails.trim(),
+      });
+      setWithdrawSuccess(true);
+      setWithdrawAmount("");
+      setWithdrawDetails("");
+      await loadData();
+    } catch (err) {
+      setWithdrawError(err instanceof Error ? err.message : t("withdrawFailed"));
+    } finally {
+      setWithdrawSubmitting(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -119,6 +177,48 @@ export default function WalletPage() {
 
   const pendingRequests = requests.filter((r) => r.status === "PENDING_APPROVAL");
   const processedRequests = requests.filter((r) => r.status !== "PENDING_APPROVAL");
+  const nonWithdrawable = wallet ? Math.max(0, wallet.balance - wallet.withdrawableBalance) : 0;
+
+  const payoutStatusStyle = (status: string) => {
+    switch (status) {
+      case "COMPLETED":
+        return "bg-success/10 text-success";
+      case "APPROVED":
+      case "PROCESSING":
+        return "bg-accent/10 text-accent";
+      case "REJECTED":
+        return "bg-error/10 text-error";
+      default:
+        return "bg-warning/10 text-warning";
+    }
+  };
+
+  const payoutStatusLabel = (status: string) => {
+    switch (status) {
+      case "COMPLETED":
+        return t("completed");
+      case "APPROVED":
+        return t("approved");
+      case "PROCESSING":
+        return t("processing");
+      case "REJECTED":
+        return t("rejected");
+      default:
+        return t("pendingApproval");
+    }
+  };
+
+  const payoutStatusIcon = (status: string) => {
+    switch (status) {
+      case "COMPLETED":
+      case "APPROVED":
+        return <CheckCircle className="w-5 h-5 text-success flex-shrink-0" />;
+      case "REJECTED":
+        return <XCircle className="w-5 h-5 text-error flex-shrink-0" />;
+      default:
+        return <Clock className="w-5 h-5 text-warning flex-shrink-0" />;
+    }
+  };
 
   return (
     <div className="p-6 max-w-4xl mx-auto">
@@ -132,9 +232,9 @@ export default function WalletPage() {
 
       {/* Balance Card */}
       <div className="bg-surface border border-border rounded-lg p-6 mb-6">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between mb-4">
           <div>
-            <p className="text-sm text-text-muted mb-1">{t("currentBalance")}</p>
+            <p className="text-sm text-text-muted mb-1">{t("totalBalance")}</p>
             <p className="text-3xl font-bold text-text">
               {wallet ? formatPrice(wallet.balance) : "0 EGP"}
             </p>
@@ -143,7 +243,117 @@ export default function WalletPage() {
             <Wallet className="w-6 h-6 text-primary" />
           </div>
         </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="p-3 rounded-lg bg-success/10">
+            <p className="text-xs font-medium text-text-muted mb-1">{t("withdrawableBalance")}</p>
+            <p className="text-lg font-bold text-success">
+              {wallet ? formatPrice(wallet.withdrawableBalance) : "0 EGP"}
+            </p>
+            <p className="text-[10px] text-text-muted mt-0.5">{t("nonWithdrawableHint")}</p>
+          </div>
+          <div className="p-3 rounded-lg bg-surface-alt">
+            <p className="text-xs font-medium text-text-muted mb-1">{t("nonWithdrawable")}</p>
+            <p className="text-lg font-bold text-text">{formatPrice(nonWithdrawable)}</p>
+          </div>
+        </div>
       </div>
+
+      {/* Withdraw Funds */}
+      {canWithdraw ? (
+        <div className="bg-surface border border-border rounded-lg p-6 mb-6">
+          <h2 className="text-lg font-semibold text-text mb-4">{t("withdrawFunds")}</h2>
+          <form onSubmit={handleWithdraw} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-text mb-1">{t("amountEGP")}</label>
+                <input
+                  type="number"
+                  min="1"
+                  step="0.01"
+                  value={withdrawAmount}
+                  onChange={(e) => setWithdrawAmount(e.target.value)}
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary"
+                  placeholder={t("amountPlaceholder")}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-text mb-1">{t("paymentMethod")}</label>
+                <select
+                  value={withdrawMethod}
+                  onChange={(e) => setWithdrawMethod(e.target.value as typeof withdrawMethod)}
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary"
+                >
+                  <option value="BANK_TRANSFER">{t("bankTransfer")}</option>
+                  <option value="VODAFONE_CASH">{t("vodafoneCash")}</option>
+                  <option value="INSTAPAY">{t("instapay")}</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text mb-1">{t("paymentDetails")}</label>
+              <input
+                type="text"
+                value={withdrawDetails}
+                onChange={(e) => setWithdrawDetails(e.target.value)}
+                className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary"
+                placeholder={t("paymentDetailsPlaceholder")}
+                required
+              />
+            </div>
+
+            {withdrawError && (
+              <p className="text-sm text-error">{withdrawError}</p>
+            )}
+            {withdrawSuccess && (
+              <p className="text-sm text-success">{t("withdrawSuccess")}</p>
+            )}
+
+            <button
+              type="submit"
+              disabled={withdrawSubmitting}
+              className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-light transition-colors disabled:opacity-50"
+            >
+              {withdrawSubmitting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Banknote className="w-4 h-4" />
+              )}
+              {t("withdrawSubmit")}
+            </button>
+          </form>
+        </div>
+      ) : (
+        <div className="bg-surface border border-border rounded-lg p-6 mb-6">
+          <h2 className="text-lg font-semibold text-text mb-2">{t("withdrawFunds")}</h2>
+          <p className="text-sm text-text-muted">{t("withdrawEligibility")}</p>
+        </div>
+      )}
+
+      {/* Withdrawal History */}
+      {payouts.length > 0 && (
+        <div className="bg-surface border border-border rounded-lg p-6 mb-6">
+          <h2 className="text-lg font-semibold text-text mb-4">{t("withdrawalHistory")}</h2>
+          <div className="space-y-2">
+            {payouts.map((pr) => (
+              <div key={pr.id} className="flex items-center gap-3 p-3 rounded-lg bg-surface-alt">
+                {payoutStatusIcon(pr.status)}
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-text">
+                    {formatPrice(pr.amount)} {t("via", { method: pr.paymentMethod.replace("_", " ") })}
+                  </p>
+                  <p className="text-xs text-text-muted">
+                    {new Date(pr.createdAt).toLocaleDateString()}
+                  </p>
+                </div>
+                <span className={cn("px-2 py-1 text-xs font-medium rounded-full", payoutStatusStyle(pr.status))}>
+                  {payoutStatusLabel(pr.status)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Top-Up Form */}
       <div className="bg-surface border border-border rounded-lg p-6 mb-6">

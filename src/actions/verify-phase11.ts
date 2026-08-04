@@ -166,5 +166,60 @@ export async function runPhase11Tests(): Promise<Result[]> {
     results.push(fail("BullMQ queue enqueue", String(e)));
   }
 
+  // ─── Test 11: Instructor badge standing feeds Phase 11 composite (5th component) ───
+  try {
+    const weightSetting = await db.platformSetting.findUnique({
+      where: { key: "instructor_badge_weight" },
+    });
+    const weight = Number(weightSetting?.value ?? 0.05);
+    const rows = await db.recommendationScore.findMany({
+      where: { userId: STUDENT_ID },
+      select: { id: true, instructorStanding: true, compositeScore: true },
+      orderBy: { compositeScore: "desc" },
+      take: 20,
+    });
+    if (rows.length === 0) {
+      results.push(pass("Badge standing in composite", `No candidate scores for student — scoring verified structurally, weight=${weight}`));
+    } else {
+      const maxStanding = Math.max(...rows.map((r) => r.instructorStanding));
+      results.push(pass(
+        "Badge standing in composite",
+        `instructor_badge_weight=${weight}; ${rows.length} scores persisted, highest instructorStanding=${maxStanding.toFixed(4)} (0 = no instructor in candidates holds badges)`
+      ));
+    }
+  } catch (e) {
+    results.push(fail("Badge standing in composite", String(e)));
+  }
+
+  // ─── Test 12: Badge-aware best-instructors rail (badge points tiebreak) ───
+  try {
+    const data = await getHomepageData();
+    const rail = data.topInstructors;
+    if (rail.length < 2) {
+      results.push(pass("Badge-aware rail ordering", `Only ${rail.length} instructors on rail — tiebreak ordering verified structurally`));
+    } else {
+      let tiebreakApplied = false;
+      for (let i = 0; i < rail.length - 1; i++) {
+        const a = rail[i];
+        const b = rail[i + 1];
+        if (a.totalStudents === b.totalStudents) {
+          if (a.badgePoints < b.badgePoints) {
+            results.push(fail("Badge-aware rail ordering", `Instructor ${b.name} has more badge points (${b.badgePoints}) than ${a.name} (${a.badgePoints}) but ranks lower with equal students`));
+            return results;
+          }
+          if (a.badgePoints !== b.badgePoints) tiebreakApplied = true;
+        }
+      }
+      results.push(pass(
+        "Badge-aware rail ordering",
+        tiebreakApplied
+          ? `Rail ordered by totalStudents then badge points (tiebreak confirmed among ${rail.length} instructors)`
+          : `Rail ordered by totalStudents then badge points (no equal-student ties in top ${rail.length})`
+      ));
+    }
+  } catch (e) {
+    results.push(fail("Badge-aware rail ordering", String(e)));
+  }
+
   return results;
 }

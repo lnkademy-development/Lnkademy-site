@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
+import { recomputeInstructorBadges } from "@/lib/services/badges";
 import { ensureUniqueSlug, generateSlug } from "@/lib/slug";
 import {
   createCourseSchema,
@@ -186,6 +187,8 @@ export async function publishCourse(input: { courseId: string }) {
     details: { from: "PENDING_REVIEW", to: "PUBLISHED" },
   });
 
+  recomputeInstructorBadges(course.instructorId).catch(console.error);
+
   return updated;
 }
 
@@ -313,7 +316,24 @@ export async function getCatalogCourses(filters: CatalogFilters = {}) {
     db.course.count({ where }),
   ]);
 
-  return { courses, total, limit, offset };
+  const { getInstructorBadgePointsMap, titleKeyForPoints } = await import(
+    "@/lib/services/badges"
+  );
+  const instructorIds = [...new Set(courses.map((c) => c.instructor.id))];
+  const pointsMap = await getInstructorBadgePointsMap(instructorIds);
+  const enrichedCourses = courses.map((c) => {
+    const points = pointsMap.get(c.instructor.id) ?? 0;
+    return {
+      ...c,
+      instructor: {
+        ...c.instructor,
+        badgePoints: points,
+        badgeTitleKey: titleKeyForPoints(points),
+      },
+    };
+  });
+
+  return { courses: enrichedCourses, total, limit, offset };
 }
 
 export async function getCatalogCategories() {
@@ -374,6 +394,56 @@ export async function getReviewStats(courseId: string) {
   });
 
   return { total, distribution };
+}
+
+export async function submitCourseReview(input: {
+  courseId: string;
+  rating: number;
+  comment?: string;
+}) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const userId = session.user.id;
+
+  if (!Number.isInteger(input.rating) || input.rating < 1 || input.rating > 5) {
+    throw new Error("INVALID_RATING: Rating must be between 1 and 5");
+  }
+  const comment = typeof input.comment === "string" ? input.comment.trim() : null;
+  if (comment && comment.length > 1000) {
+    throw new Error("INVALID_COMMENT: Comment cannot exceed 1000 characters");
+  }
+
+  const course = await db.course.findUnique({ where: { id: input.courseId } });
+  if (!course || course.status !== "PUBLISHED") throw new Error("NOT_FOUND: Course not found");
+
+  const enrollment = await db.enrollment.findUnique({
+    where: { userId_courseId: { userId, courseId: input.courseId } },
+    select: { id: true },
+  });
+  if (!enrollment) throw new Error("FORBIDDEN: Must be enrolled in the course to review it");
+
+  const existing = await db.courseReview.findUnique({
+    where: { courseId_userId: { courseId: input.courseId, userId } },
+    select: { id: true },
+  });
+  if (existing) throw new Error("CONFLICT: You have already reviewed this course");
+
+  const review = await db.courseReview.create({
+    data: { courseId: input.courseId, userId, rating: input.rating, comment },
+  });
+
+  const agg = await db.courseReview.aggregate({
+    where: { courseId: input.courseId },
+    _avg: { rating: true },
+  });
+  await db.course.update({
+    where: { id: input.courseId },
+    data: { averageRating: agg._avg.rating ?? 0 },
+  });
+
+  recomputeInstructorBadges(course.instructorId).catch(console.error);
+
+  return review;
 }
 
 export async function toggleCourseAiAssistant(courseId: string, enabled: boolean) {

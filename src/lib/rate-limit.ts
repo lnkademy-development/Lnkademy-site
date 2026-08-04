@@ -7,7 +7,17 @@ const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
   lazyConnect: true,
 });
 
-redis.connect().catch(() => {});
+let redisConnectPromise: Promise<void> | null = null;
+
+function ensureRedisConnected(): Promise<void> {
+  if (!redisConnectPromise) {
+    redisConnectPromise = redis.connect().then(
+      () => undefined,
+      () => undefined
+    );
+  }
+  return redisConnectPromise;
+}
 
 export interface RateLimitConfig {
   points: number;
@@ -36,14 +46,29 @@ export async function checkRateLimit(
 ): Promise<{ allowed: boolean; retryAfterMs: number }> {
   const limiter = getLimiter(key, config);
   try {
+    await ensureRedisConnected();
     await limiter.consume(key);
     return { allowed: true, retryAfterMs: 0 };
   } catch (rejRes: unknown) {
-    const retryAfter =
+    const retryAfterMs =
       rejRes instanceof Object && "msBeforeNext" in rejRes
         ? (rejRes as { msBeforeNext: number }).msBeforeNext
         : config.duration * 1000;
-    return { allowed: false, retryAfterMs: retryAfter };
+    return { allowed: false, retryAfterMs };
+  }
+}
+
+/**
+ * Clears the consumption counter for a rate-limit key, using the same shared
+ * connection that serves checkRateLimit. rate-limiter-flexible stores the
+ * counter at `rl:<key>:<key>`.
+ */
+export async function resetRateLimitKey(key: string): Promise<void> {
+  try {
+    await ensureRedisConnected();
+    await redis.del(`rl:${key}:${key}`);
+  } catch (error) {
+    console.error("[rate-limit] Failed to reset key:", error);
   }
 }
 
@@ -57,4 +82,6 @@ export const RATE_LIMITS = {
   SIGN_UP: { points: 5, duration: 60 } as RateLimitConfig,
   ADMIN_ACTION: { points: 10, duration: 60 } as RateLimitConfig,
   LEADERSHIP_ACTION: { points: 20, duration: 60 } as RateLimitConfig,
+  ADVERTISING_PURCHASE: { points: 5, duration: 60 } as RateLimitConfig,
+  NEWSLETTER_SUBSCRIBE: { points: 5, duration: 60 } as RateLimitConfig,
 } as const;

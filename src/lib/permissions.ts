@@ -48,10 +48,12 @@ export type Action =
   | "admin.settings.edit"
   | "admin.users.manage"
   | "admin.audit.view"
-  | "admin.homepage.edit"
+  |   "admin.homepage.edit"
   | "admin.sponsored.edit"
   | "admin.promo.manage"
   | "admin.committee.manage"
+  | "admin.badges.manage"
+  | "admin.sitePages.manage"
   // Volunteer
   | "volunteer.task.create"
   | "volunteer.task.assign"
@@ -99,6 +101,12 @@ export type Action =
   | "promo.purchase.create"
   | "promo.purchase.approve"
   | "promo.purchase.reject"
+  // Advertising (Prompt 8)
+  | "advertising.plan.manage"
+  | "advertising.purchase.create"
+  | "advertising.purchase.approve"
+  | "advertising.purchase.reject"
+  | "advertising.plan.view"
   // Super Admin
   | "superadmin.admin.manage"
   | "superadmin.audit.export"
@@ -169,6 +177,8 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
   "admin.sponsored.edit": { roles: ["ADMIN", "SUPER_ADMIN"] },
   "admin.promo.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
   "admin.committee.manage": { roles: ["HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
+  "admin.badges.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "admin.sitePages.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
 
   "volunteer.task.create": { roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
   "volunteer.task.assign": { roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"], requireScope: "COMMITTEE" },
@@ -217,6 +227,12 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
   "promo.purchase.approve": { roles: ["ADMIN", "SUPER_ADMIN"] },
   "promo.purchase.reject": { roles: ["ADMIN", "SUPER_ADMIN"] },
 
+  "advertising.plan.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "advertising.plan.view": { roles: ["ADMIN", "SUPER_ADMIN", "INSTRUCTOR"] },
+  "advertising.purchase.create": { roles: ["INSTRUCTOR"] },
+  "advertising.purchase.approve": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "advertising.purchase.reject": { roles: ["ADMIN", "SUPER_ADMIN"] },
+
   "superadmin.admin.manage": { roles: ["SUPER_ADMIN"] },
   "superadmin.audit.export": { roles: ["SUPER_ADMIN"] },
   "superadmin.reports.generate": { roles: ["SUPER_ADMIN"] },
@@ -254,6 +270,12 @@ export const ADMIN_PAGES: AdminPage[] = [
   { href: "/dashboard/admin/sponsored-pricing", label: "Sponsored Pricing", actions: ["admin.sponsored.edit"] },
   { href: "/dashboard/admin/committees", label: "Committees", actions: ["admin.committee.manage"] },
   { href: "/dashboard/admin/direct-credit", label: "Wallet Funding", actions: ["wallet.credit.admin"] },
+  { href: "/dashboard/admin/badges", label: "Instructor Badges", actions: ["admin.badges.manage"] },
+  { href: "/dashboard/admin/site-pages", label: "Site Pages", actions: ["admin.sitePages.manage"] },
+  { href: "/dashboard/admin/footer-editor", label: "Footer Editor", actions: ["admin.sitePages.manage"] },
+  { href: "/dashboard/admin/newsletter", label: "Newsletter", actions: ["admin.sitePages.manage"] },
+  { href: "/dashboard/admin/advertising-plans", label: "Advertising Plans", actions: ["advertising.plan.manage"] },
+  { href: "/dashboard/admin/advertising-purchases", label: "Advertising Purchases", actions: ["advertising.purchase.approve"] },
 ];
 
 export function isSuperAdmin(user: UserWithRoles | null): boolean {

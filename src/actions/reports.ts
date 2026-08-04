@@ -342,7 +342,7 @@ export async function generateFinancialReport(dateRange?: {
       }
     : {};
 
-  const [topUpTotal, payoutTotal, enrollmentTotal, earningTotal, walletBalance, pendingPayouts, promoPurchases] =
+  const [topUpTotal, payoutTotal, enrollmentTotal, earningTotal, adminCreditTotal, platformCommissionTotal, walletBalance, pendingPayouts, promoPurchases] =
     await Promise.all([
       db.walletLedgerEntry.aggregate({
         where: { type: "TOP_UP", ...dateFilter },
@@ -364,6 +364,16 @@ export async function generateFinancialReport(dateRange?: {
         _sum: { amount: true },
         _count: { id: true },
       }),
+      db.walletLedgerEntry.aggregate({
+        where: { type: "ADMIN_ADJUSTMENT", ...dateFilter },
+        _sum: { amount: true },
+        _count: { id: true },
+      }),
+      db.walletLedgerEntry.aggregate({
+        where: { type: "PLATFORM_COMMISSION", ...dateFilter },
+        _sum: { amount: true },
+        _count: { id: true },
+      }),
       db.wallet.aggregate({ _sum: { balance: true } }),
       db.payoutRequest.aggregate({
         where: { status: { in: ["PENDING_APPROVAL", "APPROVED"] } },
@@ -380,7 +390,8 @@ export async function generateFinancialReport(dateRange?: {
   const totalPayout = Math.abs(Number(payoutTotal._sum.amount ?? 0));
   const totalEnrollment = Number(enrollmentTotal._sum.amount ?? 0);
   const totalEarning = Number(earningTotal._sum.amount ?? 0);
-  const platformCommission = totalEnrollment - totalEarning;
+  const totalAdminCredits = Number(adminCreditTotal._sum.amount ?? 0);
+  const settledCommission = Number(platformCommissionTotal._sum.amount ?? 0);
   const promoCost = promoPurchases.reduce((s, p) => s + Number(p.packagePrice), 0);
 
   const doc = createPdfDocument("landscape");
@@ -392,8 +403,9 @@ export async function generateFinancialReport(dateRange?: {
     ["Net Cash Flow", formatCurrency(totalTopUp - totalPayout), ""],
     ["", "", ""],
     ["Enrollment Revenue", formatCurrency(totalEnrollment), enrollmentTotal._count.id],
-    ["Instructor Earnings", formatCurrency(totalEarning), earningTotal._count.id],
-    ["Platform Commission", formatCurrency(platformCommission), ""],
+    ["Instructor Earnings (Net)", formatCurrency(totalEarning), earningTotal._count.id],
+    ["Platform Commission (Settled)", formatCurrency(settledCommission), platformCommissionTotal._count.id],
+    ["Admin Direct Credits (Cost)", formatCurrency(totalAdminCredits), adminCreditTotal._count.id],
     ["", "", ""],
     ["Pending Payouts", formatCurrency(Number(pendingPayouts._sum.amount ?? 0)), pendingPayouts._count.id],
     ["Wallet Liabilities", formatCurrency(Number(walletBalance._sum.balance ?? 0)), ""],
@@ -403,7 +415,7 @@ export async function generateFinancialReport(dateRange?: {
   y += 12;
   const monthlyRevenue = await db.walletLedgerEntry.groupBy({
     by: ["type"],
-    where: { type: { in: ["TOP_UP", "ENROLLMENT_PURCHASE", "PAYOUT", "INSTRUCTOR_EARNING"] } },
+    where: { type: { in: ["TOP_UP", "ENROLLMENT_PURCHASE", "PAYOUT", "INSTRUCTOR_EARNING", "PLATFORM_COMMISSION", "ADMIN_ADJUSTMENT"] } },
     _sum: { amount: true },
     _count: { id: true },
   });

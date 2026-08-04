@@ -9,9 +9,32 @@ import {
   Quote,
   HelpCircle,
   GraduationCap,
+  Award,
 } from "lucide-react";
 import { CourseCard } from "@/components/courses/course-card";
+import { CustomHtmlSandbox } from "@/components/instructor/custom-html-sandbox";
 import type { ProfileSection, ProfileTheme } from "@/lib/validations/profile-layout";
+import {
+  sanitizeCustomHtml,
+  sanitizeCss,
+  CUSTOM_HTML_DEFAULT_HEIGHT,
+} from "@/lib/sanitize/custom-html";
+
+const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
+const SITE_ORIGIN = (() => {
+  try {
+    return new URL(BASE_URL).origin;
+  } catch {
+    return "";
+  }
+})();
+
+const TIER_TITLES: Record<string, string> = {
+  risingInstructor: "Rising Instructor",
+  establishedInstructor: "Established Instructor",
+  expertInstructor: "Expert Instructor",
+  masterInstructor: "Master Instructor",
+};
 
 interface ProfileRendererProps {
   user: {
@@ -33,6 +56,21 @@ interface ProfileRendererProps {
     publishedCourses: number;
     averageRating: number;
     yearsActive: number;
+  };
+  badgeStanding: {
+    points: number;
+    maxAchievablePoints: number;
+    titleKey: string | null;
+    badges: {
+      id: string;
+      key: string;
+      title: string;
+      description: string;
+      icon: string;
+      points: number;
+      earned: boolean;
+      awardedAt: Date | null;
+    }[];
   };
   courses: {
     id: string;
@@ -90,10 +128,12 @@ function StatCard({
 function HeroSection({
   user,
   profile,
+  badgeStanding,
   theme,
 }: {
   user: ProfileRendererProps["user"];
   profile: ProfileRendererProps["profile"];
+  badgeStanding: ProfileRendererProps["badgeStanding"];
   theme: ProfileTheme;
 }) {
   const bgStyle =
@@ -121,9 +161,15 @@ function HeroSection({
             )}
           </div>
           <div className="flex-1">
-            <div className="flex items-center gap-2 mb-1">
+            <div className="flex items-center gap-2 mb-1 flex-wrap">
               <h1 className="text-2xl md:text-3xl font-bold">{user.name}</h1>
               {profile.verified && <BadgeCheck className="w-6 h-6 text-white" />}
+              {badgeStanding.titleKey && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-full bg-white/20 text-white">
+                  <Award className="w-3.5 h-3.5" />
+                  {TIER_TITLES[badgeStanding.titleKey] ?? badgeStanding.titleKey}
+                </span>
+              )}
             </div>
             <p className="text-white/70 text-sm mb-3">@{user.username}</p>
             {profile.domains.length > 0 && (
@@ -164,30 +210,95 @@ function HeroSection({
 function StatsSection({
   stats,
   color,
+  title,
+  layout = "default",
 }: {
   stats: ProfileRendererProps["stats"];
   color: string;
+  title: string;
+  layout?: string;
 }) {
+  const columns = layout === "grid-2" ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-2 md:grid-cols-4";
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-      <StatCard icon={Users} label="Total Students" value={stats.totalStudents.toLocaleString()} color={color} />
-      <StatCard icon={BookOpen} label="Published Courses" value={stats.publishedCourses} color={color} />
-      <StatCard
-        icon={Star}
-        label="Average Rating"
-        value={stats.averageRating > 0 ? stats.averageRating.toFixed(1) : "N/A"}
-        color={color}
-      />
-      <StatCard icon={Clock} label="Years Active" value={stats.yearsActive} color={color} />
-    </div>
+    <section>
+      {title && <h2 className="text-xl font-bold text-text mb-4">{title}</h2>}
+      <div className={`grid gap-4 ${columns}`}>
+        <StatCard icon={Users} label="Total Students" value={stats.totalStudents.toLocaleString()} color={color} />
+        <StatCard icon={BookOpen} label="Published Courses" value={stats.publishedCourses} color={color} />
+        <StatCard
+          icon={Star}
+          label="Average Rating"
+          value={stats.averageRating > 0 ? stats.averageRating.toFixed(1) : "N/A"}
+          color={color}
+        />
+        <StatCard icon={Clock} label="Years Active" value={stats.yearsActive} color={color} />
+      </div>
+    </section>
   );
 }
 
-function BioSection({ profile }: { profile: ProfileRendererProps["profile"] }) {
+function BadgesSection({ badgeStanding, title }: { badgeStanding: ProfileRendererProps["badgeStanding"]; title: string }) {
+  const earnedCount = badgeStanding.badges.filter((b) => b.earned).length;
+  if (badgeStanding.badges.length === 0) return null;
   return (
     <section className="bg-surface rounded-xl border border-border p-6">
-      <h2 className="text-xl font-bold text-text mb-4">About</h2>
-      <p className="text-text-muted leading-relaxed whitespace-pre-line">{profile.bio}</p>
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-xl font-bold text-text">{title}</h2>
+        <span className="px-3 py-1 text-xs font-semibold rounded-full bg-primary/10 text-primary">
+          {badgeStanding.points} / {badgeStanding.maxAchievablePoints} points
+        </span>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {badgeStanding.badges.map((badge) => (
+          <div
+            key={badge.id}
+            className={`rounded-lg border p-4 ${
+              badge.earned
+                ? "bg-surface-muted border-primary/30"
+                : "bg-surface-muted/40 border-border opacity-60"
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                  badge.earned ? "bg-primary/15 text-primary" : "bg-border/40 text-text-muted"
+                }`}
+              >
+                <Award className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className={`text-sm font-semibold ${badge.earned ? "text-text" : "text-text-muted"}`}>
+                    {badge.title}
+                  </h3>
+                  <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-secondary/15 text-secondary">
+                    +{badge.points} pts
+                  </span>
+                </div>
+                <p className="text-xs text-text-muted mt-1 line-clamp-2">{badge.description}</p>
+                {badge.earned && badge.awardedAt && (
+                  <p className="text-[10px] text-text-muted mt-1.5">
+                    Earned {new Date(badge.awardedAt).toLocaleDateString()}
+                  </p>
+                )}
+                {!badge.earned && (
+                  <p className="text-[10px] text-text-muted mt-1.5 italic">Not yet earned</p>
+                )}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function BioSection({ profile, title, layout = "default" }: { profile: ProfileRendererProps["profile"]; title: string; layout?: string }) {
+  const centered = layout === "centered";
+  return (
+    <section className="bg-surface rounded-xl border border-border p-6">
+      <h2 className={`text-xl font-bold text-text mb-4 ${centered ? "text-center" : ""}`}>{title}</h2>
+      <p className={`text-text-muted leading-relaxed whitespace-pre-line ${centered ? "text-center" : ""}`}>{profile.bio}</p>
       {profile.experience && (
         <div className="mt-4 pt-4 border-t border-border">
           <h3 className="text-sm font-semibold text-text mb-2">Experience</h3>
@@ -203,15 +314,17 @@ function BioSection({ profile }: { profile: ProfileRendererProps["profile"] }) {
 function CoursesSection({
   courses,
   user,
+  title,
 }: {
   courses: ProfileRendererProps["courses"];
   user: ProfileRendererProps["user"];
+  title: string;
 }) {
   return (
     <section>
       <div className="flex items-center justify-between mb-6">
         <h2 className="text-xl font-bold text-text">
-          Published Courses
+          {title}
           <span className="text-sm font-normal text-text-muted ml-2">({courses.length})</span>
         </h2>
       </div>
@@ -223,7 +336,11 @@ function CoursesSection({
               course={{
                 ...course,
                 price: course.price != null ? Number(course.price) : null,
-                instructor: { id: user.id, name: user.name, username: user.username },
+                instructor: {
+                  id: user.id,
+                  name: user.name,
+                  username: user.username,
+                },
               }}
             />
           ))}
@@ -238,12 +355,12 @@ function CoursesSection({
   );
 }
 
-function SocialSection({ profile }: { profile: ProfileRendererProps["profile"] }) {
+function SocialSection({ profile, title }: { profile: ProfileRendererProps["profile"]; title: string }) {
   const links = Object.entries(profile.socialLinks).filter(([, url]) => url);
   if (links.length === 0) return null;
   return (
     <section className="bg-surface rounded-xl border border-border p-6">
-      <h2 className="text-xl font-bold text-text mb-4">Connect</h2>
+      <h2 className="text-xl font-bold text-text mb-4">{title}</h2>
       <div className="flex flex-wrap gap-3">
         {links.map(([platform, url]) => (
           <a
@@ -262,11 +379,13 @@ function SocialSection({ profile }: { profile: ProfileRendererProps["profile"] }
   );
 }
 
-function TestimonialsSection({ data }: { data: { items: { quote: string; author: string; role?: string }[] } }) {
+function TestimonialsSection({ data, title, layout = "default" }: { data: { items: { quote: string; author: string; role?: string }[] }; title: string; layout?: string }) {
+  const columns =
+    layout === "grid-3" ? "grid-cols-1 md:grid-cols-3" : "grid-cols-1 md:grid-cols-2";
   return (
     <section className="bg-surface rounded-xl border border-border p-6">
-      <h2 className="text-xl font-bold text-text mb-4">Testimonials</h2>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <h2 className="text-xl font-bold text-text mb-4">{title}</h2>
+      <div className={`grid gap-4 ${columns}`}>
         {data.items.map((item, i) => (
           <div key={i} className="bg-surface-muted rounded-lg p-4 border border-border">
             <Quote className="w-5 h-5 text-text-muted mb-2" />
@@ -282,10 +401,10 @@ function TestimonialsSection({ data }: { data: { items: { quote: string; author:
   );
 }
 
-function FaqSection({ data }: { data: { items: { question: string; answer: string }[] } }) {
+function FaqSection({ data, title }: { data: { items: { question: string; answer: string }[] }; title: string }) {
   return (
     <section className="bg-surface rounded-xl border border-border p-6">
-      <h2 className="text-xl font-bold text-text mb-4">Frequently Asked Questions</h2>
+      <h2 className="text-xl font-bold text-text mb-4">{title}</h2>
       <div className="space-y-3">
         {data.items.map((item, i) => (
           <div key={i} className="border-b border-border last:border-b-0 pb-3 last:pb-0">
@@ -319,41 +438,56 @@ function WhyLearnSection({ data }: { data: { heading: string; points: string[] }
   );
 }
 
+function CustomHtmlSection({ data }: { data: { html: string; css: string; height?: number } }) {
+  return (
+    <section className="bg-surface rounded-xl border border-border p-6">
+      <CustomHtmlSandbox
+        html={sanitizeCustomHtml(data.html)}
+        css={sanitizeCss(data.css)}
+        height={data.height ?? CUSTOM_HTML_DEFAULT_HEIGHT}
+        origin={SITE_ORIGIN}
+      />
+    </section>
+  );
+}
+
 export function ProfileRenderer({
   user,
   profile,
   stats,
+  badgeStanding,
   courses,
   sections,
   theme,
 }: ProfileRendererProps) {
   const visibleSections = sections.filter((s) => s.visible);
 
-  const sectionMap: Record<string, React.ReactNode> = {
-    hero: <HeroSection user={user} profile={profile} theme={theme} />,
-    stats: <StatsSection stats={stats} color={theme.accentColor} />,
-    bio: <BioSection profile={profile} />,
-    courses: <CoursesSection courses={courses} user={user} />,
-    social: <SocialSection profile={profile} />,
+  const sectionMap: Record<string, (section: ProfileSection) => React.ReactNode> = {
+    hero: (section) => <HeroSection user={user} profile={profile} badgeStanding={badgeStanding} theme={theme} />,
+    stats: (section) => <StatsSection stats={stats} color={theme.accentColor} title={section.title} layout={section.layout} />,
+    badges: (section) => <BadgesSection badgeStanding={badgeStanding} title={section.title} />,
+    bio: (section) => <BioSection profile={profile} title={section.title} layout={section.layout} />,
+    courses: (section) => <CoursesSection courses={courses} user={user} title={section.title} />,
+    social: (section) => <SocialSection profile={profile} title={section.title} />,
   };
 
   return (
     <div className="min-h-screen bg-surface-alt" style={{ fontFamily: `var(--font-${theme.fontFamily.toLowerCase().replace(/\s+/g, "-")}), system-ui, sans-serif` }}>
       {visibleSections.map((section) => {
         if (section.type === "hero") {
-          return <div key={section.id}>{sectionMap.hero}</div>;
+          return <div key={section.id}>{sectionMap.hero(section)}</div>;
         }
         if (section.type === "testimonials" && section.data && "items" in section.data) {
           return (
             <div key={section.id} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-              <TestimonialsSection data={section.data as { items: { quote: string; author: string; role?: string }[] }} />
+              <TestimonialsSection data={section.data as { items: { quote: string; author: string; role?: string }[] }} title={section.title} layout={section.layout} />
             </div>
           );
         }
         if (section.type === "faq" && section.data && "items" in section.data) {
           return (
             <div key={section.id} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-              <FaqSection data={section.data as { items: { question: string; answer: string }[] }} />
+              <FaqSection data={section.data as { items: { question: string; answer: string }[] }} title={section.title} />
             </div>
           );
         }
@@ -364,10 +498,17 @@ export function ProfileRenderer({
             </div>
           );
         }
+        if (section.type === "custom_html" && section.data && "html" in section.data) {
+          return (
+            <div key={section.id} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+              <CustomHtmlSection data={section.data as { html: string; css: string; height?: number }} />
+            </div>
+          );
+        }
         if (sectionMap[section.type]) {
           return (
             <div key={section.id} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-              {sectionMap[section.type]}
+              {sectionMap[section.type](section)}
             </div>
           );
         }

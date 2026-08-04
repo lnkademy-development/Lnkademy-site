@@ -3,8 +3,14 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
-import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
-import { createWalletEntry, getWalletBalance } from "@/lib/services/wallet";
+import { can, getUserWithRoles, isSuperAdmin, type UserWithRoles } from "@/lib/authorization";
+import {
+  createWalletEntry,
+  createWalletEntryTx,
+  getWalletBalance,
+  getWithdrawableBalance,
+  WITHDRAWABLE_LEDGER_TYPES,
+} from "@/lib/services/wallet";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
@@ -13,8 +19,10 @@ import {
   approveTopUpSchema,
   rejectTopUpSchema,
   adminCreditSchema,
+  bulkAdminCreditSchema,
   type TopUpRequestInput,
   type AdminCreditInput,
+  type BulkAdminCreditInput,
 } from "@/lib/validations/wallet";
 import type { Prisma } from "@prisma/client";
 
@@ -196,8 +204,15 @@ export async function rejectTopUpRequest(input: { topUpRequestId: string; reason
 // ─── Admin: Direct Wallet Credit ───────────────────────
 
 export async function adminDirectCredit(input: AdminCreditInput) {
-  const { userId: adminUserId } = await requireAdminSession();
+  const { userId: adminUserId, user: adminUser } = await requireAdminSession();
   const parsed = adminCreditSchema.parse(input);
+
+  // Self-funding is reserved for Super Admin only. Regular Admins may credit any
+  // OTHER user's wallet but never their own (prevents an Admin from padding their
+  // own balance). Super Admin self-funding is allowed and fully audit-logged.
+  if (parsed.userId === adminUserId && !isSuperAdmin(adminUser)) {
+    throw new Error("FORBIDDEN: Admins cannot credit their own wallet. Only Super Admin self-funding is allowed.");
+  }
 
   const { allowed } = await checkRateLimit(`adminCredit:${adminUserId}`, RATE_LIMITS.ADMIN_CREDIT);
   if (!allowed) throw new Error("RATE_LIMITED: Too many credit operations. Please wait.");
@@ -227,10 +242,205 @@ export async function adminDirectCredit(input: AdminCreditInput) {
       amount: parsed.amount,
       reason: parsed.reason,
       ledgerEntryId: ledgerEntry.id,
+      isSelfFund: parsed.userId === adminUserId,
     },
   });
 
   return ledgerEntry;
+}
+
+// ─── Admin: Bulk Direct Wallet Credit ──────────────────
+
+export interface BulkPreviewRecipient {
+  userId: string;
+  amount: number;
+  status: "VALID" | "INVALID";
+  reason?: string;
+  name?: string;
+  email?: string;
+  balance?: number;
+  withdrawableBalance?: number;
+}
+
+export async function previewBulkAdminCredit(recipients: { userId: string; amount: number }[]) {
+  const { userId: adminUserId, user: adminUser } = await requireAdminSession();
+
+  const preview: BulkPreviewRecipient[] = [];
+
+  const ids = [...new Set(recipients.map((r) => r.userId).filter(Boolean))];
+  const users = await db.user.findMany({
+    where: { id: { in: ids }, isSystem: false },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      wallet: { select: { id: true, balance: true } },
+    },
+  });
+  const userById = new Map(users.map((u) => [u.id, u]));
+
+  const walletIds = users.map((u) => u.wallet?.id).filter((id): id is string => Boolean(id));
+  const withdrawableSumByWallet = new Map<string, number>();
+  if (walletIds.length > 0) {
+    const agg = await db.walletLedgerEntry.groupBy({
+      by: ["walletId"],
+      where: { walletId: { in: walletIds }, type: { in: WITHDRAWABLE_LEDGER_TYPES } },
+      _sum: { amount: true },
+    });
+    for (const row of agg) {
+      withdrawableSumByWallet.set(row.walletId, Number(row._sum.amount) ?? 0);
+    }
+  }
+
+  for (const r of recipients) {
+    const u = userById.get(r.userId);
+    if (!u) {
+      preview.push({ userId: r.userId, amount: r.amount, status: "INVALID", reason: "User not found" });
+      continue;
+    }
+    if (r.userId === adminUserId && !isSuperAdmin(adminUser)) {
+      preview.push({
+        userId: r.userId,
+        amount: r.amount,
+        status: "INVALID",
+        reason: "Admin cannot self-credit (Super Admin only)",
+      });
+      continue;
+    }
+    if (!Number.isFinite(r.amount) || r.amount === 0) {
+      preview.push({ userId: r.userId, amount: r.amount, status: "INVALID", reason: "Non-zero amount required" });
+      continue;
+    }
+    const balance = u.wallet ? Number(u.wallet.balance) : 0;
+    preview.push({
+      userId: r.userId,
+      amount: r.amount,
+      status: "VALID",
+      name: u.name,
+      email: u.email,
+      balance,
+      withdrawableBalance: u.wallet
+        ? Math.max(0, Math.min(balance, withdrawableSumByWallet.get(u.wallet.id) ?? 0))
+        : 0,
+    });
+  }
+
+  const valid = preview.filter((p) => p.status === "VALID");
+  return {
+    recipients: preview,
+    validCount: valid.length,
+    invalidCount: preview.length - valid.length,
+    totalAmount: valid.reduce((sum, p) => sum + p.amount, 0),
+  };
+}
+
+export interface BulkCreditResult {
+  userId: string;
+  ok: boolean;
+  ledgerEntryId?: string;
+  error?: string;
+}
+
+export async function bulkAdminCredit(input: BulkAdminCreditInput) {
+  const { userId: adminUserId, user: adminUser } = await requireAdminSession();
+  const parsed = bulkAdminCreditSchema.parse(input);
+
+  // Self-funding rule applies per recipient — Admins may never credit themselves.
+  if (!isSuperAdmin(adminUser)) {
+    const selfRecipients = parsed.recipients.some((r) => r.userId === adminUserId);
+    if (selfRecipients) {
+      throw new Error("FORBIDDEN: Admins cannot credit their own wallet. Only Super Admin self-funding is allowed.");
+    }
+  }
+
+  // A bulk batch is ONE admin decision: consume the admin-credit budget once for
+  // the whole batch (not per recipient). Every recipient still receives its own
+  // wallet ledger entry + audit trail for full integrity.
+  const { allowed } = await checkRateLimit(`adminCredit:${adminUserId}`, RATE_LIMITS.ADMIN_CREDIT);
+  if (!allowed) throw new Error("RATE_LIMITED: Too many credit operations. Please wait.");
+
+  const batchId = crypto.randomUUID();
+
+  const results: BulkCreditResult[] = await db.$transaction(async (tx) => {
+    const out: BulkCreditResult[] = [];
+    for (const r of parsed.recipients) {
+      try {
+        const wallet = await tx.wallet.findUnique({ where: { userId: r.userId } });
+        if (!wallet) {
+          out.push({ userId: r.userId, ok: false, error: "NOT_FOUND: Wallet not found for target user" });
+          continue;
+        }
+        const entry = await createWalletEntryTx(tx, {
+          walletId: wallet.id,
+          amount: r.amount,
+          type: "ADMIN_ADJUSTMENT",
+          description: `Bulk wallet credit: ${parsed.reason}`,
+          referenceType: "BulkWalletCredit",
+          referenceId: batchId,
+          createdByUserId: adminUserId,
+          reason: parsed.reason,
+        });
+        out.push({ userId: r.userId, ok: true, ledgerEntryId: entry.id });
+      } catch (e) {
+        out.push({ userId: r.userId, ok: false, error: e instanceof Error ? e.message : "Failed to credit wallet" });
+      }
+    }
+    return out;
+  });
+
+  // Per-recipient audit trail (best-effort, matches the single-credit pattern)
+  const amountByUserId = new Map(parsed.recipients.map((r) => [r.userId, r.amount]));
+  for (const r of results) {
+    if (!r.ok) continue;
+    await createAuditLog({
+      actorUserId: adminUserId,
+      action: "wallet.credit.admin",
+      targetType: "Wallet",
+      targetId: r.userId,
+      details: {
+        targetUserId: r.userId,
+        amount: amountByUserId.get(r.userId),
+        reason: parsed.reason,
+        ledgerEntryId: r.ledgerEntryId,
+        isSelfFund: r.userId === adminUserId,
+        batchId,
+        bulk: true,
+      },
+    });
+  }
+
+  const succeeded = results.filter((r) => r.ok);
+  return {
+    batchId,
+    results,
+    succeeded: succeeded.length,
+    failed: results.length - succeeded.length,
+    totalCredited: succeeded.reduce((sum, r) => sum + (amountByUserId.get(r.userId) ?? 0), 0),
+  };
+}
+
+// ─── Admin: Search Users For Funding ───────────────────
+
+export async function searchUsersForFunding(query: string) {
+  await requireAdminSession();
+
+  const q = query?.trim();
+  if (!q) return [];
+
+  return db.user.findMany({
+    where: {
+      isSystem: false,
+      OR: [
+        { id: { contains: q, mode: "insensitive" as const } },
+        { name: { contains: q, mode: "insensitive" as const } },
+        { email: { contains: q, mode: "insensitive" as const } },
+        { username: { contains: q, mode: "insensitive" as const } },
+      ],
+    },
+    select: { id: true, name: true, email: true, username: true },
+    take: 10,
+    orderBy: { createdAt: "desc" },
+  });
 }
 
 // ─── Admin: Read Pending Top-Up Requests ───────────────
@@ -273,6 +483,7 @@ export async function getMyWalletBalance() {
 
   return {
     balance: Number(wallet.balance),
+    withdrawableBalance: await getWithdrawableBalance(wallet.id),
     currency: wallet.currency,
   };
 }
@@ -287,6 +498,7 @@ export async function getAnyWalletBalance(userId: string) {
 
   return {
     balance: Number(wallet.balance),
+    withdrawableBalance: await getWithdrawableBalance(wallet.id),
     currency: wallet.currency,
     userId,
   };

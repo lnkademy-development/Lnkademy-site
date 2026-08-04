@@ -1,5 +1,5 @@
 # LNKADEMY — Production Readiness Checklist
-**Audit date:** 2026-07-29
+**Audit date:** 2026-07-29 (updated 2026-08-04 — Prompt 11 email broadcast campaigns + real email transport wired; Prompt 10 SitePage CMS + footer management + newsletter reviewed; Prompt 9 profile-builder fixes + sandboxed Custom HTML/CSS reviewed; Prompt 8 advertising flow reviewed)
 
 ---
 
@@ -7,52 +7,21 @@
 
 ### Notification Transport (Email)
 
-**Status:** 🔧 Code ready — needs one file + one env var
+**Status:** ✅ WIRED (2026-08-04, Prompt 11) — `ResendTransport` live behind `RESEND_API_KEY`; ConsoleLog fallback in dev
 
-The `NotificationTransport` interface (`src/lib/services/notification.ts:11`) is clean and swappable:
+The `NotificationTransport` interface (`src/lib/services/notification.ts:11`) is implemented by:
 
-```ts
-export interface NotificationTransport {
-  send(payload: NotificationTransportPayload): Promise<void>;
-}
-```
+- `src/lib/services/transports/resend-transport.ts` — `ResendTransport` (`new Resend(RESEND_API_KEY)`, `EMAIL_FROM` env, throws on `result.error`).
+- `src/instrumentation.ts` — `setNotificationTransport(new ResendTransport())` when `RESEND_API_KEY` is present (dev fallback: `ConsoleLogTransport`), and starts `@/lib/jobs/email-campaigns`.
 
-**To wire a real provider (e.g. Resend):**
+Deployment checklist:
+1. Verify a sender domain in Resend and add the required DNS records.
+2. Set `EMAIL_FROM` to an address on the verified domain (dev default `LNKADEMY <onboarding@resend.dev>` can only send to the account owner).
+3. `.env`: `RESEND_API_KEY="re_..."` + `EMAIL_FROM=...` (key lives in the gitignored `.env` only).
 
-1. Create `src/lib/services/transports/resend-transport.ts`:
-```ts
-import { Resend } from "resend";
-import { type NotificationTransport, type NotificationTransportPayload } from "../notification";
+Dev note: Turbopack chunks hold separate module instances of `notification.ts` — a transport override from a route chunk does not reach the worker chunk; the worker uses the transport wired at boot.
 
-export class ResendTransport implements NotificationTransport {
-  private client: Resend;
-  constructor(apiKey: string) {
-    this.client = new Resend(apiKey);
-  }
-  async send(payload: NotificationTransportPayload): Promise<void> {
-    await this.client.emails.send({
-      from: "LNKADEMY <noreply@yourdomain.com>",
-      to: payload.to,
-      subject: payload.subject,
-      html: payload.html,
-    });
-  }
-}
-```
-
-2. In `src/lib/services/notification.ts`:
-```ts
-import { ResendTransport } from "./transports/resend-transport";
-const apiKey = process.env.RESEND_API_KEY!;
-setNotificationTransport(new ResendTransport(apiKey));
-```
-
-3. Add `.env`:
-```
-RESEND_API_KEY="re_..."
-```
-
-> **Note:** In-app notifications (stored in the `Notification` table) already work independently of the email transport. The email transport is only for outbound email alerts.
+> **Note:** In-app notifications (stored in the `Notification` table) work independently of the email transport. The email transport powers both transactional alerts and admin email-broadcast campaigns (Prompt 11).
 
 ---
 
@@ -311,6 +280,28 @@ All prior-round DoD criteria verified against the current build:
 | Prompt 4 instructor dashboard: course list + per-course control center + feature toggles + discussion badge/pin/threading | ✅ PASS | Live SSR: AI off hides panel, community off hides discussion tab entirely (2026-08-01 4th) |
 | Earnings approval-state split: Pending Approval / Approved & Processing / Total Paid Out | ✅ PASS | Live `getInstructorEarnings`: pending=300 / approved=500 / completed=200 |
 | Course controls surfaced on dashboard homepage: hero CTA + per-course control cards + quick action | ✅ PASS | Headless Chrome CDP render: 3 course cards, Manage → control center links (2026-08-01 4th) |
+| Wallet ledger invariant `sum(entries) === balance` holds on every wallet (all types of entries) | ✅ PASS | Full-table scan: zero drift on all wallets after live enrollment + admin credits + legacy repair (2026-08-02 1st) |
+| Admin-sent funds non-withdrawable: payout blocked exactly at the self-funded cap | ✅ PASS | Live: +500 admin grant kept withdrawable at 1120; 1120.00 allowed, 1120.01/2000 blocked (2026-08-02 1st) |
+| Commission settlement atomic (instructor NET + platform commission + `CommissionSettlement` in one tx) | ✅ PASS | Test 13 + live 1000 EGP enrollment → instructor +700 / platform +300 / record 1000=300+700; failed attempt rolled back clean (2026-08-02 1st) |
+| Platform Revenue Wallet system-owned (`platform@lnkademy.com`, `isSystem`) and hidden from admin listings | ✅ PASS | Seeded + verified in DB; `isSystem: false` filters in admin/super-admin listings (2026-08-02 1st) |
+| Instructor earnings shown NET-primary (Gross − Commission) | ✅ PASS | Earnings card + dashboard primary `netEarnings`; live net=820 / gross=1120 / commission=300 (2026-08-02 1st) |
+| Super Admin self-funding allowed + audited; regular Admin self-funding blocked | ✅ PASS | Live: Admin self-credit FORBIDDEN, Super Admin self-credit OK + `details.isSelfFund=true` audit row (2026-08-02 1st) |
+| Financial-policy suite: admin-grant non-withdrawable, withdrawable min(), atomic settlement, payout boundary | ✅ PASS | 13 PASS / 1 FAIL — only pre-existing custom-2-week-tier fail (reproduced on baseline via `git stash`) (2026-08-02 1st) |
+| Wallet dashboard exposes full withdrawal flow: Withdraw action, withdrawable + non-withdrawable split, history with statuses, validation messages | ✅ PASS | Wallet page live-rendered for instructor (form) + student (eligibility message); ledger scan all wallets `sum===balance` (2026-08-03 1st) |
+| Withdrawable "Available" figures are ledger-derived (not raw balance) | ✅ PASS | `getInstructorEarnings.availableForPayout` now returns `getWithdrawableBalance`; instructor restored 417.50 post-test (2026-08-03 1st) |
+| Payout requests: one `PENDING_APPROVAL` at a time (no stacking over withdrawable cap) | ✅ PASS | Live: pre-existing pending → CONFLICT; cleared → first request PENDING_APPROVAL, second CONFLICT, pendingCount=1 (2026-08-03 1st) |
+| Instructor earnings payout form validates payment details | ✅ PASS | `paymentDetails` now required + collected in form (was `""` → always failed schema) (2026-08-03 1st) |
+| Homepage CMS curated course/instructor rails (Admin picks + stored order), per-section subtitle/style/limit, multi-instance sections — backward compatible with existing layouts | ✅ PASS | `SectionConfig.config` normalized by `parseSections`; curated resolution server-side in `getHomepageData`; editor CuratedListPanel + shared DragDropContext; old seed layout still renders (2026-08-03 2nd) |
+| Homepage style presets limited to design tokens (no arbitrary CSS) | ✅ PASS | STYLE_PRESETS map to `bg-surface`/`bg-surface-muted`/`bg-primary`/`bg-accent` + text tones only (2026-08-03 2nd) |
+| Homepage "Become an Instructor" CTA removed (hero + search hero), no stray references | ✅ PASS | Single "Browse Courses" CTA; zero `ctaInstructor`/`becomeInstructor`/`for-instructors` refs in `src/components/homepage/*`; footer "For Instructors" kept (2026-08-03 2nd) |
+| Admin Users exposes copyable system User ID; search by User ID works without breaking name/email search | ✅ PASS | Copy button in table + detail modal; `listUsers` OR-matches ID substring; smoke test prefix/full-ID match, 0 false positives (2026-08-03 2nd) |
+| Bulk wallet credit: confirmation summary BEFORE execution; per-recipient ledger entry + audit log + transaction integrity; partial failures isolated | ✅ PASS | Live Super Admin smoke test: preview VALID/INVALID classification, student +25 / instructor +10 credited with `batchId`-tagged ADMIN_ADJUSTMENT entries, unknown recipient NOT_FOUND skipped and reported; 2 `wallet.credit.admin` audits `bulk:true`; ledger scan all wallets `sum===balance` after (2026-08-03 2nd) |
+| Instructor badge auto-award: qualifying event → badge awarded with NO manual admin action | ✅ PASS | Live student 5★ review on demo course → `top_rated` auto-awarded via `submitCourseReview` hook (no admin action); demo instructor 2→3 badges (2026-08-03 3rd) |
+| A/B ranking: two instructors identical on all classic factors, different badge standing → different ranking | ✅ PASS | Same category/price/level/new; badged A (5 pts) rail pos 1 vs plain B pos 4; composite A 0.5492 (standing 0.050) vs B 0.5467 (standing 0.000), diff 0.0025 (2026-08-03 3rd) |
+| Badges render on public profile + course/homepage/catalog cards + instructor dashboard | ✅ PASS | SSR: tier chip "Established Instructor" + "35 / 100 points" + earned (date) / unearned ("Not yet earned") grid; Award chips on cards; dashboard card headless-Chrome rendered (35 / 100 pts, next tier Master@80, live progress 2/100 · 2/500 · 1/20 · 0/10) (2026-08-03 3rd) |
+| Badge criteria DB-driven + admin-managed; weight admin-tunable | ✅ PASS | `InstructorBadge` CRUD + toggle + recompute-all in `/dashboard/admin/badges`; weight input 0–0.5 → `instructor_badge_weight` (default 0.05) (2026-08-03 3rd) |
+| Bulk credit self-funding guard: non-Super-Admin cannot include own wallet in a batch | ✅ PASS | Same rule as `adminDirectCredit`; preview marks self-credit INVALID for non-super admins, exec throws FORBIDDEN (2026-08-03 2nd) |
+| Bulk credit respects admin-credit rate limiting (one slot per batch, documented) | ✅ PASS | `checkRateLimit("adminCredit:...", RATE_LIMITS.ADMIN_CREDIT)` once per batch (2026-08-03 2nd) |
 
 **Overall Regression:** ✅ **ALL PRIOR DoD CRITERIA PASS**
 
@@ -323,7 +314,7 @@ After this round, the known gaps in `PROJECT_MAP.md` have been reorganized into 
 ### External Dependencies (Require Real Service/Account — Acceptable for Code-Complete)
 | Gap | Workaround | Effort to Close |
 |---|---|---|
-| Real email delivery | ConsoleLogTransport (logs to stdout) | 1 file + env var |
+| Real email delivery | **WIRED 2026-08-04 (Prompt 11)** — `ResendTransport` behind `RESEND_API_KEY`; dev falls back to ConsoleLog; needs verified sender domain + `EMAIL_FROM` in prod | Verify domain + set env |
 | Real video CDN/DRM | Local filesystem storage | 1 file + 3 env vars |
 | Real AI backend | Static "coming soon" response | Replace handleSend + create API route |
 
@@ -333,8 +324,31 @@ After this round, the known gaps in `PROJECT_MAP.md` have been reorganized into 
 | i18n not implemented | English-only; Arabic users see English | Medium |
 | No AFFILIATE dashboard | Affiliates fall back to Student dashboard | Low |
 | No INSTRUCTOR_ASSOCIATE dashboard | Associate instructors fall back to Student | Low |
+| Advertising EMAIL_BLAST delivers in-app notifications only | Targeted email blast rides the now-wired `NotificationTransport` (Prompt 11) — a future round can switch the blast job to the same `ResendTransport` dispatch used by email campaigns | Low (Prompt 12) |
 
-**No application-level bugs or incomplete features remain in the Known Gaps list.**
+### Prompt 8 (2026-08-03) — Advertising Flow Addendum
+- **Instructor purchase flow is admin-approval-gated (Q1), rate-limited** (`ADVERTISING_PURCHASE` 5/60s on request; ADMIN_ACTION on approve/reject). Atomic approve `$transaction` re-reads the current plan price server-side (snapshot is display-only) and keeps the wallet/ledger invariant (`balance === Σ ledger.amount`). Expiry is background hygiene (`advertising-expiry` worker, 15-min sweep) but the Sponsored rail query independently filters by `startDate<=now && endDate>=now` — rail removal never depends on job timing. Verified live: 3 sessions 16/16 PASS, `tsc` exit 0, `CI=1 next build` green (170 pages).
+- **Known documented inconsistency (not altered):** the older Phase 5c `purchaseSponsoredPlacement` auto-activates on wallet debit (pre-Q1 behavior) and coexists with the new approval-gated flow; both feed the same Sponsored rail. See CHANGELOG 2026-08-03 (4th).
+- **Performance:** advertising queries are index-backed (`AdvertisingPurchase` on `[status]`, `[instructorId]`, `[planId]`, `[courseId]`; `SponsoredPlacement` on `[placement,status]`); blast delivery is a background worker, not request-path.
+
+### Prompt 9 (2026-08-03 5th) — Profile-Builder Fixes + Sandboxed Custom HTML/CSS Addendum
+- **Pipeline fixes shipped (all verified live via server-action harness + public render):** (1) section titles now render from `section.title` instead of hardcoded labels; (2) `updateMyProfile` strips empty social links so bio/social saves no longer abort on `z.string().url()`; (3) new `/api/storage/signed` route serves uploaded banner/logo/avatar images (`validateSignedUrl` + storage-scoped path + image-only MIME allowlist — `.svg` → 415 — CSP `default-src 'none'; sandbox` + cache headers); (4) `profileThemeSchema` accepts storage-relative image URLs so layout save no longer 500s after upload.
+- **Custom HTML/CSS blocks — security model:** `custom_html` sections are delivered ONLY via `<iframe sandbox="">` (empty sandbox → no scripts, no same-origin, no top-navigation, no forms) + `referrerPolicy="no-referrer"` + scoped CSP in `srcdoc`, AND an independent server-side sanitizer (isomorphic-dompurify) running at both save and render time. Each layer was verified independently in headless Chrome to neutralize injection on its own (script/on*/javascript:/iframe/object/embed/form/svg/`style url()` exfiltration all stripped; raw unsanitized attack srcdoc blocked — no script execution, cookie read/write, `localStorage`, or parent-origin access; static control probe confirms the probe channel works). Image policy is storage-only (`#`, `data:image/`, `<origin>/api/storage/signed`) enforced by both layers. v1 is script-free by design.
+- **FLAGGED future decision (explicitly NOT implemented):** granting instructors full script execution would require `allow-scripts` plus cross-origin subdomain isolation (e.g. `profiles.example.com`), a separate larger security review. The current design satisfies the "no limits" requirement without it.
+- **Constrained-block flexibility:** `SECTION_LAYOUTS` (`default`/`grid-2`/`grid-3`/`centered`) for stats/bio/testimonials; `ALLOWED_COLORS` 12→20; `custom_html` in the section registry with a 4-template library + per-section height.
+- **Verification:** `tsc` exit 0; `CI=1 next build` GREEN; public profile rendered in headless Chrome (sandboxed iframe + layouts intact); demo instructor restored to clean state.
+
+### Prompt 10 (2026-08-03 6th) — SitePage CMS + Footer Management + Newsletter Addendum
+- **SitePage CMS:** per-locale (en/ar) pages, 5-block-type drag-and-drop editor (heading/paragraph/image/list/cta; no raw HTML), slug auto-dedup + `SLUG_TAKEN` guard, DRAFT/PUBLISHED with `seoTitle`/`seoDescription` → public metadata, sitemap entries; admin-gated (`admin.sitePages.manage`), audit-logged, rate-limited (ADMIN_ACTION).
+- **Footer management:** DB link columns with translation fallback; "Use defaults" (`groups: []`) clears config. **Newsletter:** single opt-in, idempotent subscribe, token-based unsubscribe, admin subscriber management; `NEWSLETTER_SUBSCRIBE` 5/60s.
+- **Rate-limit module fix (root cause of spurious 500/RATE_LIMITED):** `checkRateLimit` could consume before the module-level Redis connection resolved (`lazyConnect: true` + fire-and-forget `connect()`) → "Stream isn't writeable" misclassified as a 60s rate-limit denial on the first newsletter subscribe. Now awaited via idempotent `ensureRedisConnected()` in `checkRateLimit`/`resetRateLimitKey`; latent `retryAfter` ReferenceError in the catch fallback also fixed.
+- **Verification:** `tsc` exit 0; `CI=1 next build` GREEN; live suite `GET /api/dev-verify-site-cms` **11/11 PASS**; temp debug route removed.
+
+### Prompt 11 (2026-08-04 7th) — Email Broadcast Campaigns Addendum
+- **Transport now production-wired:** `ResendTransport` (Resend v6) implements `NotificationTransport`; instrumentation activates it when `RESEND_API_KEY` is set (ConsoleLog fallback in dev). Deployment: verify a Resend domain, set `EMAIL_FROM` to an address on it (dev `onboarding@resend.dev` rejects all non-owner recipients — verified live as `validation_error`, handled as per-recipient failure).
+- **Campaign dispatch:** `EmailCampaign` model (QUEUED/PROCESSING/SENT/PARTIAL/FAILED) + BullMQ `email-campaign` worker (per-recipient send via transport, `failedCount`, terminal-state lifecycle, `emailCampaign.dispatch` audit). Admin Compose tab on the Newsletter page: subject, 5-recipient-segment selector, 5-block content editor (no raw HTML), recipient-count preview, history.
+- **Segments resolve as real Prisma queries at send time** — all users (minus newsletter unsubscribes), active newsletter subscribers, course students, category interest, ML-recommended (RecommendationScore ≥ 0.3). Empty segments are rejected at creation.
+- **Verification:** `tsc` exit 0; `CI=1 next build` GREEN; live suite `GET /api/dev-verify-email-campaigns` **8/8 PASS**; Prompt 10 regression **11/11 PASS**.
 
 ---
 
@@ -351,6 +365,12 @@ After this round, the known gaps in `PROJECT_MAP.md` have been reorganized into 
 - **Mitigation:** Runs as BullMQ background job (not user-facing); limited to top 100 candidates
 - **Indexes:** `RecommendationScore` has composite index on `[userId, compositeScore(desc)]`
 - **Verdict:** ✅ Acceptable for production (background job)
+
+### Instructor Badge Recompute (`recomputeInstructorBadges`)
+- **Pattern:** Per-instructor live aggregation (courses, enrollments, reviews, certificates) — one instructor at a time
+- **Mitigation:** Triggered fire-and-forget (`.catch(console.error)`) on publish/enroll/cert/review events (never blocks the response); "Recompute All" in admin iterates per-instructor in isolation; `@@unique([instructorId,badgeId])` keeps awards idempotent
+- **Indexes:** `InstructorBadgeAward` indexed on `[instructorId]` + `[badgeId]`; `InstructorBadge` on `[enabled,sortOrder]`
+- **Verdict:** ✅ Acceptable for production (event-triggered, per-instructor)
 
 ### Homepage Data (`getHomepageData`)
 - **Pattern:** ✅ 5+ parallel `findMany` queries with `Promise.all`

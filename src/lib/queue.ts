@@ -46,3 +46,65 @@ export async function enqueueBulkRecommendationRecompute(userIds: string[]) {
   }));
   await queue.addBulk(jobs);
 }
+
+// ─── Advertising (Prompt 8) ──────────────────────────────
+
+let _advertisingBlast: Queue | null = null;
+
+export function getAdvertisingBlastQueue(): Queue {
+  if (!_advertisingBlast) {
+    _advertisingBlast = createQueue("advertising-blast");
+  }
+  return _advertisingBlast;
+}
+
+export async function enqueueAdvertisingBlast(purchaseId: string) {
+  const queue = getAdvertisingBlastQueue();
+  await queue.add(
+    "blast",
+    { purchaseId },
+    { jobId: `blast-${purchaseId}`, deduplication: { id: `blast-${purchaseId}` } }
+  );
+}
+
+let _advertisingExpiry: Queue | null = null;
+
+export function getAdvertisingExpiryQueue(): Queue {
+  if (!_advertisingExpiry) {
+    _advertisingExpiry = createQueue("advertising-expiry");
+  }
+  return _advertisingExpiry;
+}
+
+/**
+ * Schedule the periodic expiry sweep (idempotent — bullmq dedupes the
+ * repeatable job by its repeat key across restarts).
+ */
+export async function enqueueAdvertisingExpirySweep() {
+  const queue = getAdvertisingExpiryQueue();
+  await queue.add(
+    "sweep",
+    {},
+    { repeat: { every: 15 * 60 * 1000 }, jobId: "advertising-expiry-sweep" }
+  );
+}
+
+// ─── Email Campaigns (Prompt 11) ─────────────────────────
+
+let _emailCampaign: Queue | null = null;
+
+export function getEmailCampaignQueue(): Queue {
+  if (!_emailCampaign) {
+    _emailCampaign = createQueue("email-campaign");
+  }
+  return _emailCampaign;
+}
+
+export async function enqueueEmailCampaign(campaignId: string) {
+  const queue = getEmailCampaignQueue();
+  await queue.add(
+    "dispatch",
+    { campaignId },
+    { jobId: `campaign-${campaignId}`, deduplication: { id: `campaign-${campaignId}` } }
+  );
+}

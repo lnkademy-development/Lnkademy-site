@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { getNumberSetting } from "@/lib/services/settings";
+import { recomputeInstructorBadges } from "@/lib/services/badges";
 import { requireEnrollment } from "@/actions/enrollment";
 import { issueCertificate } from "@/actions/certificate";
 import { enqueueRecommendationRecompute } from "@/lib/queue";
@@ -18,6 +19,11 @@ async function tryIssueCertificate(userId: string, courseId: string) {
     const result = await issueCertificate({ userId, courseId });
     if (result.issued) {
       enqueueRecommendationRecompute(userId).catch(console.error);
+      const course = await db.course.findUnique({
+        where: { id: courseId },
+        select: { instructorId: true },
+      });
+      if (course) recomputeInstructorBadges(course.instructorId).catch(console.error);
     }
   } catch {
     // Certificate issuance is best-effort — don't fail the lesson completion

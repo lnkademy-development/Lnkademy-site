@@ -14,6 +14,11 @@ import {
   type ProfileSection,
   type ProfileTheme,
 } from "@/lib/validations/profile-layout";
+import {
+  sanitizeCustomHtml,
+  sanitizeCss,
+  CUSTOM_HTML_DEFAULT_HEIGHT,
+} from "@/lib/sanitize/custom-html";
 
 export interface ProfileLayoutConfig {
   userId: string;
@@ -85,6 +90,15 @@ function sanitizeSection(s: ProfileSection): ProfileSection {
           if (s.type === "why_learn") {
             const d = s.data as { type: "why_learn"; heading: string; points: string[] };
             return { ...d, heading: stripHtml(d.heading), points: d.points.map(stripHtml) };
+          }
+          if (s.type === "custom_html") {
+            const d = s.data as { type: "custom_html"; html: string; css: string; height?: number };
+            return {
+              type: "custom_html" as const,
+              html: sanitizeCustomHtml(d.html),
+              css: sanitizeCss(d.css),
+              height: d.height ?? CUSTOM_HTML_DEFAULT_HEIGHT,
+            };
           }
           return s.data;
         })()

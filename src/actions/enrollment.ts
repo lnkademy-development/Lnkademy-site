@@ -4,11 +4,12 @@ import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
-import { createWalletEntry, getWalletBalance } from "@/lib/services/wallet";
+import { createWalletEntry, settleCourseCommissionInTx } from "@/lib/services/wallet";
 import { resolveTransactionCommission } from "@/lib/services/commission";
 import { getReferralInstructorId, clearReferralCookie } from "@/lib/services/referral";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
+import { recomputeInstructorBadges } from "@/lib/services/badges";
 import { getNumberSetting } from "@/lib/services/settings";
 import { enrollCourseSchema, refundEnrollmentSchema } from "@/lib/validations/wallet";
 import { enqueueRecommendationRecompute } from "@/lib/queue";
@@ -112,6 +113,7 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
     });
 
     enqueueRecommendationRecompute(userId).catch(console.error);
+    recomputeInstructorBadges(course.instructorId).catch(console.error);
 
     return enrollment;
   }
@@ -172,6 +174,8 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
 
     if (shouldClearReferralCookie) clearReferralCookie().catch(console.error);
 
+    recomputeInstructorBadges(course.instructorId).catch(console.error);
+
     return result.enrollment;
   }
 
@@ -179,6 +183,22 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
   const wallet = await db.wallet.findUnique({ where: { userId } });
   if (!wallet) throw new Error("NOT_FOUND: Wallet not found");
   const walletId = wallet.id;
+
+  // ─── Resolve commission BEFORE the transaction ──────────
+  // commissionRate = platform CUT (30% GLOBAL / 15% REFERRAL); instructor
+  // share = 1 - rate. Commission + earning settle atomically with the enrollment.
+  let commissionRate: number;
+  let commissionRuleId: string | undefined;
+  let commissionScope: string | undefined;
+  try {
+    const commission = await resolveTransactionCommission(course.instructorId, isReferral);
+    commissionRate = commission.rate;
+    commissionRuleId = commission.ruleId;
+    commissionScope = commission.scope;
+  } catch {
+    const fallback = await getNumberSetting("instructor_earning_percent", 70);
+    commissionRate = 1 - fallback / 100;
+  }
 
   const result = await db.$transaction(async (tx) => {
     const currentWallet = await tx.wallet.findUnique({ where: { id: walletId } });
@@ -227,51 +247,39 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
       },
     });
 
-    return { enrollment, ledgerEntry };
+    // ─── Atomic settlement: instructor NET + platform commission ───
+    const instructorWallet = await tx.wallet.findUnique({
+      where: { userId: course.instructorId },
+    });
+    const settlement = instructorWallet
+      ? await settleCourseCommissionInTx(tx, {
+          instructorWalletId: instructorWallet.id,
+          instructorUserId: course.instructorId,
+          enrollmentId: enrollment.id,
+          courseTitle: course.title,
+          grossAmount: finalPrice,
+          commissionRate,
+          ruleId: commissionRuleId,
+          scope: commissionScope,
+          createdByUserId: userId,
+        })
+      : null;
+
+    return { enrollment, ledgerEntry, settlement };
   });
 
   if (shouldClearReferralCookie) clearReferralCookie().catch(console.error);
 
-  // ─── Resolve instructor share via commission engine ──────
-  let instructorShare: number;
-  let commissionRuleId: string | undefined;
-  let commissionScope: string | undefined;
-  try {
-    const commission = await resolveTransactionCommission(course.instructorId, isReferral);
-    instructorShare = commission.rate;
-    commissionRuleId = commission.ruleId;
-    commissionScope = commission.scope;
-  } catch {
-    const fallback = await getNumberSetting("instructor_earning_percent", 70);
-    instructorShare = fallback / 100;
-  }
-
-  // ─── Accrue instructor earnings ─────────────────────────
-  const instructorWallet = await db.wallet.findUnique({
-    where: { userId: course.instructorId },
-  });
-  if (instructorWallet) {
-    const earningAmount = Math.round(finalPrice * instructorShare);
-    if (earningAmount > 0) {
-      await createWalletEntry({
-        walletId: instructorWallet.id,
-        amount: earningAmount,
-        type: "INSTRUCTOR_EARNING",
-        description: `Earning from enrollment in: ${course.title}`,
-        referenceType: "Course",
-        referenceId: course.id,
-        createdByUserId: userId,
-        reason: `Instructor earning: ${(instructorShare * 100).toFixed(1)}% of ${finalPrice} EGP`,
-      });
-
-      await createNotification({
-        userId: course.instructorId,
-        type: "instructor_earning",
-        title: "New Earning",
-        body: `You earned ${earningAmount} EGP from a new enrollment in "${course.title}".`,
-        link: "/dashboard/earnings",
-      });
-    }
+  // ─── Instructor earning notification (post-commit) ──────
+  const netEarningAmount = result.settlement?.netAmount ?? 0;
+  if (netEarningAmount > 0) {
+    await createNotification({
+      userId: course.instructorId,
+      type: "instructor_earning",
+      title: "New Earning",
+      body: `You earned ${netEarningAmount} EGP from a new enrollment in "${course.title}".`,
+      link: "/dashboard/earnings",
+    });
   }
 
   // ─── Affiliate commission (if referred) ─────────────────
@@ -336,7 +344,10 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
       finalPrice,
       promoCodeId,
       referralCode: parsed.referralCode ?? null,
-      instructorShare,
+      instructorShare: Number((1 - commissionRate).toFixed(4)),
+      commissionRate: Number(commissionRate.toFixed(4)),
+      netAmount: result.settlement?.netAmount ?? 0,
+      commissionAmount: result.settlement?.commissionAmount ?? 0,
       commissionRuleId: commissionRuleId ?? null,
       commissionScope: commissionScope ?? null,
       walletDebitEntryId: result.ledgerEntry.id,
@@ -344,6 +355,7 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
   });
 
   enqueueRecommendationRecompute(userId).catch(console.error);
+  recomputeInstructorBadges(course.instructorId).catch(console.error);
 
   return result.enrollment;
 }

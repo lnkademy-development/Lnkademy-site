@@ -2,6 +2,15 @@
 
 import { calculatePromoPackagePrice, getActiveValidityTiers, getPricingSettings } from "@/lib/services/promo-pricing";
 import { resolveCommissionRate, resolveTransactionCommission } from "@/lib/services/commission";
+import {
+  createWalletEntry,
+  getWalletBalance,
+  getWithdrawableBalance,
+  assertSufficientWithdrawableBalance,
+  settleCourseCommission,
+  verifyWalletBalance,
+} from "@/lib/services/wallet";
+import { db } from "@/lib/db";
 
 interface TestResult {
   name: string;
@@ -180,6 +189,194 @@ export async function runFinancialPolicyTests(): Promise<TestResult[]> {
       status: "PASS",
       detail: "Correctly threw for date before any rule was effective",
     });
+  }
+
+  // ─── Wallet policy (Prompt 4) — live fixtures, cleaned up ───
+  const stamp = Date.now();
+  let policyStudentId: string | null = null;
+  let policyInstructorId: string | null = null;
+  let policyEnrollmentId: string | null = null;
+  let policyPlatformEntryIds: string[] = [];
+
+  // Test 11: Admin-granted credit is NOT withdrawable; invariant holds
+  try {
+    const student = await db.user.create({
+      data: {
+        email: `wallet-policy-${stamp}@test.local`,
+        name: "Wallet Policy Student",
+        username: `wallet-policy-${stamp}`,
+        emailVerified: true,
+        locale: "en",
+      },
+    });
+    policyStudentId = student.id;
+    const wallet = await db.wallet.create({ data: { userId: student.id, balance: 0, currency: "EGP" } });
+
+    await createWalletEntry({ walletId: wallet.id, amount: 100, type: "TOP_UP", description: "test deposit", createdByUserId: student.id });
+    await createWalletEntry({ walletId: wallet.id, amount: 200, type: "ADMIN_ADJUSTMENT", description: "test admin grant", createdByUserId: student.id });
+
+    const balance = await getWalletBalance(wallet.id);
+    const withdrawable = await getWithdrawableBalance(wallet.id);
+    const invariant = await verifyWalletBalance(wallet.id);
+    const pass = balance === 300 && withdrawable === 100 && invariant;
+    results.push({
+      name: "Wallet: admin grant non-withdrawable, sum===balance (balance 300, withdrawable 100)",
+      status: pass ? "PASS" : "FAIL",
+      detail: `balance=${balance}, withdrawable=${withdrawable}, invariant=${invariant}`,
+    });
+  } catch (e) {
+    results.push({ name: "Wallet: admin grant non-withdrawable", status: "FAIL", detail: String(e) });
+  }
+
+  // Test 12: Withdrawable is min(total, self-funded) — spending/top-ups respected
+  try {
+    const wallet = await db.wallet.findUnique({ where: { userId: policyStudentId! } });
+    if (!wallet) throw new Error("student wallet missing");
+
+    await createWalletEntry({ walletId: wallet.id, amount: -150, type: "ENROLLMENT_PURCHASE", description: "test spend", createdByUserId: policyStudentId! });
+    const afterSpend = await getWithdrawableBalance(wallet.id);
+
+    await createWalletEntry({ walletId: wallet.id, amount: 100, type: "TOP_UP", description: "test deposit 2", createdByUserId: policyStudentId! });
+    const afterTopUp = await getWithdrawableBalance(wallet.id);
+    const invariant = await verifyWalletBalance(wallet.id);
+
+    const pass = afterSpend === 100 && afterTopUp === 200 && invariant;
+    results.push({
+      name: "Wallet: withdrawable = min(balance, self-funded) across spend + top-up",
+      status: pass ? "PASS" : "FAIL",
+      detail: `afterSpend=${afterSpend}, afterTopUp=${afterTopUp}, invariant=${invariant}`,
+    });
+  } catch (e) {
+    results.push({ name: "Wallet: withdrawable min() rule", status: "FAIL", detail: String(e) });
+  }
+
+  // Test 13: Commission settlement is atomic — earning + platform commission + record
+  try {
+    const instructor = await db.user.create({
+      data: {
+        email: `wallet-instr-${stamp}@test.local`,
+        name: "Wallet Policy Instructor",
+        username: `wallet-instr-${stamp}`,
+        emailVerified: true,
+        locale: "en",
+      },
+    });
+    policyInstructorId = instructor.id;
+    const instructorWallet = await db.wallet.create({ data: { userId: instructor.id, balance: 0, currency: "EGP" } });
+
+    const course = await db.course.findFirst({ where: { status: "PUBLISHED" }, select: { id: true } });
+    if (!course) throw new Error("no published course for fixture enrollment");
+    const enrollment = await db.enrollment.create({
+      data: { userId: policyStudentId!, courseId: course.id, status: "ACTIVE" },
+    });
+    policyEnrollmentId = enrollment.id;
+
+    const settled = await settleCourseCommission({
+      instructorWalletId: instructorWallet.id,
+      instructorUserId: instructor.id,
+      enrollmentId: enrollment.id,
+      courseTitle: "Fixture Course",
+      grossAmount: 1000,
+      commissionRate: 0.3,
+      createdByUserId: instructor.id,
+    });
+    if (!settled) throw new Error("settleCourseCommission returned null");
+    if (settled.platformEntry) policyPlatformEntryIds.push(settled.platformEntry.id);
+
+    const record = await db.commissionSettlement.findUnique({ where: { enrollmentId: enrollment.id } });
+    const instructorBalance = await getWalletBalance(instructorWallet.id);
+    const instructorInvariant = await verifyWalletBalance(instructorWallet.id);
+
+    const platformEntry = settled.platformEntry
+      ? await db.walletLedgerEntry.findUnique({ where: { id: settled.platformEntry.id } })
+      : null;
+    const instructorEntry = settled.instructorEntry
+      ? await db.walletLedgerEntry.findUnique({ where: { id: settled.instructorEntry.id } })
+      : null;
+
+    const pass =
+      !!record &&
+      Number(record.grossAmount) === 1000 &&
+      Number(record.commissionAmount) === 300 &&
+      Number(record.netAmount) === 700 &&
+      Number(record.grossAmount) === Number(record.commissionAmount) + Number(record.netAmount) &&
+      instructorBalance === 700 &&
+      instructorInvariant &&
+      Number(instructorEntry?.amount) === 700 &&
+      Number(platformEntry?.amount) === 300 &&
+      !!settled.instructorEntry &&
+      !!settled.platformEntry;
+
+    results.push({
+      name: "Commission: atomic settlement (instructor net 700 + platform 300, gross=net+commission)",
+      status: pass ? "PASS" : "FAIL",
+      detail: pass
+        ? `net=${settled.netAmount}, commission=${settled.commissionAmount}, instructorBalance=${instructorBalance}, invariant=${instructorInvariant}`
+        : `record=${JSON.stringify(record)}, settled=${JSON.stringify(settled)}, instructorBalance=${instructorBalance}, invariant=${instructorInvariant}`,
+    });
+  } catch (e) {
+    results.push({ name: "Commission: atomic settlement", status: "FAIL", detail: String(e) });
+  }
+
+  // Test 14: Payout guard blocks at exactly the self-funded boundary
+  try {
+    const wallet = await db.wallet.findUnique({ where: { userId: policyStudentId! } });
+    if (!wallet) throw new Error("student wallet missing");
+
+    const atCap = await assertSufficientWithdrawableBalance(wallet.id, 200);
+    let blockedAtOverCap = false;
+    try {
+      await assertSufficientWithdrawableBalance(wallet.id, 200.01);
+    } catch {
+      blockedAtOverCap = true;
+    }
+
+    const pass = atCap === 200 && blockedAtOverCap;
+    results.push({
+      name: "Payout guard: 200 allowed at cap, 200.01 blocked (self-deposited boundary)",
+      status: pass ? "PASS" : "FAIL",
+      detail: `cap=${atCap}, blockedAtOverCap=${blockedAtOverCap}`,
+    });
+  } catch (e) {
+    results.push({ name: "Payout guard boundary", status: "FAIL", detail: String(e) });
+  }
+
+  // ─── Cleanup fixtures (settlement cascades via enrollment) ───
+  try {
+    if (policyStudentId) {
+      const enrollments = await db.enrollment.findMany({ where: { userId: policyStudentId } });
+      for (const en of enrollments) {
+        await db.commissionSettlement.deleteMany({ where: { enrollmentId: en.id } });
+      }
+      await db.user.delete({ where: { id: policyStudentId } });
+    }
+  } catch (e) {
+    results.push({ name: "Cleanup: policy fixtures", status: "FAIL", detail: String(e) });
+  }
+  try {
+    if (policyInstructorId) {
+      await db.commissionSettlement.deleteMany({ where: { instructorId: policyInstructorId } });
+      await db.user.delete({ where: { id: policyInstructorId } });
+    }
+  } catch (e) {
+    results.push({ name: "Cleanup: instructor fixture", status: "FAIL", detail: String(e) });
+  }
+  try {
+    if (policyPlatformEntryIds.length > 0) {
+      const entries = await db.walletLedgerEntry.findMany({
+        where: { id: { in: policyPlatformEntryIds } },
+        select: { id: true, walletId: true, amount: true },
+      });
+      for (const entry of entries) {
+        await db.walletLedgerEntry.delete({ where: { id: entry.id } });
+        await db.wallet.update({
+          where: { id: entry.walletId },
+          data: { balance: { decrement: Number(entry.amount) } },
+        });
+      }
+    }
+  } catch (e) {
+    results.push({ name: "Cleanup: platform commission entries", status: "FAIL", detail: String(e) });
   }
 
   return results;

@@ -61,7 +61,9 @@ enum WalletLedgerType {
   PAYOUT
   SPONSORED_PLACEMENT
   PROMO_DISCOUNT
+  ADVERTISING
   AFFILIATE_COMMISSION
+  PLATFORM_COMMISSION
 }
 
 enum PaymentMethod {
@@ -161,10 +163,44 @@ enum PromoPurchaseStatus {
   REJECTED
 }
 
+enum AdvertisingAdType {
+  TOP_PLACEMENT
+  EMAIL_BLAST
+  BOTH
+}
+
+enum AdvertisingPurchaseStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
 enum GoalType {
   COMPLETE_COURSE
   STUDY_MINUTES_WEEKLY
   COMPLETE_LESSONS
+}
+
+enum BadgeMetric {
+  PUBLISHED_COURSES
+  TOTAL_STUDENTS
+  AVERAGE_RATING
+  TOTAL_REVIEWS
+  CERTIFIED_STUDENTS
+}
+
+enum SitePageStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum EmailCampaignStatus {
+  QUEUED
+  PROCESSING
+  SENT
+  PARTIAL
+  FAILED
 }
 
 // ─── CORE IDENTITY ──────────────────────────────────────
@@ -178,6 +214,7 @@ model User {
   username      String    @unique
   avatarUrl     String?
   locale        String    @default("en")
+  isSystem      Boolean   @default(false)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -202,6 +239,8 @@ model User {
   roleApplications  RoleApplication[]
   publicProfile     PublicProfile?
   homepageUpdated   HomepageLayoutConfig[]
+  sitePagesUpdated  SitePage[]
+  footerConfigsUpdated SiteFooterConfig[]
   platformUpdated   PlatformSetting[]
   courseCategories  Category[]         @relation("CategoryCreator")
   promoCodesCreated PromoCode[]
@@ -223,6 +262,8 @@ model User {
   viceHeadedCommittees Committee[]  @relation("CommitteeViceHead")
   promoPurchases    PromoCodePurchase[]
   reviewedPromoPurchases PromoCodePurchase[] @relation("PromoPurchaseReviewer")
+  advertisingPurchases AdvertisingPurchase[] @relation("AdvertisingPurchaseInstructor")
+  reviewedAdvertisingPurchases AdvertisingPurchase[] @relation("AdvertisingPurchaseReviewer")
   commissionRulesCreated CommissionRule[] @relation("CommissionRuleCreator")
   commissionRulesInstructed CommissionRule[] @relation("CommissionRuleInstructor")
   ambassadorProfile AmbassadorProfile?
@@ -230,6 +271,9 @@ model User {
   issuedCertificates VolunteerCertificate[] @relation("CertificateIssuer")
   adminPageGrants AdminPageGrant[]
   pageGrantsGiven AdminPageGrant[] @relation("PageGrantGrantor")
+  commissionSettlements CommissionSettlement[]
+  badgeAwards InstructorBadgeAward[] @relation("BadgeAwardInstructor")
+  emailCampaignsCreated EmailCampaign[] @relation("EmailCampaignCreator")
 }
 
 model Session {
@@ -367,6 +411,7 @@ model Course {
   recommendationScores RecommendationScore[]
   promoPurchases      PromoCodePurchase[]
   learningGoals       LearningGoal[]
+  advertisingPurchases AdvertisingPurchase[]
 
   @@index([slug])
   @@index([instructorId])
@@ -449,6 +494,8 @@ model WalletLedgerEntry {
 
   enrollments         Enrollment[]
   sponsoredPlacements SponsoredPlacement[]
+  instructorSettlements CommissionSettlement[] @relation("SettlementInstructorEntry")
+  platformSettlements   CommissionSettlement[] @relation("SettlementPlatformEntry")
 
   @@index([walletId])
   @@index([walletId, createdAt])
@@ -534,6 +581,8 @@ model Enrollment {
   completedAt       DateTime?
   progressPercent   Float            @default(0)
   lastActivityAt    DateTime         @default(now())
+
+  commissionSettlement CommissionSettlement?
 
   @@unique([userId, courseId])
   @@index([userId])
@@ -894,6 +943,71 @@ model HomepageLayoutConfig {
   @@unique([locale])
 }
 
+// ─── SITE CMS (Pages / Footer / Newsletter) ─────────────
+
+model SitePage {
+  id              String         @id @default(cuid())
+  slug            String
+  title           String
+  description     String         @default("")
+  blocks          Json
+  locale          String         @default("en")
+  status          SitePageStatus @default(DRAFT)
+  seoTitle        String?
+  seoDescription  String?
+  publishedAt     DateTime?
+  updatedAt       DateTime       @updatedAt
+  updatedByUserId String
+  updatedBy       User           @relation(fields: [updatedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([locale, slug])
+  @@index([locale, status])
+}
+
+model SiteFooterConfig {
+  id              String   @id @default(cuid())
+  locale          String   @default("en")
+  groups          Json
+  updatedAt       DateTime @updatedAt
+  updatedByUserId String
+  updatedBy       User     @relation(fields: [updatedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([locale])
+}
+
+model NewsletterSubscriber {
+  id               String    @id @default(cuid())
+  email            String    @unique
+  locale           String    @default("en")
+  subscribedAt     DateTime  @default(now())
+  unsubscribedAt   DateTime?
+  unsubscribeToken String    @unique
+
+  @@index([unsubscribedAt])
+}
+
+// ─── EMAIL CAMPAIGNS (Prompt 11) ────────────────────────
+
+model EmailCampaign {
+  id              String              @id @default(cuid())
+  subject         String
+  bodyBlocks      Json
+  segment         Json
+  status          EmailCampaignStatus @default(QUEUED)
+  recipientCount  Int                 @default(0)
+  failedCount     Int                 @default(0)
+  queuedAt        DateTime            @default(now())
+  startedAt       DateTime?
+  sentAt          DateTime?
+  createdByUserId String
+  createdBy       User                @relation("EmailCampaignCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
+}
+
 model SponsoredPlacement {
   id               String   @id @default(cuid())
   courseId          String
@@ -918,6 +1032,54 @@ model SponsoredPlacementRate {
   updatedAt   DateTime @updatedAt
   updatedByUserId String?
   updatedBy   User?    @relation(fields: [updatedByUserId], references: [id], onDelete: SetNull)
+}
+
+// ─── ADVERTISING (Prompt 8) ──────────────────────────────
+
+model AdvertisingPlan {
+  id           String             @id @default(cuid())
+  name         String
+  description  String?
+  adType       AdvertisingAdType
+  durationDays Int
+  price        Decimal            @db.Decimal(10, 2)
+  isActive     Boolean            @default(true)
+  sortOrder    Int                @default(0)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  purchases    AdvertisingPurchase[]
+
+  @@index([adType])
+  @@index([isActive, adType])
+}
+
+model AdvertisingPurchase {
+  id               String                   @id @default(cuid())
+  instructorId     String
+  instructor       User                     @relation("AdvertisingPurchaseInstructor", fields: [instructorId], references: [id], onDelete: Cascade)
+  planId           String
+  plan             AdvertisingPlan          @relation(fields: [planId], references: [id], onDelete: Restrict)
+  courseId         String
+  course           Course                   @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  price            Decimal                  @db.Decimal(10, 2)
+  status           AdvertisingPurchaseStatus @default(PENDING_APPROVAL)
+  startDate        DateTime?
+  endDate          DateTime?
+  targetingSegment String?
+  blastDispatchedAt DateTime?
+  reviewedByUserId String?
+  reviewedBy       User?                    @relation("AdvertisingPurchaseReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  rejectionReason  String?
+  reviewedAt       DateTime?
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+
+  @@index([instructorId])
+  @@index([planId])
+  @@index([courseId])
+  @@index([status])
+  @@index([endDate])
 }
 
 // ─── PLATFORM SETTINGS ──────────────────────────────────
@@ -999,6 +1161,7 @@ model RecommendationScore {
   recencyScore      Float    @default(0)
   completionSignal  Float    @default(0)
   popularityScore   Float    @default(0)
+  instructorStanding Float   @default(0)
   compositeScore    Float    @default(0)
   computedAt        DateTime @default(now())
 
@@ -1008,6 +1171,41 @@ model RecommendationScore {
   @@unique([userId, courseId])
   @@index([userId, compositeScore(sort: Desc)])
   @@index([courseId])
+}
+
+// ─── INSTRUCTOR ACHIEVEMENTS / BADGES (Prompt 7) ────────
+
+model InstructorBadge {
+  id          String      @id @default(cuid())
+  key         String      @unique
+  title       String
+  description String
+  metric      BadgeMetric
+  threshold   Float
+  points      Int
+  icon        String      @default("Award")
+  enabled     Boolean     @default(true)
+  sortOrder   Int         @default(0)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  awards InstructorBadgeAward[]
+
+  @@index([enabled, sortOrder])
+}
+
+model InstructorBadgeAward {
+  id           String   @id @default(cuid())
+  instructorId String
+  instructor   User     @relation("BadgeAwardInstructor", fields: [instructorId], references: [id], onDelete: Cascade)
+  badgeId      String
+  badge        InstructorBadge @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+  metricValue  Float
+  awardedAt    DateTime @default(now())
+
+  @@unique([instructorId, badgeId])
+  @@index([instructorId])
+  @@index([badgeId])
 }
 
 // ─── FINANCIAL POLICY ENGINE ────────────────────────────
@@ -1028,6 +1226,29 @@ model CommissionRule {
   @@index([scope, instructorId])
   @@index([effectiveFrom])
   @@index([effectiveTo])
+}
+
+model CommissionSettlement {
+  id                      String            @id @default(cuid())
+  enrollmentId            String            @unique
+  enrollment              Enrollment        @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  instructorId            String
+  instructor              User              @relation(fields: [instructorId], references: [id], onDelete: Restrict)
+  grossAmount             Decimal           @db.Decimal(10, 2)
+  commissionAmount        Decimal           @db.Decimal(10, 2)
+  netAmount               Decimal           @db.Decimal(10, 2)
+  ruleId                  String?
+  scope                   String?
+  instructorLedgerEntryId String?
+  instructorLedgerEntry   WalletLedgerEntry? @relation("SettlementInstructorEntry", fields: [instructorLedgerEntryId], references: [id], onDelete: SetNull)
+  platformLedgerEntryId   String?
+  platformLedgerEntry     WalletLedgerEntry? @relation("SettlementPlatformEntry", fields: [platformLedgerEntryId], references: [id], onDelete: SetNull)
+  createdAt               DateTime          @default(now())
+
+  @@index([enrollmentId])
+  @@index([instructorId])
+  @@index([instructorLedgerEntryId])
+  @@index([platformLedgerEntryId])
 }
 
 model PromoCodePricingSetting {
