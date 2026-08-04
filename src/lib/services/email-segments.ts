@@ -22,16 +22,23 @@ function dedupe(emails: string[]): string[] {
   return Array.from(new Set(emails.map((e) => e.toLowerCase().trim())));
 }
 
-async function resolveUserEmails(userIds: string[]): Promise<string[]> {
+/**
+ * Resolve a set of user ids into the deduplicated recipient email list,
+ * excluding any email that opted out of marketing (newsletter unsubscribed).
+ * Shared by campaign segments and the advertising blast worker (Prompt 12).
+ */
+export async function resolveMarketingEmailsForUserIds(userIds: string[]): Promise<string[]> {
   if (userIds.length === 0) return [];
   const users = await db.user.findMany({
     where: { id: { in: userIds } },
     select: { email: true },
   });
   const unsubscribed = await getUnsubscribedEmails();
-  return users
-    .map((u) => u.email.toLowerCase().trim())
-    .filter((email) => email && !unsubscribed.has(email));
+  return dedupe(
+    users
+      .map((u) => u.email.toLowerCase().trim())
+      .filter((email) => email && !unsubscribed.has(email))
+  );
 }
 
 /**
@@ -66,12 +73,12 @@ export async function resolveEmailSegmentRecipients(segment: EmailSegment): Prom
         select: { userId: true },
         distinct: ["userId"],
       });
-      return resolveUserEmails(enrollments.map((e) => e.userId));
+      return resolveMarketingEmailsForUserIds(enrollments.map((e) => e.userId));
     }
 
     case "category_interest": {
       const userIds = await resolveSegmentUserIds({ categoryId: segment.categoryId });
-      return resolveUserEmails(userIds);
+      return resolveMarketingEmailsForUserIds(userIds);
     }
 
     case "ml_recommended": {
@@ -80,7 +87,7 @@ export async function resolveEmailSegmentRecipients(segment: EmailSegment): Prom
         select: { userId: true },
         distinct: ["userId"],
       });
-      return resolveUserEmails(scores.map((s) => s.userId));
+      return resolveMarketingEmailsForUserIds(scores.map((s) => s.userId));
     }
 
     default:

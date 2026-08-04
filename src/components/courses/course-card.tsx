@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import Link from "next/link";
-import { Star, Users, Award } from "lucide-react";
+import { Star, Users, Award, BadgeCheck } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 
 type CourseCardData = {
@@ -23,6 +23,7 @@ type CourseCardData = {
     username: string | null;
     badgePoints?: number;
     badgeTitleKey?: string | null;
+    verified?: boolean;
   };
 };
 
@@ -83,7 +84,12 @@ export function CourseCard({ course }: { course: CourseCardData }) {
         <p className="text-sm text-text-muted line-clamp-2 mb-3">{course.description}</p>
 
         <div className="flex items-center gap-2 text-xs text-text-muted mb-3">
-          <span>{t('catalog.byInstructor', { name: course.instructor.name })}</span>
+          <span className="flex items-center gap-1">
+            {t('catalog.byInstructor', { name: course.instructor.name })}
+            {course.instructor.verified && (
+              <BadgeCheck className="w-3.5 h-3.5 text-secondary" aria-label="Verified instructor" />
+            )}
+          </span>
           {(course.instructor.badgeTitleKey || (course.instructor.badgePoints ?? 0) > 0) && (
             <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-primary bg-primary/10 rounded px-1.5 py-0.5">
               <Award className="w-3 h-3" />

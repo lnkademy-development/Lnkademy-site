@@ -203,6 +203,21 @@ enum EmailCampaignStatus {
   FAILED
 }
 
+enum StudyReminderRecurrence {
+  ONCE
+  DAILY
+  WEEKDAYS
+  WEEKLY
+  MONTHLY
+  CUSTOM
+}
+
+enum StudyReminderState {
+  ACTIVE
+  PAUSED
+  COMPLETED
+}
+
 // ─── CORE IDENTITY ──────────────────────────────────────
 
 model User {
@@ -274,6 +289,7 @@ model User {
   commissionSettlements CommissionSettlement[]
   badgeAwards InstructorBadgeAward[] @relation("BadgeAwardInstructor")
   emailCampaignsCreated EmailCampaign[] @relation("EmailCampaignCreator")
+  studyReminders StudyReminder[]
 }
 
 model Session {
@@ -396,6 +412,13 @@ model Course {
   communityEnabled Boolean    @default(true)
   enrolledCount   Int          @default(0)
   averageRating   Float        @default(0)
+  learningOutcomes String[]    @default([])
+  prerequisites  String        @default("")
+  targetAudience String        @default("")
+  estimatedHours Int?
+  certificateAvailable Boolean @default(true)
+  tags           String[]      @default([])
+  faqs           Json?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
 
@@ -412,6 +435,7 @@ model Course {
   promoPurchases      PromoCodePurchase[]
   learningGoals       LearningGoal[]
   advertisingPurchases AdvertisingPurchase[]
+  studyReminders      StudyReminder[]
 
   @@index([slug])
   @@index([instructorId])
@@ -625,6 +649,31 @@ model LearningGoal {
   updatedAt    DateTime @updatedAt
 
   @@index([userId])
+}
+
+model StudyReminder {
+  id            String                 @id @default(cuid())
+  userId        String
+  user          User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId      String?
+  course        Course?                @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  title         String
+  notes         String                 @default("")
+  scheduledFor  DateTime
+  timeZone      String                 @default("UTC")
+  recurrence    StudyReminderRecurrence @default(ONCE)
+  customDays    Int[]                  @default([])
+  endDate       DateTime?
+  state         StudyReminderState     @default(ACTIVE)
+  icsToken      String                 @unique
+  lastFiredAt   DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+
+  @@index([userId])
+  @@index([userId, state])
+  @@index([courseId])
 }
 
 model Certificate {
@@ -1068,6 +1117,8 @@ model AdvertisingPurchase {
   endDate          DateTime?
   targetingSegment String?
   blastDispatchedAt DateTime?
+  blastEmailSentCount Int      @default(0)
+  blastEmailFailedCount Int    @default(0)
   reviewedByUserId String?
   reviewedBy       User?                    @relation("AdvertisingPurchaseReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
   rejectionReason  String?

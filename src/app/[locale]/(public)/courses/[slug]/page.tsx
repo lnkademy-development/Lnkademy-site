@@ -1,11 +1,12 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { Star, Users, Clock, BarChart3, Globe, PlayCircle, ChevronDown, ChevronRight, Lock, CheckCircle } from "lucide-react";
+import { Star, Users, Clock, BarChart3, Globe, PlayCircle, ChevronDown, ChevronRight, Lock, CheckCircle, BadgeCheck, Award, Tags, HelpCircle, Target, GraduationCap, Share2 } from "lucide-react";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import { getCourseBySlug, getReviewStats } from "@/actions/course";
+import { getCourseBySlug, getReviewStats, getRelatedCourses } from "@/actions/course";
 import { formatPrice } from "@/lib/format";
 import { EnrollButtonClient } from "@/components/courses/enroll-button-client";
+import { CourseCard } from "@/components/homepage/course-card";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
 
@@ -241,8 +242,103 @@ export default async function CourseDetailPage(props: CourseDetailPageProps) {
                     <div className="text-xs text-text-muted">{t('course.includesLanguage')}</div>
                   </div>
                 </div>
+                {course.estimatedHours && (
+                  <div className="flex items-center gap-3">
+                    <Clock className="w-5 h-5 text-primary" />
+                    <div>
+                      <div className="font-medium text-text">
+                        {t('course.estimatedHours', { count: course.estimatedHours })}
+                      </div>
+                      <div className="text-xs text-text-muted">{t('course.includesEstimatedHours')}</div>
+                    </div>
+                  </div>
+                )}
+                {course.certificateAvailable && (
+                  <div className="flex items-center gap-3">
+                    <GraduationCap className="w-5 h-5 text-primary" />
+                    <div>
+                      <div className="font-medium text-text">{t('course.certificate')}</div>
+                      <div className="text-xs text-text-muted">{t('course.includesCertificate')}</div>
+                    </div>
+                  </div>
+                )}
               </div>
             </section>
+
+            {/* What you'll learn */}
+            {course.learningOutcomes.length > 0 && (
+              <section className="bg-surface rounded-xl border border-border p-6">
+                <h2 className="text-xl font-bold text-text mb-4">{t('course.whatYouWillLearn')}</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {course.learningOutcomes.map((outcome, i) => (
+                    <div key={i} className="flex items-start gap-2.5">
+                      <CheckCircle className="w-5 h-5 text-success flex-shrink-0 mt-0.5" />
+                      <span className="text-sm text-text">{outcome}</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Prerequisites */}
+            {course.prerequisites && (
+              <section className="bg-surface rounded-xl border border-border p-6">
+                <h2 className="text-xl font-bold text-text mb-4">{t('course.requirements')}</h2>
+                <p className="text-sm text-text-muted leading-relaxed whitespace-pre-line">{course.prerequisites}</p>
+              </section>
+            )}
+
+            {/* Target audience */}
+            {course.targetAudience && (
+              <section className="bg-surface rounded-xl border border-border p-6">
+                <h2 className="text-xl font-bold text-text mb-4">{t('course.audience')}</h2>
+                <p className="flex items-start gap-2.5 text-sm text-text-muted leading-relaxed whitespace-pre-line">
+                  <Target className="w-5 h-5 text-primary flex-shrink-0 mt-0.5" />
+                  {course.targetAudience}
+                </p>
+              </section>
+            )}
+
+            {/* Tags */}
+            {course.tags.length > 0 && (
+              <section className="bg-surface rounded-xl border border-border p-6">
+                <h2 className="text-xl font-bold text-text mb-4">{t('course.tags')}</h2>
+                <div className="flex flex-wrap gap-2">
+                  {course.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="inline-flex items-center gap-1 px-3 py-1 text-xs font-medium bg-surface-muted text-text rounded-full"
+                    >
+                      <Tags className="w-3 h-3" />
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* FAQs */}
+            {course.faqs.length > 0 && (
+              <section className="bg-surface rounded-xl border border-border p-6">
+                <h2 className="text-xl font-bold text-text mb-4">{t('course.faqs')}</h2>
+                <div className="space-y-3">
+                  {course.faqs.map((faq, i) => (
+                    <details key={i} className="group border border-border rounded-lg">
+                      <summary className="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-surface-muted transition-colors">
+                        <div className="flex items-center gap-3">
+                          <HelpCircle className="w-4 h-4 text-text-muted flex-shrink-0" />
+                          <span className="font-medium text-text text-sm">{faq.question}</span>
+                        </div>
+                        <ChevronDown className="w-4 h-4 text-text-muted group-open:rotate-180 transition-transform" />
+                      </summary>
+                      <div className="px-4 py-3 border-t border-border text-sm text-text-muted whitespace-pre-line">
+                        {faq.answer}
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              </section>
+            )}
 
             {/* Syllabus */}
             <section className="bg-surface rounded-xl border border-border p-6">
@@ -296,15 +392,30 @@ export default async function CourseDetailPage(props: CourseDetailPageProps) {
             {/* Instructor */}
             <section className="bg-surface rounded-xl border border-border p-6">
               <h2 className="text-xl font-bold text-text mb-4">{t('course.instructor')}</h2>
-              <div className="flex items-center gap-4">
-                <div className="w-14 h-14 rounded-full bg-primary flex items-center justify-center text-white text-xl font-bold">
-                  {course.instructor.name.charAt(0)}
+              <Link href={`/instructors/${course.instructor.id}`} className="group flex items-center gap-4">
+                <div className="w-14 h-14 rounded-full bg-primary flex items-center justify-center text-white text-xl font-bold overflow-hidden">
+                  {course.instructor.avatarUrl ? (
+                    <img src={course.instructor.avatarUrl} alt={course.instructor.name} className="w-full h-full object-cover" />
+                  ) : (
+                    course.instructor.name.charAt(0)
+                  )}
                 </div>
                 <div>
-                  <div className="font-semibold text-text">{course.instructor.name}</div>
+                  <div className="flex items-center gap-1.5 font-semibold text-text group-hover:text-primary transition-colors">
+                    {course.instructor.name}
+                    {course.instructor.verified && (
+                      <BadgeCheck className="w-4 h-4 text-secondary" aria-label="Verified instructor" />
+                    )}
+                  </div>
                   <div className="text-sm text-text-muted">@{course.instructor.username}</div>
+                  {course.instructor.badgeTitleKey && (
+                    <span className="inline-flex items-center gap-1 mt-1 text-[11px] font-semibold text-primary bg-primary/10 rounded px-2 py-0.5">
+                      <Award className="w-3 h-3" />
+                      {t(`badge.tiers.${course.instructor.badgeTitleKey}`)}
+                    </span>
+                  )}
                 </div>
-              </div>
+              </Link>
             </section>
 
             {/* Reviews */}
@@ -406,15 +517,57 @@ export default async function CourseDetailPage(props: CourseDetailPageProps) {
                   <Globe className="w-4 h-4" />
                   {t('course.includesLanguage')}: {langLabel}
                 </div>
-                <div className="flex items-center gap-2 text-sm text-text-muted">
-                  <CheckCircle className="w-4 h-4" />
-                  {t('course.certificate')}
-                </div>
+                {course.estimatedHours && (
+                  <div className="flex items-center gap-2 text-sm text-text-muted">
+                    <Clock className="w-4 h-4" />
+                    {t('course.estimatedHours', { count: course.estimatedHours })}
+                  </div>
+                )}
+                {course.certificateAvailable && (
+                  <div className="flex items-center gap-2 text-sm text-text-muted">
+                    <CheckCircle className="w-4 h-4" />
+                    {t('course.certificate')}
+                  </div>
+                )}
+                {course.tags.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {course.tags.slice(0, 6).map((tag) => (
+                      <span key={tag} className="px-2 py-0.5 text-[11px] bg-surface-muted text-text-muted rounded">
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>
         </div>
+
+        {/* Related courses */}
+        <RelatedCourses courseId={course.id} />
       </div>
     </div>
+  );
+}
+
+async function RelatedCourses({ courseId }: { courseId: string }) {
+  const t = await getTranslations();
+  const related = await getRelatedCourses(courseId, 4);
+  if (related.length === 0) return null;
+
+  return (
+    <section className="pt-10">
+      <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center gap-3">
+          <span className="w-1 h-7 rounded-full bg-accent flex-shrink-0" />
+          <h2 className="text-2xl font-bold text-text">{t('course.relatedCourses')}</h2>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {related.map((c) => (
+          <CourseCard key={c.id} course={c} />
+        ))}
+      </div>
+    </section>
   );
 }

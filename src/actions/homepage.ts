@@ -79,6 +79,8 @@ export interface InstructorRef {
   badgePoints?: number;
   /** Badge tier title key (i18n), e.g. "risingInstructor". */
   badgeTitleKey?: string | null;
+  /** Whether the instructor's profile is admin-verified. */
+  verified?: boolean;
 }
 
 export interface InstructorRailData {
@@ -175,7 +177,7 @@ function serializeCourse(c: CourseRow): PopularCourseData {
 }
 
 /** Attach badge points + tier title to course instructor refs (batched lookup). */
-function attachCourseBadges<T extends { instructor: { id: string } }>(
+function attachCourseBadges<T extends { instructor: { id: string; name: string; instructorProfile?: { verified?: boolean } | null } }>(
   rows: T[],
   pointsMap: Map<string, number>
 ): T[] {
@@ -184,7 +186,9 @@ function attachCourseBadges<T extends { instructor: { id: string } }>(
     return {
       ...row,
       instructor: {
-        ...row.instructor,
+        id: row.instructor.id,
+        name: row.instructor.name,
+        verified: row.instructor.instructorProfile?.verified ?? false,
         badgePoints: points,
         badgeTitleKey: titleKeyForPoints(points),
       },
@@ -224,7 +228,7 @@ export async function getHomepageData(): Promise<HomepageData> {
       include: {
         course: {
           include: {
-            instructor: { select: { id: true, name: true } },
+            instructor: { select: { id: true, name: true, instructorProfile: { select: { verified: true } } } },
             category: { select: { id: true, name: true, slug: true } },
           },
         },
@@ -255,7 +259,7 @@ export async function getHomepageData(): Promise<HomepageData> {
     const popularCourses = await db.course.findMany({
       where: { status: "PUBLISHED" },
       include: {
-        instructor: { select: { id: true, name: true } },
+        instructor: { select: { id: true, name: true, instructorProfile: { select: { verified: true } } } },
         category: { select: { id: true, name: true, slug: true } },
       },
       orderBy: [{ enrolledCount: "desc" }, { averageRating: "desc" }],
@@ -280,7 +284,7 @@ export async function getHomepageData(): Promise<HomepageData> {
     const trendingCourses = await db.course.findMany({
       where: { status: "PUBLISHED" },
       include: {
-        instructor: { select: { id: true, name: true } },
+        instructor: { select: { id: true, name: true, instructorProfile: { select: { verified: true } } } },
         category: { select: { id: true, name: true, slug: true } },
       },
       orderBy: [{ enrolledCount: "desc" }],
@@ -293,7 +297,7 @@ export async function getHomepageData(): Promise<HomepageData> {
     const newReleases = await db.course.findMany({
       where: { status: "PUBLISHED" },
       include: {
-        instructor: { select: { id: true, name: true } },
+        instructor: { select: { id: true, name: true, instructorProfile: { select: { verified: true } } } },
         category: { select: { id: true, name: true, slug: true } },
       },
       orderBy: [{ publishedAt: "desc" }],
@@ -376,7 +380,7 @@ export async function getHomepageData(): Promise<HomepageData> {
       const curatedCoursesRaw = await db.course.findMany({
         where: { id: { in: allCourseIds }, status: "PUBLISHED" },
         include: {
-          instructor: { select: { id: true, name: true } },
+          instructor: { select: { id: true, name: true, instructorProfile: { select: { verified: true } } } },
           category: { select: { id: true, name: true, slug: true } },
         },
       });

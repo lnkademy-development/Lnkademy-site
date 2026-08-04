@@ -108,3 +108,72 @@ export async function enqueueEmailCampaign(campaignId: string) {
     { jobId: `campaign-${campaignId}`, deduplication: { id: `campaign-${campaignId}` } }
   );
 }
+
+// ─── Study Reminders (Prompt 13) ─────────────────────────
+
+let _studyReminder: Queue | null = null;
+
+export function getStudyReminderQueue(): Queue {
+  if (!_studyReminder) {
+    _studyReminder = createQueue("study-reminder");
+  }
+  return _studyReminder;
+}
+
+/**
+ * Schedule (or reschedule) a reminder's next occurrence. Uses the reminder id
+ * as the jobId so re-adding replaces any pending job — safe on create/edit.
+ * Returns the computed occurrence, or null if the reminder should never fire.
+ */
+export async function enqueueStudyReminder(reminderId: string) {
+  const { db } = await import("@/lib/db");
+  const { computeNextOccurrence } = await import("@/lib/services/study-reminders");
+
+  const reminder = await db.studyReminder.findUnique({ where: { id: reminderId } });
+  if (!reminder) return null;
+  if (reminder.state !== "ACTIVE") {
+    const queue = getStudyReminderQueue();
+    await queue.remove(`reminder-${reminderId}`);
+    return null;
+  }
+
+  const next = computeNextOccurrence(reminder, new Date());
+  if (!next) {
+    const queue = getStudyReminderQueue();
+    await queue.remove(`reminder-${reminderId}`);
+    return null;
+  }
+
+  const delay = Math.max(0, next.getTime() - Date.now());
+  const queue = getStudyReminderQueue();
+  await queue.add(
+    "fire",
+    { reminderId },
+    {
+      jobId: `reminder-${reminderId}`,
+      delay,
+      deduplication: { id: `reminder-${reminderId}` },
+    }
+  );
+  return next;
+}
+
+/** Drop any pending job for a reminder (delete / pause / complete). */
+export async function removeStudyReminderJob(reminderId: string) {
+  const queue = getStudyReminderQueue();
+  await queue.remove(`reminder-${reminderId}`);
+}
+
+/**
+ * Periodic sweep (every 15 min) that guarantees every ACTIVE reminder has a
+ * pending next-occurrence job — idempotent by jobId, so it self-heals after a
+ * Redis flush or a missed reschedule.
+ */
+export async function enqueueStudyReminderSweep() {
+  const queue = getStudyReminderQueue();
+  await queue.add(
+    "sweep",
+    {},
+    { repeat: { every: 15 * 60 * 1000 }, jobId: "study-reminder-sweep" }
+  );
+}

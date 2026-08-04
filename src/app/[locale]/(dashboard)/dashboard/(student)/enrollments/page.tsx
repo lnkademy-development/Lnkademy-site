@@ -6,6 +6,7 @@ import { BookOpen, ArrowRight, Loader2 } from "lucide-react";
 import { getMyEnrollments } from "@/actions/enrollment";
 import { cn } from "@/lib/utils";
 import { useTranslations } from "next-intl";
+import { StudyReminderControl } from "@/components/dashboard/study-reminder-control";
 
 interface Enrollment {
   id: string;
@@ -90,36 +91,47 @@ export default function EnrollmentsPage() {
       ) : (
         <div className="space-y-3">
           {filtered.map((enrollment) => (
-            <Link
+            <div
               key={enrollment.id}
-              href={
-                enrollment.status === "ACTIVE"
-                  ? `/courses/${enrollment.course.slug}/learn`
-                  : `/courses/${enrollment.course.slug}`
-              }
-              className="flex items-center gap-4 p-4 bg-surface border border-border rounded-lg hover:bg-surface-muted transition-colors"
+              className="flex items-center gap-3 p-4 bg-surface border border-border rounded-lg hover:bg-surface-muted transition-colors"
             >
-              <BookOpen className="w-5 h-5 text-primary flex-shrink-0" />
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-text truncate">
-                  {enrollment.course.title}
-                </p>
-                <p className="text-xs text-text-muted">
-                  {t("enrolled", { date: new Date(enrollment.enrolledAt).toLocaleDateString() })}
-                </p>
-              </div>
-              <span
-                className={cn(
-                  "px-2 py-1 text-xs font-medium rounded-full",
-                  enrollment.status === "ACTIVE" && "bg-success/10 text-success",
-                  enrollment.status === "COMPLETED" && "bg-primary/10 text-primary",
-                  enrollment.status === "CANCELLED" && "bg-error/10 text-error"
-                )}
+              <Link
+                href={
+                  enrollment.status === "ACTIVE"
+                    ? `/courses/${enrollment.course.slug}/learn`
+                    : `/courses/${enrollment.course.slug}`
+                }
+                className="flex items-center gap-4 flex-1 min-w-0"
               >
-                {enrollment.status}
-              </span>
-              <ArrowRight className="w-4 h-4 text-text-muted flex-shrink-0" />
-            </Link>
+                <BookOpen className="w-5 h-5 text-primary flex-shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-text truncate">
+                    {enrollment.course.title}
+                  </p>
+                  <p className="text-xs text-text-muted">
+                    {t("enrolled", { date: new Date(enrollment.enrolledAt).toLocaleDateString() })}
+                  </p>
+                </div>
+                <span
+                  className={cn(
+                    "px-2 py-1 text-xs font-medium rounded-full",
+                    enrollment.status === "ACTIVE" && "bg-success/10 text-success",
+                    enrollment.status === "COMPLETED" && "bg-primary/10 text-primary",
+                    enrollment.status === "CANCELLED" && "bg-error/10 text-error"
+                  )}
+                >
+                  {enrollment.status}
+                </span>
+                <ArrowRight className="w-4 h-4 text-text-muted flex-shrink-0" />
+              </Link>
+              <div className="flex-shrink-0 pl-1">
+                <StudyReminderControl
+                  courseId={enrollment.course.id}
+                  courseTitle={enrollment.course.title}
+                  courseSlug={enrollment.course.slug}
+                />
+              </div>
+            </div>
           ))}
         </div>
       )}

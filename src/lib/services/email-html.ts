@@ -74,3 +74,38 @@ export function renderEmailHtml(subject: string, blocks: SitePageBlock[]): strin
     `</div></body></html>`
   );
 }
+
+// ─── Advertising email-blast HTML (Prompt 12) ────────────
+// Renders a sponsored-course promotional email. Every string is escaped; the
+// CTA link is built server-side from the course slug against the configured
+// origin — no raw user/DB HTML ever reaches the payload.
+
+export interface AdvertisingEmailParams {
+  courseTitle: string;
+  courseSlug: string;
+  instructorName: string;
+  planName: string;
+  origin: string;
+}
+
+export function renderAdvertisingEmailHtml(params: AdvertisingEmailParams): string {
+  const courseUrl = `${params.origin.replace(/\/+$/, "")}/courses/${encodeURIComponent(params.courseSlug)}`;
+  const badge = "SPONSORED";
+  return (
+    `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" />` +
+    `<meta name="viewport" content="width=device-width, initial-scale=1.0" />` +
+    `<title>${escapeHtml(params.courseTitle)}</title></head>` +
+    `<body style="margin:0;padding:0;background:#f9fafb;">` +
+    `<div style="max-width:600px;margin:0 auto;padding:24px 16px;">` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;">` +
+    `<tr><td style="padding:32px;">` +
+    `<span style="display:inline-block;padding:4px 12px;border-radius:999px;background:#f3e8ff;color:#7c3aed;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:16px;">${escapeHtml(badge)}</span>` +
+    `<h1 style="margin:0 0 16px;font-size:24px;font-weight:700;color:#111827;line-height:1.3;">${escapeHtml(params.courseTitle)}</h1>` +
+    `<p style="margin:0 0 24px;font-size:15px;line-height:1.7;color:#4b5563;">${escapeHtml(params.instructorName)} is promoting "${escapeHtml(params.courseTitle)}" through the ${escapeHtml(params.planName)} campaign on LNKADEMY. It may interest you — visit the course page to learn more.</p>` +
+    `<a href="${escapeHtml(courseUrl)}" style="display:inline-block;padding:12px 24px;border-radius:10px;background:#7c3aed;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;">View the course</a>` +
+    `</td></tr>` +
+    `</table>` +
+    `<p style="margin:16px 0 0;font-size:12px;color:#9ca3af;text-align:center;">LNKADEMY</p>` +
+    `</div></body></html>`
+  );
+}

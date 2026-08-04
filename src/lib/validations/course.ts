@@ -27,6 +27,13 @@ export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
 
 // ─── Course ────────────────────────────────────────────
 
+export const courseFaqSchema = z
+  .object({
+    question: z.string().min(1).max(500),
+    answer: z.string().min(1).max(2000),
+  })
+  .strict();
+
 export const createCourseSchema = z.object({
   title: z.string().min(3, "Title must be at least 3 characters").max(200),
   description: z.string().min(10, "Description must be at least 10 characters"),
@@ -36,6 +43,13 @@ export const createCourseSchema = z.object({
   language: z.enum(["EN", "AR"]),
   thumbnailUrl: z.string().url().nullable().optional(),
   previewVideoUrl: z.string().url().nullable().optional(),
+  learningOutcomes: z.array(z.string().min(1).max(500)).max(50).optional(),
+  prerequisites: z.string().max(2000).optional(),
+  targetAudience: z.string().max(2000).optional(),
+  estimatedHours: z.number().int().positive().max(10000).nullable().optional(),
+  certificateAvailable: z.boolean().optional(),
+  tags: z.array(z.string().min(1).max(40)).max(20).optional(),
+  faqs: z.array(courseFaqSchema).max(20).optional(),
 });
 
 export const updateCourseSchema = createCourseSchema.partial().extend({

@@ -13,7 +13,7 @@ interface CourseData {
   price: number;
   averageRating: number;
   enrolledCount: number;
-  instructor: { id: string; name: string };
+  instructor: { id: string; name: string; verified?: boolean };
   category: { id: string; name: string; slug: string } | null;
 }
 

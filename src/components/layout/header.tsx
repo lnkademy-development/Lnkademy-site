@@ -8,6 +8,7 @@ import { LogOut, User, LayoutDashboard, ChevronDown, Menu, CircleUser } from "lu
 import { useState, useCallback, useEffect } from "react";
 import { ExploreMegaMenu } from "./explore-mega-menu";
 import { MobileMenu } from "./mobile-menu";
+import { NotificationsBell } from "./notifications-bell";
 import { getUserRoles, type UserRole } from "@/actions/auth";
 import { VOLUNTEER_ROLES } from "@/lib/routes";
 
@@ -68,6 +69,7 @@ export function Header() {
             </nav>
 
             <div className="flex items-center gap-4">
+              {session && <NotificationsBell />}
               {session ? (
                 <div className="relative">
                   <button

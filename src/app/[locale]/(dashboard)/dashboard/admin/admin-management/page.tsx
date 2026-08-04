@@ -12,7 +12,7 @@ import {
   getAdminPageGrants,
   listDemoAccounts,
 } from "@/actions/super-admin";
-import { ADMIN_PAGES } from "@/lib/permissions";
+import { ADMIN_PAGES, ADMIN_DEFAULT_PAGES } from "@/lib/permissions";
 import {
   Search,
   Shield,
@@ -118,7 +118,7 @@ export default function AdminManagementPage() {
   const [promoteResults, setPromoteResults] = useState<SearchResult[]>([]);
   const [promoteLoading, setPromoteLoading] = useState(false);
   const [selectedUser, setSelectedUser] = useState<SearchResult | null>(null);
-  const [selectedPages, setSelectedPages] = useState<string[]>([]);
+  const [selectedPages, setSelectedPages] = useState<string[]>([...ADMIN_DEFAULT_PAGES]);
 
   const [addMode, setAddMode] = useState<"promote" | "invite">("promote");
   const [inviteName, setInviteName] = useState("");
@@ -199,7 +199,7 @@ export default function AdminManagementPage() {
       await refreshAdmins();
       setNotice(`${selectedUser.name} promoted to Admin (${selectedPages.length} page grant${selectedPages.length !== 1 ? "s" : ""}).`);
       setSelectedUser(null);
-      setSelectedPages([]);
+      setSelectedPages([...ADMIN_DEFAULT_PAGES]);
       setPromoteSearch("");
       setPromoteResults([]);
     } catch (e) {
@@ -220,7 +220,7 @@ export default function AdminManagementPage() {
       setInviteResult(result as unknown as { name: string; email: string; tempPassword: string });
       setInviteName("");
       setInviteEmail("");
-      setSelectedPages([]);
+      setSelectedPages([...ADMIN_DEFAULT_PAGES]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to invite admin");
     } finally {

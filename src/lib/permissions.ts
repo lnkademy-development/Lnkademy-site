@@ -273,9 +273,28 @@ export const ADMIN_PAGES: AdminPage[] = [
   { href: "/dashboard/admin/badges", label: "Instructor Badges", actions: ["admin.badges.manage"] },
   { href: "/dashboard/admin/site-pages", label: "Site Pages", actions: ["admin.sitePages.manage"] },
   { href: "/dashboard/admin/footer-editor", label: "Footer Editor", actions: ["admin.sitePages.manage"] },
+  { href: "/dashboard/admin/nav-config", label: "Navigation", actions: ["admin.sitePages.manage"] },
   { href: "/dashboard/admin/newsletter", label: "Newsletter", actions: ["admin.sitePages.manage"] },
   { href: "/dashboard/admin/advertising-plans", label: "Advertising Plans", actions: ["advertising.plan.manage"] },
   { href: "/dashboard/admin/advertising-purchases", label: "Advertising Purchases", actions: ["advertising.purchase.approve"] },
+  { href: "/dashboard/admin/settings", label: "Settings", actions: ["admin.audit.view"] },
+  { href: "/dashboard/admin/enrollments", label: "Enrollments", actions: ["admin.users.manage"] },
+];
+
+// Core operational admin pages guaranteed to any ADMIN by virtue of the role,
+// without needing an explicit AdminPageGrant row. Super-Admin-exclusive pages
+// (admin-management, audit-log, reports, analytics, settings, financial-policy)
+// remain grant-gated.
+export const ADMIN_DEFAULT_PAGES: string[] = [
+  "/dashboard/admin",
+  "/dashboard/admin/approval-queue",
+  "/dashboard/admin/topup-requests",
+  "/dashboard/admin/users",
+  "/dashboard/admin/courses",
+  "/dashboard/admin/instructor-applications",
+  "/dashboard/admin/payouts",
+  "/dashboard/admin/promo-codes",
+  "/dashboard/admin/advertising-purchases",
 ];
 
 export function isSuperAdmin(user: UserWithRoles | null): boolean {
@@ -293,6 +312,7 @@ export function canAdminPage(
   if (!user) return false;
   if (isSuperAdmin(user)) return true;
   if (!hasRole(user, "ADMIN")) return false;
+  if (ADMIN_DEFAULT_PAGES.includes(page)) return true;
   return pageGrants.includes(page);
 }
 

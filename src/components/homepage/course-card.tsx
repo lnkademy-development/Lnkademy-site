@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import Link from "next/link";
-import { Star, Users, Award } from "lucide-react";
+import { Star, Users, Award, BadgeCheck } from "lucide-react";
 
 interface CourseCardProps {
   id: string;
@@ -17,6 +17,7 @@ interface CourseCardProps {
     name: string;
     badgePoints?: number;
     badgeTitleKey?: string | null;
+    verified?: boolean;
   };
   category: { id: string; name: string; slug: string } | null;
 }
@@ -53,7 +54,12 @@ export function CourseCard({ course }: { course: CourseCardProps }) {
         <h3 className="font-medium text-text text-sm line-clamp-2 mb-1 group-hover:text-primary transition-colors">
           {course.title}
         </h3>
-        <p className="text-xs text-text-muted mb-2">{course.instructor.name}</p>
+        <p className="flex items-center gap-1 text-xs text-text-muted mb-2">
+          {course.instructor.name}
+          {course.instructor.verified && (
+            <BadgeCheck className="w-3.5 h-3.5 text-secondary" aria-label="Verified instructor" />
+          )}
+        </p>
         {showBadge && (
           <p className="flex items-center gap-1 mb-2">
             <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-primary bg-primary/10 rounded px-1.5 py-0.5">

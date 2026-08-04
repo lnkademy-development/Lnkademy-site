@@ -21,6 +21,13 @@ interface CourseData {
   language: string;
   thumbnailUrl: string | null;
   previewVideoUrl: string | null;
+  learningOutcomes: string[];
+  prerequisites: string | null;
+  targetAudience: string | null;
+  estimatedHours: number | null;
+  certificateAvailable: boolean;
+  tags: string[];
+  faqs: { question: string; answer: string }[] | null;
   category: { id: string; name: string };
 }
 
@@ -46,6 +53,13 @@ export default function EditCourseDetailsPage({
   const [language, setLanguage] = useState<"EN" | "AR">("EN");
   const [thumbnailUrl, setThumbnailUrl] = useState("");
   const [previewVideoUrl, setPreviewVideoUrl] = useState("");
+  const [learningOutcomes, setLearningOutcomes] = useState("");
+  const [prerequisites, setPrerequisites] = useState("");
+  const [targetAudience, setTargetAudience] = useState("");
+  const [estimatedHours, setEstimatedHours] = useState("");
+  const [certificateAvailable, setCertificateAvailable] = useState(true);
+  const [tags, setTags] = useState("");
+  const [faqs, setFaqs] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -64,6 +78,13 @@ export default function EditCourseDetailsPage({
       setLanguage(c.language as "EN" | "AR");
       setThumbnailUrl(c.thumbnailUrl || "");
       setPreviewVideoUrl(c.previewVideoUrl || "");
+      setLearningOutcomes(c.learningOutcomes.join("\n"));
+      setPrerequisites(c.prerequisites || "");
+      setTargetAudience(c.targetAudience || "");
+      setEstimatedHours(c.estimatedHours ? String(c.estimatedHours) : "");
+      setCertificateAvailable(c.certificateAvailable);
+      setTags(c.tags.join(", "));
+      setFaqs((c.faqs ?? []).map((f) => `${f.question} :: ${f.answer}`).join("\n"));
       setCategories(cats as Category[]);
     } catch (e) {
       setError(String(e));
@@ -91,6 +112,23 @@ export default function EditCourseDetailsPage({
         language,
         thumbnailUrl: thumbnailUrl || undefined,
         previewVideoUrl: previewVideoUrl || undefined,
+        learningOutcomes: learningOutcomes.split("\n").map((l) => l.trim()).filter(Boolean),
+        prerequisites: prerequisites || undefined,
+        targetAudience: targetAudience || undefined,
+        estimatedHours: estimatedHours ? parseInt(estimatedHours, 10) : undefined,
+        certificateAvailable,
+        tags: tags.split(",").map((tag) => tag.trim()).filter(Boolean),
+        faqs: faqs
+          .split("\n")
+          .map((line) => {
+            const idx = line.indexOf(" :: ");
+            if (idx === -1) return null;
+            return {
+              question: line.slice(0, idx).trim(),
+              answer: line.slice(idx + 4).trim(),
+            };
+          })
+          .filter((f): f is { question: string; answer: string } => f !== null && f.question.length > 0),
       });
       setSuccess(true);
       setTimeout(() => setSuccess(false), 3000);
@@ -243,6 +281,85 @@ export default function EditCourseDetailsPage({
             onChange={(e) => setPreviewVideoUrl(e.target.value)}
             placeholder="https://..."
             className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-text mb-1">What You Will Learn (one outcome per line)</label>
+          <textarea
+            value={learningOutcomes}
+            onChange={(e) => setLearningOutcomes(e.target.value)}
+            rows={5}
+            placeholder={"Build responsive layouts\nDeploy a production app"}
+            className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 resize-y"
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-text mb-1">Prerequisites (optional)</label>
+          <textarea
+            value={prerequisites}
+            onChange={(e) => setPrerequisites(e.target.value)}
+            rows={3}
+            placeholder="Basic JavaScript knowledge and a modern browser"
+            className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 resize-y"
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-text mb-1">Target Audience (optional)</label>
+          <textarea
+            value={targetAudience}
+            onChange={(e) => setTargetAudience(e.target.value)}
+            rows={3}
+            placeholder="Beginners who want to build their first web app"
+            className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 resize-y"
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-text mb-1">Estimated Hours (optional)</label>
+            <input
+              type="number"
+              value={estimatedHours}
+              onChange={(e) => setEstimatedHours(e.target.value)}
+              min="1"
+              step="1"
+              className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-text mb-1">Tags (comma separated)</label>
+            <input
+              type="text"
+              value={tags}
+              onChange={(e) => setTags(e.target.value)}
+              placeholder="web dev, javascript, beginners"
+              className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+            />
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2 text-sm text-text cursor-pointer">
+          <input
+            type="checkbox"
+            checked={certificateAvailable}
+            onChange={(e) => setCertificateAvailable(e.target.checked)}
+            className="w-4 h-4 rounded border-border text-primary focus:ring-primary"
+          />
+          Issue a certificate of completion
+        </label>
+
+        <div>
+          <label className="block text-sm font-medium text-text mb-1">FAQs (optional, one per line as "Question :: Answer")</label>
+          <textarea
+            value={faqs}
+            onChange={(e) => setFaqs(e.target.value)}
+            rows={4}
+            placeholder={"Is this course for beginners? :: Yes, absolutely\nHow long do I keep access? :: Lifetime access"}
+            className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 resize-y"
           />
         </div>
 

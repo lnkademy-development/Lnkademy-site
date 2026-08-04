@@ -1,5 +1,5 @@
 # LNKADEMY — Architecture Plan (v2.0)
-**Date:** 2026-07-22 (updated 2026-08-04 — Prompt 11: email broadcast campaigns + real email transport (Resend) wired behind the Q6 abstraction — 5 recipient segments, BullMQ dispatch worker, admin Compose UI; see Addendum §13; prior: 2026-08-03 Prompt 10 SitePage CMS + footer management + newsletter signup — per-locale block-based pages, DB footer with translation fallback, single opt-in newsletter, rate-limit module fix; see Addendum §12; prior: 2026-08-03 Prompt 9 profile-builder pipeline fixes + sandboxed Custom HTML/CSS blocks, 2026-08-03 Prompt 8 advertising flow, 2026-08-03 Prompt 7 badge system, 2026-08-03 Prompt 4 follow-up, 2026-08-02 CommissionSettlement, Platform Revenue Wallet, withdrawable rule, atomic settlement)  
+**Date:** 2026-07-22 (updated 2026-08-05 — Prompt 14: student dashboard sub-nav — persistent sidebar + mobile tab bar + Goals & Streaks page; see Addendum §16; prior: 2026-08-04 Prompt 13 study reminders + `.ics`/webcal calendar + course detail enrichment + instructor recognition; see Addendum §15; prior: 2026-08-04 Prompt 12 navbar & footer configuration — platform-wide social links, Explore menu curation + visibility, header notifications bell; see Addendum §14; prior: 2026-08-04 Prompt 11 email broadcast campaigns + real email transport (Resend) wired behind the Q6 abstraction — 5 recipient segments, BullMQ dispatch worker, admin Compose UI; see Addendum §13; prior: 2026-08-03 Prompt 10 SitePage CMS + footer management + newsletter signup — per-locale block-based pages, DB footer with translation fallback, single opt-in newsletter, rate-limit module fix; see Addendum §12; prior: 2026-08-03 Prompt 9 profile-builder pipeline fixes + sandboxed Custom HTML/CSS blocks, 2026-08-03 Prompt 8 advertising flow, 2026-08-03 Prompt 7 badge system, 2026-08-03 Prompt 4 follow-up, 2026-08-02 CommissionSettlement, Platform Revenue Wallet, withdrawable rule, atomic settlement)  
 **Status:** APPROVED — All open questions resolved. Implementation in progress.
 
 ---
@@ -1097,3 +1097,70 @@ Suite `src/actions/verify-site-cms.ts` via `GET /api/dev-verify-site-cms` (admin
 
 ### 13.5 Verification (live, 2026-08-04 7th)
 Suite `src/actions/verify-email-campaigns.ts` via `GET /api/dev-verify-email-campaigns` → **8/8 PASS** (schema accept/reject; segment count; deduped resolution; HTML escape/render; unsubscribe suppression; queue→worker terminal transition — dev shows FAILED because Resend rejects sends from the unverified `onboarding@resend.dev` sender, worker records failedCount + terminal state; audit trail; cleanup). Prompt 10 regression **11/11 PASS** (admin session); `tsc` exit 0; `CI=1 next build` GREEN. Deployment: verify a Resend domain, set `EMAIL_FROM` to an address on it before real sends.
+
+## 14. Addendum (2026-08-04 9th) — Navbar & Footer Configuration
+
+### 14.1 Platform-wide social links
+- Two new `PlatformSetting` JSON keys (no schema changes): `footerSocialLinks` (`{ links: [{ platform, url }] }`) and `exploreMenuConfig` (`{ enabled, pinned: [slugs], hidden: [slugs] }`); constants/defaults in `src/lib/nav-config.ts` (`"use server"` modules cannot export non-function consts).
+- Platforms validated in `src/lib/validations/nav-config.ts`: facebook/instagram/linkedin/x/youtube/tiktok/whatsapp (`SOCIAL_PLATFORMS`), `socialLinksSchema` ≤20, `exploreConfigSchema` (`enabled` default true, pinned/hidden ≤50).
+- Footer bottom bar renders `getSocialLinks()` through `src/components/site/social-icons.tsx` (`SocialIcon` brand SVG map) with per-platform aria-labels (i18n `footer.social*`, en+ar); absent/empty config falls back to defaults (x/linkedin/facebook). Admin UI: "Social Links" card in `/dashboard/admin/footer-editor` (platform select + URL, add/remove, dedupe on save).
+- Actions `src/actions/nav-config.ts`: public `getSocialLinks`/`getExploreConfig` (schema-safe fallback); admin `saveSocialLinks`/`saveExploreConfig` gated `admin.sitePages.manage` + `RATE_LIMITS.ADMIN_ACTION`, persisted via `setSetting(JSON)`, audit `socialLinks.update`/`navConfig.update`.
+
+### 14.2 Explore menu curation + visibility
+- Additive curation on top of the live `getCategories()` list (unchanged auto behavior when config empty): pinned categories first in admin order; hidden filtered from grid AND trending strip; `enabled:false` hides Explore on desktop mega-menu and mobile.
+- Applied in `explore-mega-menu.tsx` + `mobile-menu.tsx` (mobile shows a plain "All Courses" link when disabled so the nav never empties).
+- New admin page `/dashboard/admin/nav-config` ("Navigation", `ADMIN_PAGES` + sidebar entries, `admin.sitePages.manage`): visibility toggle, pinned list (add/reorder/remove), hidden checkboxes, reset to defaults.
+
+### 14.3 Header notifications bell
+- `src/components/layout/notifications-bell.tsx`: unread-count badge (`getUnreadCount`, 60s polling), dropdown (`getMyNotifications(8)`), per-item mark-read + navigate via notification `link`, Mark All as Read, relative timestamps via `Intl.RelativeTimeFormat`, RTL-aware (`end-0`), outside-click/Escape close; wired into `header.tsx` before the avatar for signed-in users. Reuses the existing `notification` service + `notification-dashboard` actions — no new schema.
+
+### 14.4 i18n
+- Added `nav.navConfig`, `footer.socialX/socialInstagram/socialYoutube/socialTiktok/socialWhatsapp` (+ corrected `socialLinkedIn`), `notifications.loading`/`notifications.viewAll` (en+ar); parity verified (no key drift).
+
+### 14.5 Verification (live, 2026-08-04 9th)
+`tsc` exit 0; `CI=1 next build` GREEN (`/[locale]/dashboard/admin/nav-config` compiled); live DB round-trip (set→read→restore) for both JSON keys via tsx; live homepage footer renders defaults with correct aria-labels (en + ar); admin routes unauthenticated → 307 `/sign-in`.
+
+## 15. Addendum (2026-08-04 10th) — Study Reminders + Calendar + Course Detail Enrichment + Instructor Recognition
+
+### 15.1 Study-reminder scheduling (reuses the Q6 notification pipeline)
+- Single delayed BullMQ job per reminder on `getStudyReminderQueue()` ("study-reminder", jobId `reminder-<id>`): `enqueueStudyReminder`/`removeStudyReminderJob`/`enqueueStudyReminderSweep` (15-min repeat, `study-reminder-sweep`). Worker `src/lib/jobs/study-reminders.ts` mirrors the advertising-expiry singleton (booted in `src/instrumentation.ts` after email-campaigns): fire → `createNotification({type:"study_reminder", title:"Time to study <title>!", body, link:"/dashboard/study-reminders"})` + `lastFiredAt`; ONCE → COMPLETED; recurring → reschedule; sweep self-heals. `NotificationType` gained `"study_reminder"` — transport/rendering untouched.
+- Model: `StudyReminder` (`recurrence` ∈ ONCE/DAILY/WEEKDAYS/WEEKLY/MONTHLY/CUSTOM, `customDays Int[]`, `timeZone`, `endDate?`, `state` ACTIVE/PAUSED/COMPLETED, `icsToken @unique`). Past-ONCE reminders never enqueue (by design); past recurring fire immediately then reschedule.
+
+### 15.2 Recurrence + ICS engine
+- `src/lib/services/study-reminders.ts`: DST-aware `tzOffsetMs`/`wallMs`/`fromWall`; `computeNextOccurrence` (731-day cap, monthly end-of-month clamp, endDate respected), `computeOccurrences`, `computePreviousOccurrence`; `classifyStudyReminder` stays un-exported (`"use server"` modules can't export sync helpers — Turbopack `Server Actions must be async functions`).
+- `buildReminderIcs`: UID `study-reminder-<id>@lnkademy`, DTSTART/DTEND `TZID=` (non-UTC) 1h event, RRULEs (DAILY / `WEEKLY;BYDAY=MO,TU,WE,TH,FR` / WEEKLY / MONTHLY / CUSTOM sorted BYDAY), UNTIL UTC, 75-char CRLF `foldLine`. **Fixed production bug:** `.map(foldLine)` passed the index as width → `RangeError: Invalid array length` on every build; now `.map((line) => foldLine(line))`.
+
+### 15.3 Calendar exposure
+- `/api/study-reminders/[id]/ics` — session-gated `.ics` download (`Content-Disposition: attachment`, no-store; 401 without cookie).
+- `/api/study-reminders/[id]/feed.ics?token=<icsToken>` — token-gated webcal (401 no token, 404 bad token; `Cache-Control: private, max-age=3600`). Stateless: feed reflects the reminder row at fetch time; no DB-backed polling.
+
+### 15.4 Course detail enrichment + instructor recognition
+- `Course` scalars (`learningOutcomes String[]`, `prerequisites`, `targetAudience`, `estimatedHours Int?`, `certificateAvailable`, `tags String[]`, `faqs Json?`) — automatically returned by raw includes; detail page renders outcomes/prereqs/audience/tags/FAQs + conditional estimated-hours/certificate sidebar; async 4-column RelatedCourses.
+- Instructor `verified` lives on `instructorProfile` (not a `profile` relation): select nesting `instructor: { select: { ..., instructorProfile: { select: { verified: true } } } }`, flattened `.instructor.instructorProfile?.verified ?? false` across `getCourseBySlug`/`getCatalogCourses`/`getRelatedCourses`/homepage fetchers; `homepage/course-card.tsx` + `courses/course-card.tsx` render `BadgeCheck`; instructor card links to `/instructors/<id>`.
+
+### 15.6 Card-control UI (every enrolled-course card) — inline, no navigation
+- `src/components/dashboard/study-reminder-form.tsx`: shared modal/harness (`StudyReminderFormModal`, `EMPTY_FORM`, `isoToLocalInput`, `nowLocalInput`, `wallToUtcIso`, `formatWall`, `CourseOption`, `TIMEZONES`/`RECURRENCES`); `useEffect` syncs the local form from `initial` whenever `open` flips true (fixes stale state on re-open).
+- `src/components/dashboard/study-reminder-control.tsx`: `StudyReminderControl` = inline Set / Edit / Active-Paused-Completed badge / quick pause-resume toggle / delete (with `confirm`) + `Next: <formatWall>` next-occurrence line + loading/error banner; fetches its own row via `getStudyReminderForCourse(courseId)` (enrollment FORBIDDEN guard, `scheduledFor` asc) when no `initialReminder` prop. Wired into Student Dashboard "All Courses" rows (`student-dashboard.tsx`) and `/dashboard/enrollments` rows — the modal opens directly on the card (no route change). `/dashboard/study-reminders` shares the same modal.
+- **Design lesson (real bug found interactively):** a modal that must open from a stateful button inside a conditional branch must be rendered in EVERY branch that can trigger it — the control rendered `StudyReminderFormModal` only in the has-reminder return path, so with no reminder `showForm=true` flipped state (verified via fiber hook dump) but produced no DOM. Rendered in the `!reminder` branch fixes it.
+
+### 15.5 Verification (live, 2026-08-04 10th)
+`tsc` exit 0; `CI=1 next build` GREEN (`/dashboard/study-reminders`, `/api/study-reminders/[id]/feed.ics`, `/api/study-reminders/[id]/ics`); 20-assertion recurrence/ICS unit suite PASS; live worker E2E fired delayed job → ACTIVE→COMPLETED + `notification` row, past-ONCE NO-OP; live HTTP webcal valid token → 200 full ICS, missing → 401, bad → 404, ics no session → 401, dashboard unauthenticated → `/sign-in`. Deployment note: a dev server started before the schema change bundles a stale Prisma client (500 on reminder routes) — restart after `prisma generate`.
+- **Card-control E2E (headless Chrome + CDP, trusted mouse at button rect + `form.requestSubmit()`):** dashboard card Set → modal opens → create → "Edit Reminder"/"Active"/"Next:" → Pause → "Paused" → Resume → "Active" → Delete (confirm overridden) → back to "Set Study Reminder"; identical flow on `/dashboard/enrollments`; `/dashboard/study-reminders` syncs the created row. Test reminder row removed; `tsc` + `CI=1 next build` re-run GREEN after the modal-branch fix.
+
+## 16. Addendum (2026-08-05 11th) — Student Dashboard Sub-Nav
+
+### 16.1 Problem
+Student dashboard had no shell: `dashboard/layout.tsx` is auth-only and parents ALL role sections; admin/volunteer nest their own sidebar shells inside it; student + instructor pages rendered bare. The shared `Sidebar` (`src/components/layout/sidebar.tsx`) already defined `STUDENT_NAV` but only admin/volunteer layouts ever rendered it. Goals/streak/heatmap/badges existed only as Overview widgets with no dedicated destination.
+
+### 16.2 Structure — route group, not a global layout
+Adding the shell to `dashboard/layout.tsx` would double-wrap admin/volunteer/instructor (their own shells/layouts nest inside it). Chosen solution: **move the student pages into a `dashboard/(student)/` route group** — `page.tsx`, `enrollments/`, `study-reminders/`, `wallet/`, `certificates/`, `notifications/` — with `(student)/layout.tsx` providing the shell. URLs are unchanged; `admin/`/`instructor/`/`volunteer/`/`super-admin/` stay siblings. `/dashboard` keeps its `getDashboardRoute` role-redirect inside the moved `page.tsx`. No role guard added to the shell (preserves today's behavior: any authenticated user can open student sections; only `/dashboard` redirects non-students).
+
+### 16.3 Shell + mobile pattern
+- `(student)/layout.tsx` mirrors the volunteer shell: `flex min-h-[calc(100vh-4rem)]` / `aside w-64 shrink-0 border-r border-border bg-surface hidden lg:block` (shared `Sidebar`) / right column (`StudentMobileNav` + `main flex-1 overflow-auto`). Uses physical `border-r` like the existing role shells (RTL handled at `<html dir>` level).
+- **Mobile**: `src/components/layout/student-mobile-nav.tsx` — `lg:hidden sticky top-16 z-40 border-b border-border bg-surface`, horizontal-scroll pill tab bar (icon + `nav.*` label, active = exact `pathname` match). Every student section is 1 tap away on phones (the desktop sidebar is `hidden lg:block`, so without this the sections would be unreachable via nav on mobile). Design language mirrors the Explore mega-menu's mobile handling (horizontal, inline, no route change).
+
+### 16.4 Goals & Streaks destination
+New `/dashboard/goals-and-streaks` client page hosts `StreakDisplay` + `ActivityHeatmap` + `GoalsSection` + `AchievementBadges` moved **verbatim** from the Overview right column (files untouched; `getLearningStreak`/`getActivityHeatmap`/`getAchievementBadges`/`getLearningGoals` + `createLearningGoal`/`deleteLearningGoal`/`recomputeGoalProgress` rewired exactly like the old handlers). Overview keeps insight/hero/stat-cards/All-Courses(+`StudyReminderControl`)/Peer-Reviews/Recommendations/Wallet-Activity/Certificates/Notifications. `STUDENT_NAV` gained a 7th item `goalsAndStreaks` (Flame) → `/dashboard/goals-and-streaks` after `studyReminders`; `nav.goalsAndStreaks` added en+ar.
+
+### 16.5 Verification (live, 2026-08-05 11th)
+`npx tsc --noEmit` exit 0 (run `npx next typegen` first — moving route folders leaves stale paths in `.next/types/validator.ts`); `CI=1 npx next build` GREEN (all student routes + new `/dashboard/goals-and-streaks`, no duplicates). Live headless-Chrome CDP as `student@lnkademy.com`: desktop sidebar visible with all 7 items on every student page; Overview has NO Goals widget; goals page renders streak/activity/goals/achievements; all 6 student pages render in the shell with no app errors; mobile 390px — desktop sidebar hidden, tab bar visible, 1 tap to Goals & Streaks, no horizontal overflow.

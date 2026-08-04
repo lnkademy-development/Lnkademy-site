@@ -73,6 +73,13 @@ export async function createCourse(input: CreateCourseInput) {
       language: parsed.language,
       thumbnailUrl: parsed.thumbnailUrl ?? null,
       previewVideoUrl: parsed.previewVideoUrl ?? null,
+      learningOutcomes: parsed.learningOutcomes ?? [],
+      prerequisites: parsed.prerequisites ?? "",
+      targetAudience: parsed.targetAudience ?? "",
+      estimatedHours: parsed.estimatedHours ?? null,
+      certificateAvailable: parsed.certificateAvailable ?? true,
+      tags: parsed.tags ?? [],
+      faqs: parsed.faqs ?? undefined,
       status: "DRAFT",
     },
   });
@@ -119,6 +126,13 @@ export async function updateCourse(input: UpdateCourseInput) {
       ...(parsed.previewVideoUrl !== undefined && { previewVideoUrl: parsed.previewVideoUrl }),
       ...(parsed.aiAssistantEnabled !== undefined && { aiAssistantEnabled: parsed.aiAssistantEnabled }),
       ...(parsed.communityEnabled !== undefined && { communityEnabled: parsed.communityEnabled }),
+      ...(parsed.learningOutcomes !== undefined && { learningOutcomes: parsed.learningOutcomes }),
+      ...(parsed.prerequisites !== undefined && { prerequisites: parsed.prerequisites }),
+      ...(parsed.targetAudience !== undefined && { targetAudience: parsed.targetAudience }),
+      ...(parsed.estimatedHours !== undefined && { estimatedHours: parsed.estimatedHours }),
+      ...(parsed.certificateAvailable !== undefined && { certificateAvailable: parsed.certificateAvailable }),
+      ...(parsed.tags !== undefined && { tags: parsed.tags }),
+      ...(parsed.faqs !== undefined && { faqs: parsed.faqs }),
       slug,
     },
   });
@@ -310,7 +324,9 @@ export async function getCatalogCourses(filters: CatalogFilters = {}) {
         id: true, title: true, slug: true, description: true, price: true, level: true, language: true,
         thumbnailUrl: true, enrolledCount: true, averageRating: true, publishedAt: true,
         category: { select: { id: true, name: true, slug: true } },
-        instructor: { select: { id: true, name: true, username: true } },
+        instructor: {
+          select: { id: true, name: true, username: true, instructorProfile: { select: { verified: true } } },
+        },
       },
     }),
     db.course.count({ where }),
@@ -327,6 +343,7 @@ export async function getCatalogCourses(filters: CatalogFilters = {}) {
       ...c,
       instructor: {
         ...c.instructor,
+        verified: c.instructor.instructorProfile?.verified ?? false,
         badgePoints: points,
         badgeTitleKey: titleKeyForPoints(points),
       },
@@ -344,11 +361,19 @@ export async function getCatalogCategories() {
 }
 
 export async function getCourseBySlug(slug: string) {
-  return db.course.findUnique({
+  const course = await db.course.findUnique({
     where: { slug },
     include: {
       category: { select: { id: true, name: true, slug: true } },
-      instructor: { select: { id: true, name: true, username: true, avatarUrl: true } },
+      instructor: {
+        select: {
+          id: true,
+          name: true,
+          username: true,
+          avatarUrl: true,
+          instructorProfile: { select: { verified: true } },
+        },
+      },
       modules: {
         orderBy: { sortOrder: "asc" },
         include: {
@@ -367,6 +392,86 @@ export async function getCourseBySlug(slug: string) {
       },
     },
   });
+  if (!course) return null;
+
+  const { getInstructorBadgePointsMap, titleKeyForPoints } = await import(
+    "@/lib/services/badges"
+  );
+  const pointsMap = await getInstructorBadgePointsMap([course.instructor.id]);
+  const points = pointsMap.get(course.instructor.id) ?? 0;
+
+  return {
+    ...course,
+    faqs: (course.faqs ?? []) as { question: string; answer: string }[],
+    instructor: {
+      ...course.instructor,
+      verified: course.instructor.instructorProfile?.verified ?? false,
+      badgePoints: points,
+      badgeTitleKey: titleKeyForPoints(points),
+    },
+  };
+}
+
+export async function getRelatedCourses(courseId: string, limit: number = 4) {
+  const course = await db.course.findUnique({
+    where: { id: courseId },
+    select: { categoryId: true },
+  });
+  if (!course) return [];
+
+  const sameCategory = await db.course.findMany({
+    where: { status: "PUBLISHED", categoryId: course.categoryId, id: { not: courseId } },
+    orderBy: { enrolledCount: "desc" },
+    take: limit,
+    select: {
+      id: true, title: true, slug: true, thumbnailUrl: true, price: true, level: true, language: true,
+      enrolledCount: true, averageRating: true, description: true,
+      category: { select: { id: true, name: true, slug: true } },
+      instructor: {
+        select: { id: true, name: true, username: true, instructorProfile: { select: { verified: true } } },
+      },
+    },
+  });
+
+  let courses = sameCategory;
+  if (courses.length < limit) {
+    const picked = new Set(courses.map((c) => c.id));
+    const fill = await db.course.findMany({
+      where: {
+        status: "PUBLISHED",
+        id: { notIn: [courseId, ...picked] },
+      },
+      orderBy: { enrolledCount: "desc" },
+      take: limit - courses.length,
+      select: {
+        id: true, title: true, slug: true, thumbnailUrl: true, price: true, level: true, language: true,
+        enrolledCount: true, averageRating: true, description: true,
+        category: { select: { id: true, name: true, slug: true } },
+        instructor: {
+          select: { id: true, name: true, username: true, instructorProfile: { select: { verified: true } } },
+        },
+      },
+    });
+    courses = [...courses, ...fill];
+  }
+
+  const { getInstructorBadgePointsMap, titleKeyForPoints } = await import(
+    "@/lib/services/badges"
+  );
+  const instructorIds = [...new Set(courses.map((c) => c.instructor.id))];
+  const pointsMap = await getInstructorBadgePointsMap(instructorIds);
+
+  return courses.map((c) => ({
+    ...c,
+    price: Number(c.price ?? 0),
+    averageRating: Number(c.averageRating ?? 0),
+    instructor: {
+      ...c.instructor,
+      verified: c.instructor.instructorProfile?.verified ?? false,
+      badgePoints: pointsMap.get(c.instructor.id) ?? 0,
+      badgeTitleKey: titleKeyForPoints(pointsMap.get(c.instructor.id) ?? 0),
+    },
+  }));
 }
 
 export async function getCoursesByInstructor(instructorId: string) {

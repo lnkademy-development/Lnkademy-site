@@ -2,6 +2,151 @@
 
 ---
 
+## 2026-08-05 (11th)
+
+### Phase
+Student Dashboard Sub-Nav (persistent sidebar + mobile tab bar + Goals & Streaks page)
+
+### Type
+IA/navigation restructure — students finally get the dashboard shell that admin/volunteer already had, with a 7-item persistent sub-nav (Dashboard, My Courses, Study Reminders, Goals & Streaks, Wallet, Certificates, Notifications) and a dedicated Goals & Streaks page. Pure navigation pass — every widget preserved exactly.
+
+### Changes
+- **Route group `dashboard/(student)/`** (URLs unchanged): moved `page.tsx` (Overview), `enrollments/`, `study-reminders/`, `wallet/`, `certificates/`, `notifications/` under a new `(student)/` group so the shell applies to student pages only — admin/instructor/volunteer sections (sibling layouts, incl. their own sidebars) are untouched. `/dashboard` role-redirect (`getDashboardRoute`) preserved.
+- **Shell `(student)/layout.tsx`**: mirrors the volunteer shell (`aside w-64 shrink-0 border-r border-border bg-surface hidden lg:block` + shared `Sidebar` + `main flex-1 overflow-auto`), with the mobile tab bar inserted above `main`.
+- **`src/components/layout/student-mobile-nav.tsx`** (new): `lg:hidden` sticky (`top-16`) horizontal-scroll pill tab bar of all 7 sections with active state — mobile students reach every section in 1 tap (genuinely usable, no hidden sidebar).
+- **New `/dashboard/goals-and-streaks`**: hosts `StreakDisplay`, `ActivityHeatmap`, `GoalsSection`, `AchievementBadges` moved verbatim from the Overview right column (widgets untouched, goal create/delete handlers preserved). Overview keeps insight, hero, stat cards, All Courses (+ StudyReminderControl rows), Peer Reviews, Recommendations, Wallet Activity, Certificates, Notifications.
+- **`STUDENT_NAV`** in shared `src/components/layout/sidebar.tsx` gained 7th item `goalsAndStreaks` (Flame) → `/dashboard/goals-and-streaks` (inserted after `studyReminders`); renders in admin/volunteer shells' Student section too (consistent).
+- **i18n** en+ar: `nav.goalsAndStreaks` = "Goals & Streaks" / "الأهداف والتقدم". Parity maintained.
+
+### Verified
+`npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (all routes incl. new `/dashboard/goals-and-streaks`, no duplicates); live headless-Chrome CDP as `student@lnkademy.com` — desktop sidebar shows all 7 items + visible on every student page; Goals widget removed from Overview; goals page renders streak/activity/goals/achievements + sidebar; all 6 student pages render in shell with no error; mobile 390px — desktop sidebar hidden, tab bar visible, 1-tap to Goals & Streaks, no horizontal overflow.
+
+---
+
+## 2026-08-04 (10th)
+
+### Phase
+Study Reminders + Calendar Integration + Course Detail Enrichment + Instructor Recognition
+
+### Type
+Feature — a full study-reminder system (BullMQ-delayed notifications through the existing notification pipeline, `.ics`/webcal export for Google/Apple calendars), course-detail enrichment (outcomes, prerequisites, audience, estimated hours, certificate, tags, FAQs), and consistent instructor-recognition surfacing (verified badge + tier + profile links) across catalog/card/homepage/detail — all reusing infrastructure, never duplicating.
+
+### Schema (applied; `prisma db push` + `generate` both green)
+- `StudyReminderRecurrence {ONCE, DAILY, WEEKDAYS, WEEKLY, MONTHLY, CUSTOM}` + `StudyReminderState {ACTIVE, PAUSED, COMPLETED}`.
+- `StudyReminder` (after `LearningGoal`): `id, userId→User, courseId?→Course, title, notes @default(""), scheduledFor, timeZone @default("UTC"), recurrence, customDays Int[] @default([]), endDate?, state @default(ACTIVE), icsToken @unique, lastFiredAt?, completedAt?, createdAt, updatedAt` + 3 indexes; back-relations `Course.studyReminders` / `User.studyReminders`.
+- `Course` enrichment (scalars, so raw includes already return them): `learningOutcomes String[], prerequisites @default(""), targetAudience @default(""), estimatedHours Int?, certificateAvailable Boolean @default(true), tags String[], faqs Json?`.
+
+### Recurrence + ICS engine (`src/lib/services/study-reminders.ts`)
+- DST-aware helpers: `tzOffsetMs`, `wallMs`, `fromWall`; `computeNextOccurrence` (731-day cap, monthly end-of-month clamping, endDate respected), `computeOccurrences`, `computePreviousOccurrence`; `classifyStudyReminder` (non-exported — `"use server"` modules cannot export sync helpers; Turbopack error caught+fixed).
+- `buildReminderIcs`: UID `study-reminder-<id>@lnkademy`, DTSTART/DTEND with `TZID=` for non-UTC (1h event), RRULEs (DAILY / `WEEKLY;BYDAY=MO,TU,WE,TH,FR` / WEEKLY / MONTHLY / CUSTOM BYDAY sorted), UNTIL UTC, 75-char CRLF folding.
+- **CRITICAL BUG FIXED (verified by repro):** `calendarLines.map(foldLine)` passed index as 2nd arg → `foldLine(line, index)` → `width=0` → `RangeError: Invalid array length` on every ICS build. Now `.map((line) => foldLine(line))`. Verified: valid 17-line ICS with correct TZID/RRULE/UID (DTSTART `20260805T120000` Cairo = 09:00Z).
+
+### BullMQ + worker
+- `src/lib/queue.ts`: `getStudyReminderQueue` ("study-reminder"), `enqueueStudyReminder` (deduped jobId `reminder-<id>`), `removeStudyReminderJob`, `enqueueStudyReminderSweep` (15-min repeat, jobId `study-reminder-sweep`).
+- Worker `src/lib/jobs/study-reminders.ts` (mirrors advertising-expiry singleton; booted in `src/instrumentation.ts` after email-campaigns): fire → `createNotification({type:"study_reminder", title:"Time to study <title>!", body, link:"/dashboard/study-reminders"})` + `lastFiredAt`; ONCE → COMPLETED; recurring → reschedule; sweep self-heals past/missed/duplicate states. Bell polls every 60s → reminders arrive free.
+- `NotificationType` union gained `"study_reminder"` (no transport changes — reuse only).
+
+### API routes (both in production build)
+- `src/app/api/study-reminders/[id]/ics/route.ts` — session-gated download (`auth.api.getSession`; 401 without cookie), `Content-Disposition: attachment; filename="<safe>.ics"`, no-store.
+- `src/app/api/study-reminders/[id]/feed.ics/route.ts` — token-gated webcal (`?token=<icsToken>`; 401 no token, 404 bad token, `Cache-Control: private, max-age=3600`). Stateless — reflects reminder at fetch time; no DB polling.
+
+### Actions + dashboard UI
+- `src/actions/study-reminders.ts` ("use server"): CRUD + state transitions (pause/resume/mark-completed), duplicate (new icsToken), fire-missed, `getMyStudyReminders`, `getStudyReminderOptions`; client type refactor to `ReminderRow`/`ClassifiedReminder`/`toItem`; `StudyReminderItem` now includes `icsToken` (was silently omitted).
+- Dashboard sidebar 6th item (CalendarClock) → `/dashboard/study-reminders`; server page + `src/components/dashboard/study-reminders-client.tsx`: full CRUD modal (recurrence picker, timezone helper via iterative `wallToUtcIso` fixpoint), 6 filter chips with counts, per-row actions (i-studied/pause/resume/mark-completed/edit/duplicate/download-ics/copy-webcal/delete), empty state, inline error banner (no toast).
+- i18n root `studyReminders` namespace (en+ar, parity OK): filters, recurrence types, days of week, CRUD labels, webcal-copied/confirm-delete; `course.estimatedHours` plural ICU (`one/two/few/other` in AR), `audience`, `tags`, `faqs`, `includesEstimatedHours`, `includesCertificate`.
+- **Card-control UI (Prompt 13 requirement)**: extracted shared modal/harness into `src/components/dashboard/study-reminder-form.tsx` (`StudyReminderFormModal`, `EMPTY_FORM`, `isoToLocalInput`, `nowLocalInput`, `wallToUtcIso`, `formatWall`, `CourseOption`, `TIMEZONES`/`RECURRENCES`), with `useEffect` syncing form on `open` change; new `StudyReminderControl` (`study-reminder-control.tsx`) gives every enrolled-course row in the Student Dashboard "All Courses" list AND `/dashboard/enrollments` an inline Set/Edit/Active-Paused-Completed badge/quick pause-resume/delete control with next-occurrence line + `getStudyReminderForCourse(courseId)` action (enrollment-guarded, `scheduledFor` asc). `/dashboard/study-reminders` page refactored onto the same shared modal. New keys: `studyReminders.setReminder`, `studyReminders.active`, `studyReminders.categories.active` (en+ar).
+
+### Course Detail enrichment (`[locale]/(public)/courses/[slug]/page.tsx`)
+- "What you'll learn" grid (CheckCircle), Requirements, Audience, Tags chips, FAQ `<details>` accordions; sidebar reworked — includes-grid conditional on `estimatedHours` (via `t('course.estimatedHours',{count})`) + `certificateAvailable`; instructor card links to `/instructors/<id>` with avatar, `BadgeCheck` when verified, `@username`, tier chip (`badge.tiers.<badgeTitleKey>`); `RelatedCourses` moved to a separate async 4-column `CourseCard` component.
+
+### Instructor recognition (all paths carry `verified` + tier)
+- Model gotcha: `verified` lives on `instructorProfile`, not a `profile` relation — select nesting `instructor: { select: { ..., instructorProfile: { select: { verified: true } } } }`, flatten `c.instructor.instructorProfile?.verified ?? false`. Applied in `getCourseBySlug`, `getCatalogCourses`, `getRelatedCourses`, homepage fetchers (`InstructorRef`/`attachCourseBadges`), `homepage/course-card.tsx` + `courses/course-card.tsx`.
+
+### Instructor course editor
+- `dashboard/instructor/courses/[id]/edit/details/page.tsx`: learning outcomes (newline-delimited), prerequisites, audience, estimatedHours number, tags (comma-split), FAQs ("Question :: Answer" per line), certificate checkbox; all persisted via `updateCourse` (per-field `!== undefined` spread); `createCourseSchema`/`createCourse` persist enrichment with defaults.
+
+### Verification
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN — routes `/dashboard/study-reminders`, `/api/study-reminders/[id]/feed.ics`, `/api/study-reminders/[id]/ics` compile.
+- Standalone recurrence/ICS unit test: 20 assertions PASS (ONCE/DAILY/WEEKDAYS/WEEKLY/CUSTOM next, MONTHLY clamp, endDate stop, `computeOccurrences` count, folded ICS).
+- Live worker E2E: standalone boot fired delayed `reminder-cmsf4rhcq...` → ACTIVE→COMPLETED + `lastFiredAt`/`completedAt` + `notification` row (`study_reminder`, "Time to study E2E Fire Test!"); past ONCE reminder correctly NO-OP'd.
+- Live HTTP: fresh dev restart (old server's Prisma client predated the model → 500) → webcal `?token=` valid → 200 + full ICS body; missing token → 401; bad token → 404; `ics` without session → 401; dashboard route unauthenticated → redirect to `/sign-in`.
+- E2E test rows + queue jobs + notifications cleaned up; stale dev/worker processes killed.
+- **Live interactive verification (headless Chrome + CDP)**: logged-in dashboard card "Set Study Reminder" → modal opens → create (fill `datetime-local` + `form.requestSubmit()`) → "Edit Reminder"/"Active"/"Next:" render → Pause → "Paused" badge → Resume → Active → Delete (confirm overridden) → back to "Set Study Reminder". Same flow verified on `/dashboard/enrollments`; `/dashboard/study-reminders` syncs the row (java course + Active). **REAL BUG FOUND & FIXED:** the "Set Study Reminder" button set `showForm=true` but `StudyReminderFormModal` was only rendered in the *has-reminder* return branch — with no reminder the modal JSX was absent, so clicks did nothing (diagnosed via React fiber hook dump: `showForm` flipped to true with no DOM change). Modal now rendered in the `!reminder` branch too. Test reminder row deleted afterward; scratch/profiles cleaned.
+
+### Status
+**✅ PASS** — full reminder lifecycle (create → classify → delayed fire → notification → completion/reschedule) verified end-to-end; calendar export valid in RFC 5545; course detail + instructor recognition render with verified data; builds green.
+
+---
+
+## 2026-08-04 (9th)
+
+### Phase
+Navbar & Footer Configuration — platform-wide social links, Explore menu curation, header notifications bell
+
+### Type
+Feature — three admin-controlled public-site features: (1) editable platform-wide social links rendered in the footer bottom bar, (2) Explore mega-menu visibility toggle + additive category curation (pin/reorder/hide on top of the live category list), (3) a header notifications bell (unread badge + dropdown with real notifications and relative timestamps).
+
+### Storage
+- New `PlatformSetting` JSON keys (no schema changes): `footerSocialLinks` (`{ links: [{ platform, url }] }`) and `exploreMenuConfig` (`{ enabled, pinned: [slugs], hidden: [slugs] }`). Empty/absent config → current default behavior.
+- `src/lib/nav-config.ts`: setting keys + `DEFAULT_SOCIAL_LINKS` (x/linkedin/facebook) + `DEFAULT_EXPLORE_CONFIG`.
+- `src/lib/validations/nav-config.ts` (+ export from `validations/index.ts`): `SOCIAL_PLATFORMS` enum (facebook/instagram/linkedin/x/youtube/tiktok/whatsapp), `socialLinkSchema`, `socialLinksSchema` (max 20), `exploreConfigSchema` (enabled default true, pinned/hidden max 50).
+
+### Server actions (`src/actions/nav-config.ts`, gated `admin.sitePages.manage` + `RATE_LIMITS.ADMIN_ACTION`)
+- `getSocialLinks()` / `getExploreConfig()` — public reads with schema-safe fallback to defaults.
+- `saveSocialLinks(input)` / `saveExploreConfig(input)` — validated parse, `setSetting(JSON)`, audit `socialLinks.update` / `navConfig.update`.
+
+### Footer social links
+- `src/components/site/social-icons.tsx`: brand SVG path map for all 7 platforms (`SocialIcon`).
+- `src/components/layout/footer.tsx`: bottom bar now renders `getSocialLinks()` via `SocialIcon`; per-platform aria-labels (new i18n `footer.socialX/Instagram/YouTube/Tiktok/Whatsapp`; `LinkedIn` key corrected); falls back to defaults when unset.
+- `dashboard/admin/footer-editor`: new "Social Links" card (platform select + URL per row, add/remove, dedupe on save, save via `saveSocialLinks`).
+
+### Explore curation + visibility
+- `src/components/layout/explore-mega-menu.tsx`: fetches `getExploreConfig()`; returns null when disabled; pinned categories render first (in admin order), hidden categories filtered out of grid AND trending strip.
+- `src/components/layout/mobile-menu.tsx`: same config; when Explore is hidden a plain "All Courses" link is shown instead (mobile nav never empty).
+- New admin page `dashboard/admin/nav-config` ("Navigation", sidebar + `ADMIN_PAGES` entry, `admin.sitePages.manage`): visibility toggle, pinned list (add/reorder/remove), hidden checkboxes, Reset to defaults.
+
+### Header notifications bell
+- `src/components/layout/notifications-bell.tsx`: unread-count badge (polls `getUnreadCount` every 60s), dropdown panel (`getMyNotifications(8)`), per-item mark-read + navigate via `link`, Mark All as Read, relative-time via `Intl.RelativeTimeFormat`, RTL-aware (`end-0`), outside-click/Escape close, 60s polling; wired into `header.tsx` before the avatar when a session exists.
+- i18n: added `notifications.loading` + `notifications.viewAll` (en/ar).
+
+### i18n
+- `messages/en|ar/common.json`: `nav.navConfig`, `footer.socialX/Instagram/YouTube/Tiktok/Whatsapp`, `notifications.loading/viewAll`; en/ar parity verified (no key drift).
+
+### Verification
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (`/[locale]/dashboard/admin/nav-config` compiles).
+- Live DB round-trip via tsx: `setSetting`→`getSocialLinks`/`getExploreConfig` return correctly deserialized JSON; rows cleaned up afterward (defaults intact).
+- Live homepage: footer renders X/LinkedIn/Facebook defaults with correct aria-labels (en + ar).
+- Live admin routes unauthenticated → 307 redirect to `/sign-in`.
+
+### Status
+**✅ PASS** — social links reflect instantly after save; Explore visibility/curation applies on desktop + mobile; bell shows real unread count + real notifications; en/ar parity and build green.
+
+---
+
+## 2026-08-04 (8th)
+
+### Phase
+Bug Fix (scope-correction following Admin Identity Isolation) — restore Admin operational approval powers
+
+### Type
+Bug Fix — Root-caused "an Admin account has no way to approve anything anywhere" to the Admin page-grant gate added during identity-separation: `AdminRouteGuard` + `canAdminPage()` + `AdminPageGrant` rows locked a plain ADMIN out of every admin page because the default grant set was EMPTY (`promoteToAdmin(userId, pages = [])` / `inviteAdmin({ pages })` / admin-management UI `selectedPages = []`). The `can()`/server-action layer was never over-tightened (ADMIN retained `wallet.topup.approve`, `payout.approve`, `course.publish`, `instructor.application.review`, `promo.purchase.approve`, `advertising.purchase.approve`, `admin.users.manage`); the lockdown was purely at the route-guard/page-grant layer.
+
+### Fix (precision, no revert of identity-separation)
+- `src/lib/permissions.ts`: new `ADMIN_DEFAULT_PAGES` constant (operational pages: admin home, approval-queue, topup-requests, users, courses, instructor-applications, payouts, promo-codes, advertising-purchases) implicitly granted to any ADMIN in `canAdminPage()` — no `AdminPageGrant` row needed; also added explicit `ADMIN_PAGES` entries for `/dashboard/admin/settings` (`admin.audit.view`) and `/dashboard/admin/enrollments` (`admin.users.manage`) so they no longer fall through the `/dashboard/admin` home-prefix match (previously the home prefix grant leaked those unlisted pages).
+- `src/actions/super-admin.ts`: `promoteToAdmin` and `inviteAdmin` now default the grant set to `ADMIN_DEFAULT_PAGES` when no pages are passed (explicit selections are still honored).
+- `dashboard/admin/admin-management/page.tsx`: `selectedPages` initializes (and resets after promote/invite) to `ADMIN_DEFAULT_PAGES`, so operational pages are pre-checked.
+
+### Verification
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN.
+- Permission unit checks: zero-grant plain ADMIN → `canAdminPage` true for all 9 default pages, false for settings/reports/analytics/financial-policy/admin-management; `can()` ADMIN-inclusive for all 7 approval actions, false for `admin.audit.view`/`superadmin.*`.
+- Live (real plain-ADMIN session, headless Chrome): `bugfix-admin@lnkademy.com` created with ADMIN role and ZERO page grants; all operational pages render real content (no "Access Denied"); gated pages (settings, audit-log, reports, analytics, financial-policy, admin-management) render "Access Denied"; `/dashboard/super-admin` client-redirects to `/dashboard/admin`.
+- End-to-end approve: created a pending `TopUpRequest` (250 EGP); the zero-grant plain ADMIN saw it in the unified approval queue, clicked Approve → DB status `APPROVED` with `reviewedByUserId` = the plain admin, wallet/ledger/notification/audit side effects intact, queue refreshed to 0 pending. All test fixtures cleaned up afterward.
+
+### Status
+**✅ PASS** — Admin operational approvals restored for plain ADMINs (no grant rows required for core pages); super-admin-exclusive pages remain gated; identity-separation isolation intact.
+
+---
+
 ## 2026-08-04 (7th)
 
 ### Phase

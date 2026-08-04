@@ -3,7 +3,7 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
-import { can, getUserWithRoles, ADMIN_PAGES } from "@/lib/authorization";
+import { can, getUserWithRoles, ADMIN_PAGES, ADMIN_DEFAULT_PAGES } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
@@ -154,7 +154,9 @@ export async function promoteToAdmin(userId: string, pages: string[] = []) {
   });
   if (existing) throw new Error("CONFLICT: User already has ADMIN role");
 
-  const validPages = pages.filter((p) => ADMIN_PAGES.some((ap) => ap.href === p));
+  const validPages = (pages.length > 0 ? pages : ADMIN_DEFAULT_PAGES).filter((p) =>
+    ADMIN_PAGES.some((ap) => ap.href === p)
+  );
 
   const assignment = await db.roleAssignment.create({
     data: {
@@ -232,7 +234,9 @@ export async function inviteAdmin(input: { name: string; email: string; pages: s
     },
   });
 
-  const validPages = parsed.pages.filter((p) => ADMIN_PAGES.some((ap) => ap.href === p));
+  const validPages = (parsed.pages.length > 0 ? parsed.pages : ADMIN_DEFAULT_PAGES).filter((p) =>
+    ADMIN_PAGES.some((ap) => ap.href === p)
+  );
   if (validPages.length > 0) {
     await db.adminPageGrant.createMany({
       data: validPages.map((page) => ({ userId: newUser.id, page, grantedByUserId: superAdminId })),

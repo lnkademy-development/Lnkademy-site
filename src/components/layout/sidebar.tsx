@@ -11,6 +11,7 @@ import {
   Wallet,
   Award,
   Bell,
+  CalendarClock,
   GraduationCap,
   BarChart3,
   DollarSign,
@@ -32,6 +33,8 @@ import {
   User,
   FileDown,
   Mail,
+  Compass,
+  Flame,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -50,6 +53,8 @@ interface NavItem {
 const STUDENT_NAV: NavItem[] = [
   { labelKey: "dashboard", href: "/dashboard", icon: LayoutDashboard },
   { labelKey: "myCourses", href: "/dashboard/enrollments", icon: BookOpen },
+  { labelKey: "studyReminders", href: "/dashboard/study-reminders", icon: CalendarClock },
+  { labelKey: "goalsAndStreaks", href: "/dashboard/goals-and-streaks", icon: Flame },
   { labelKey: "wallet", href: "/dashboard/wallet", icon: Wallet },
   { labelKey: "certificates", href: "/dashboard/certificates", icon: Award },
   { labelKey: "notifications", href: "/dashboard/notifications", icon: Bell },
@@ -97,6 +102,7 @@ const ADMIN_NAV: NavItem[] = [
   { labelKey: "instructorBadges", href: "/dashboard/admin/badges", icon: Award, actions: ["admin.badges.manage"] },
   { labelKey: "sitePages", href: "/dashboard/admin/site-pages", icon: FileText, actions: ["admin.sitePages.manage"] },
   { labelKey: "footerEditor", href: "/dashboard/admin/footer-editor", icon: FileText, actions: ["admin.sitePages.manage"] },
+  { labelKey: "navConfig", href: "/dashboard/admin/nav-config", icon: Compass, actions: ["admin.sitePages.manage"] },
   { labelKey: "newsletter", href: "/dashboard/admin/newsletter", icon: Mail, actions: ["admin.sitePages.manage"] },
   { labelKey: "adminManagement", href: "/dashboard/admin/admin-management", icon: Shield, actions: ["admin.audit.view"] },
   { labelKey: "financialPolicy", href: "/dashboard/admin/financial-policy", icon: DollarSign, actions: ["admin.audit.view"] },

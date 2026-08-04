@@ -9,6 +9,8 @@ import {
   Megaphone, Shield, Server, Database, Sparkles, Star,
 } from "lucide-react";
 import { getCategories } from "@/actions/category";
+import { getExploreConfig } from "@/actions/nav-config";
+import type { ExploreConfig } from "@/lib/validations/nav-config";
 
 interface MegaCategory {
   id: string;
@@ -49,9 +51,16 @@ export function ExploreMegaMenu() {
   const [open, setOpen] = useState(false);
   const [categories, setCategories] = useState<MegaCategory[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [exploreConfig, setExploreConfig] = useState<ExploreConfig | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    getExploreConfig()
+      .then(setExploreConfig)
+      .catch(() => {});
+  }, []);
 
   const loadCategories = useCallback(async () => {
     if (loaded) return;
@@ -120,6 +129,23 @@ export function ExploreMegaMenu() {
     };
   }, []);
 
+  if (exploreConfig !== null && !exploreConfig.enabled) return null;
+
+  const hidden = exploreConfig?.hidden ?? [];
+  const pinned = exploreConfig?.pinned ?? [];
+
+  const visibleCategories = categories.filter((cat) => !hidden.includes(cat.slug));
+  const pinnedCategories = pinned
+    .map((slug) => visibleCategories.find((cat) => cat.slug === slug))
+    .filter((cat): cat is MegaCategory => Boolean(cat));
+  const otherCategories = visibleCategories.filter((cat) => !pinned.includes(cat.slug));
+  const displayCategories = [...pinnedCategories, ...otherCategories];
+
+  const visibleTrending = TRENDING_CATEGORIES.filter((cat) => {
+    const slug = cat.href.split("category=")[1] ?? "";
+    return !hidden.includes(slug);
+  });
+
   return (
     <div
       className="relative"
@@ -167,7 +193,7 @@ export function ExploreMegaMenu() {
               </span>
             </div>
             <div className="flex flex-wrap gap-2">
-              {TRENDING_CATEGORIES.map((cat) => (
+              {visibleTrending.map((cat) => (
                 <Link
                   key={cat.labelKey}
                   href={cat.href}
@@ -202,7 +228,7 @@ export function ExploreMegaMenu() {
               </p>
             ) : (
               <div className="grid grid-cols-3 gap-1">
-                {categories.map((cat) => {
+                {displayCategories.map((cat) => {
                   const Icon = getIcon(cat.icon);
                   return (
                     <Link

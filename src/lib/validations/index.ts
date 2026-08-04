@@ -168,3 +168,27 @@ export type {
   SiteFooterLink,
   NewsletterSubscribeInput,
 } from "./site-pages";
+
+export {
+  SOCIAL_PLATFORMS,
+  socialLinkSchema,
+  socialLinksSchema,
+  exploreConfigSchema,
+} from "./nav-config";
+export type {
+  SocialPlatform,
+  SocialLink,
+  ExploreConfig,
+} from "./nav-config";
+
+export {
+  studyReminderRecurrenceSchema,
+  createStudyReminderSchema,
+  updateStudyReminderSchema,
+  studyReminderIdSchema,
+  setStudyReminderStateSchema,
+} from "./study-reminders";
+export type {
+  CreateStudyReminderInput,
+  UpdateStudyReminderInput,
+} from "./study-reminders";

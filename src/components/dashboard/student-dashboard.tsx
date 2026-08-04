@@ -11,21 +11,16 @@ import { getMyWalletBalance, getMyWalletLedger } from "@/actions/wallet";
 import { getUnreadCount, getMyNotifications } from "@/actions/notification-dashboard";
 import { getRecommendedCoursesForDashboard, getMyPendingPeerReviews } from "@/actions/recommendation";
 import {
-  getLearningStreak, getActivityHeatmap, getAchievementBadges,
   getContinueLearningFull, getPersonalizedInsight,
-  getLearningGoals, createLearningGoal, deleteLearningGoal, recomputeGoalProgress,
 } from "@/actions/student-dashboard";
-import type { ContinueLearningData, GoalData, Badge, HeatmapDay, InsightLine as InsightData } from "@/actions/student-dashboard";
+import type { ContinueLearningData, InsightLine as InsightData } from "@/actions/student-dashboard";
 import { formatPrice } from "@/lib/format";
 import { StatRing } from "@/components/dashboard/stat-ring";
 import { TiltCard } from "@/components/dashboard/tilt-card";
 import { RecommendationRail } from "@/components/dashboard/recommendation-rail";
-import { StreakDisplay } from "@/components/dashboard/streak-display";
-import { ActivityHeatmap } from "@/components/dashboard/activity-heatmap";
-import { GoalsSection } from "@/components/dashboard/goals-section";
-import { AchievementBadges } from "@/components/dashboard/achievement-badges";
 import { ContinueLearningCard } from "@/components/dashboard/continue-learning-card";
 import { InsightLine } from "@/components/dashboard/insight-line";
+import { StudyReminderControl } from "@/components/dashboard/study-reminder-control";
 
 interface Enrollment {
   id: string; status: string; enrolledAt: Date;
@@ -49,18 +44,14 @@ export function StudentDashboard() {
   const [recommendations, setRecommendations] = useState<RecCourse[]>([]);
   const [pendingReviews, setPendingReviews] = useState<PendingReview[]>([]);
 
-  const [streak, setStreak] = useState(0);
-  const [heatmap, setHeatmap] = useState<HeatmapDay[]>([]);
-  const [badges, setBadges] = useState<Badge[]>([]);
   const [continueLearning, setContinueLearning] = useState<ContinueLearningData | null>(null);
   const [insight, setInsight] = useState<InsightData | null>(null);
-  const [goals, setGoals] = useState<GoalData[]>([]);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     const [
       e, c, w, l, n, notif, recs, pr,
-      s, h, b, cl, ins, g,
+      cl, ins,
     ] = await Promise.all([
       getMyEnrollments().catch(() => []),
       getMyCertificates().catch(() => []),
@@ -70,12 +61,8 @@ export function StudentDashboard() {
       getMyNotifications(4).catch(() => []),
       getRecommendedCoursesForDashboard(6).catch(() => []),
       getMyPendingPeerReviews().catch(() => []),
-      getLearningStreak().catch(() => 0),
-      getActivityHeatmap().catch(() => []),
-      getAchievementBadges().catch(() => []),
       getContinueLearningFull().catch(() => null),
       getPersonalizedInsight().catch(() => null),
-      getLearningGoals().catch(() => []),
     ]);
     setEnrollments(e as Enrollment[]);
     setCertificates(c as CertificateItem[]);
@@ -85,29 +72,13 @@ export function StudentDashboard() {
     setNotifications(notif as NotifItem[]);
     setRecommendations(recs);
     setPendingReviews(pr as PendingReview[]);
-    setStreak(s);
-    setHeatmap(h);
-    setBadges(b);
     setContinueLearning(cl);
     setInsight(ins);
-    setGoals(g);
   }, []);
 
   useEffect(() => {
     load().finally(() => setLoading(false));
   }, [load]);
-
-  const handleCreateGoal = async (input: { goalType: "COMPLETE_COURSE" | "STUDY_MINUTES_WEEKLY" | "COMPLETE_LESSONS"; title: string; courseId?: string; targetDate?: string; targetValue?: number }) => {
-    await createLearningGoal(input);
-    await recomputeGoalProgress();
-    const updated = await getLearningGoals();
-    setGoals(updated);
-  };
-
-  const handleDeleteGoal = async (id: string) => {
-    await deleteLearningGoal({ id });
-    setGoals((prev) => prev.filter((g) => g.id !== id));
-  };
 
   if (loading) {
     return (
@@ -218,34 +189,45 @@ export function StudentDashboard() {
             ) : (
               <div className="space-y-3">
                   {activeEnrollments.slice(0, 5).map((enrollment) => (
-                  <Link
+                  <div
                     key={enrollment.id}
-                    href={`/courses/${enrollment.course.slug}/learn`}
-                    className="flex items-center gap-4 p-3 rounded-xl hover:bg-surface-muted transition-colors group relative"
+                    className="flex items-center gap-3 p-3 rounded-xl border border-border hover:bg-surface-muted transition-colors group relative"
                   >
-                    <div className="absolute -left-0.5 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full bg-accent opacity-0 group-hover:opacity-100 transition-opacity" />
-                    <StatRing
-                      value={enrollment.progressPercent ?? 0}
-                      size={52}
-                      strokeWidth={4}
-                      color="var(--color-accent)"
-                      suffix="%"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-text truncate group-hover:text-accent transition-colors">
-                        {enrollment.course.title}
-                      </p>
-                      <div className="flex items-center gap-2 mt-1">
-                        <Clock className="w-3 h-3 text-text-muted" />
-                        <span className="text-xs text-text-muted">
-                          {enrollment.lastActivityAt
-                            ? `Last active ${timeAgo(enrollment.lastActivityAt)}`
-                            : "Not started yet"}
-                        </span>
+                    <Link
+                      href={`/courses/${enrollment.course.slug}/learn`}
+                      className="flex items-center gap-4 flex-1 min-w-0"
+                    >
+                      <div className="absolute -left-0.5 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full bg-accent opacity-0 group-hover:opacity-100 transition-opacity" />
+                      <StatRing
+                        value={enrollment.progressPercent ?? 0}
+                        size={52}
+                        strokeWidth={4}
+                        color="var(--color-accent)"
+                        suffix="%"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold text-text truncate group-hover:text-accent transition-colors">
+                          {enrollment.course.title}
+                        </p>
+                        <div className="flex items-center gap-2 mt-1">
+                          <Clock className="w-3 h-3 text-text-muted" />
+                          <span className="text-xs text-text-muted">
+                            {enrollment.lastActivityAt
+                              ? `Last active ${timeAgo(enrollment.lastActivityAt)}`
+                              : "Not started yet"}
+                          </span>
+                        </div>
                       </div>
+                      <ArrowRight className="w-4 h-4 text-text-muted group-hover:text-accent transition-colors flex-shrink-0" />
+                    </Link>
+                    <div className="flex-shrink-0 pl-1">
+                      <StudyReminderControl
+                        courseId={enrollment.course.id}
+                        courseTitle={enrollment.course.title}
+                        courseSlug={enrollment.course.slug}
+                      />
                     </div>
-                    <ArrowRight className="w-4 h-4 text-text-muted group-hover:text-accent transition-colors flex-shrink-0" />
-                  </Link>
+                  </div>
                 ))}
               </div>
             )}
@@ -288,18 +270,6 @@ export function StudentDashboard() {
 
         {/* ─── Right Column (1/3) ───────────────────────── */}
         <div className="space-y-6">
-          {/* Streak */}
-          <StreakDisplay streak={streak} />
-
-          {/* Activity Heatmap */}
-          <ActivityHeatmap data={heatmap} />
-
-          {/* Goals */}
-          <GoalsSection goals={goals} onCreate={handleCreateGoal} onDelete={handleDeleteGoal} />
-
-          {/* Achievement Badges */}
-          <AchievementBadges badges={badges} />
-
           {/* Wallet Activity */}
           <div className="bg-surface border border-border rounded-2xl p-5">
             <div className="flex items-center justify-between mb-4">

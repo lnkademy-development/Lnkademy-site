@@ -75,7 +75,8 @@ export type NotificationType =
   | "advertising_expired"
   | "advertising_blast_sent"
   | "affiliate_commission"
-  | "badge_earned";
+  | "badge_earned"
+  | "study_reminder";
 
 interface CreateNotificationParams {
   userId: string;

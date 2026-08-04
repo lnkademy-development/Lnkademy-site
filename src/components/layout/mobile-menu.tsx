@@ -13,6 +13,8 @@ import {
   CircleUser,
 } from "lucide-react";
 import { getCategories } from "@/actions/category";
+import { getExploreConfig } from "@/actions/nav-config";
+import type { ExploreConfig } from "@/lib/validations/nav-config";
 
 interface MegaCategory {
   id: string;
@@ -41,8 +43,15 @@ export function MobileMenu({
   const [exploreOpen, setExploreOpen] = useState(false);
   const [categories, setCategories] = useState<MegaCategory[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [exploreConfig, setExploreConfig] = useState<ExploreConfig | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    getExploreConfig()
+      .then(setExploreConfig)
+      .catch(() => {});
+  }, []);
 
   const loadCategories = useCallback(async () => {
     if (loaded) return;
@@ -85,6 +94,15 @@ export function MobileMenu({
 
   if (!open) return null;
 
+  const exploreEnabled = exploreConfig === null || exploreConfig.enabled;
+  const hidden = exploreConfig?.hidden ?? [];
+  const pinned = exploreConfig?.pinned ?? [];
+  const visibleCategories = categories.filter((cat) => !hidden.includes(cat.slug));
+  const pinnedCategories = pinned
+    .map((slug) => visibleCategories.find((cat) => cat.slug === slug))
+    .filter((cat): cat is MegaCategory => Boolean(cat));
+  const displayCategories = [...pinnedCategories, ...visibleCategories.filter((cat) => !pinned.includes(cat.slug))];
+
   return (
     <div className="fixed inset-0 z-[60] md:hidden">
       {/* Backdrop */}
@@ -117,7 +135,8 @@ export function MobileMenu({
 
         <nav className="py-2">
           {/* Explore / Categories accordion */}
-          <div>
+          {exploreEnabled ? (
+            <div>
             <button
               onClick={toggleExplore}
               className="flex items-center justify-between w-full px-4 py-3 text-sm font-medium text-text hover:bg-surface-muted transition-colors"
@@ -141,7 +160,7 @@ export function MobileMenu({
                   </p>
                 ) : (
                   <div className="space-y-0.5">
-                    {categories.map((cat) => (
+                    {displayCategories.map((cat) => (
                       <Link
                         key={cat.id}
                         href={`/courses?category=${cat.slug}`}
@@ -166,6 +185,16 @@ export function MobileMenu({
               </div>
             )}
           </div>
+          ) : (
+            <Link
+              href="/courses"
+              onClick={onClose}
+              className="flex items-center gap-2 px-4 py-3 text-sm font-medium text-text hover:bg-surface-muted transition-colors"
+            >
+              <Compass className="w-4 h-4 text-text-muted" />
+              {t("allCourses")}
+            </Link>
+          )}
 
           {/* Divider */}
           <div className="my-2 border-t border-border" />

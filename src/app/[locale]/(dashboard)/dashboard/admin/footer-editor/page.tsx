@@ -11,9 +11,21 @@ import {
   ChevronDown,
   RefreshCcw,
   ExternalLink,
+  Share2,
 } from "lucide-react";
+import type { SocialPlatform } from "@/lib/validations/nav-config";
 
 const LOCALES = ["en", "ar"] as const;
+
+const PLATFORM_OPTIONS: { value: SocialPlatform; label: string }[] = [
+  { value: "facebook", label: "Facebook" },
+  { value: "instagram", label: "Instagram" },
+  { value: "linkedin", label: "LinkedIn" },
+  { value: "x", label: "X (Twitter)" },
+  { value: "youtube", label: "YouTube" },
+  { value: "tiktok", label: "TikTok" },
+  { value: "whatsapp", label: "WhatsApp" },
+];
 
 interface FooterLink {
   id: string;
@@ -28,6 +40,12 @@ interface FooterGroup {
   links: FooterLink[];
 }
 
+interface SocialLinkRow {
+  id: string;
+  platform: SocialPlatform;
+  url: string;
+}
+
 export default function AdminFooterEditor() {
   const [locale, setLocale] = useState<"en" | "ar">("en");
   const [groups, setGroups] = useState<FooterGroup[]>([]);
@@ -36,6 +54,68 @@ export default function AdminFooterEditor() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [customized, setCustomized] = useState(false);
+
+  const [socialLinks, setSocialLinks] = useState<SocialLinkRow[]>([]);
+  const [socialLoading, setSocialLoading] = useState(true);
+  const [socialSaving, setSocialSaving] = useState(false);
+  const [socialSaved, setSocialSaved] = useState(false);
+  const [socialError, setSocialError] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      setSocialLoading(true);
+      try {
+        const { getSocialLinks } = await import("@/actions/nav-config");
+        const links = await getSocialLinks();
+        setSocialLinks(
+          links.map((l) => ({ id: crypto.randomUUID(), platform: l.platform, url: l.url }))
+        );
+      } catch (e) {
+        setSocialError(String(e));
+      } finally {
+        setSocialLoading(false);
+      }
+    })();
+  }, []);
+
+  const updateSocialLink = (id: string, patch: Partial<SocialLinkRow>) => {
+    setSocialLinks((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+  };
+
+  const addSocialLink = () => {
+    setSocialLinks((prev) => [
+      ...prev,
+      { id: crypto.randomUUID(), platform: "facebook", url: "" },
+    ]);
+  };
+
+  const removeSocialLink = (id: string) => {
+    setSocialLinks((prev) => prev.filter((l) => l.id !== id));
+  };
+
+  const handleSaveSocial = async () => {
+    setSocialSaving(true);
+    setSocialSaved(false);
+    setSocialError(null);
+    try {
+      const { saveSocialLinks } = await import("@/actions/nav-config");
+      const seen = new Map<SocialPlatform, string>();
+      for (const link of socialLinks) {
+        const url = link.url.trim();
+        if (!url) continue;
+        seen.set(link.platform, url);
+      }
+      const links: { platform: SocialPlatform; url: string }[] = [];
+      for (const [platform, url] of seen) links.push({ platform, url });
+      await saveSocialLinks({ links });
+      setSocialLinks(links.map((l) => ({ id: crypto.randomUUID(), ...l })));
+      setSocialSaved(true);
+    } catch (e) {
+      setSocialError(String(e));
+    } finally {
+      setSocialSaving(false);
+    }
+  };
 
   const load = useCallback(async (loc: "en" | "ar") => {
     setLoading(true);
@@ -310,6 +390,88 @@ export default function AdminFooterEditor() {
           </button>
         </div>
       )}
+
+      {/* Social links (platform-wide) */}
+      <div className="border border-border rounded-xl bg-surface p-6">
+        <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
+          <div>
+            <h2 className="text-lg font-semibold text-text flex items-center gap-2">
+              <Share2 className="w-5 h-5 text-primary" />
+              Social Links
+            </h2>
+            <p className="text-sm text-text-muted mt-1">
+              Platform-wide social media links shown in the footer bottom bar. Applies to all locales.
+            </p>
+          </div>
+          <button
+            onClick={handleSaveSocial}
+            disabled={socialSaving}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-dark transition-colors disabled:opacity-50"
+          >
+            {socialSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            Save social links
+          </button>
+        </div>
+
+        {socialError && (
+          <div className="mb-3 p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-sm text-red-600 dark:text-red-400">
+            {socialError}
+          </div>
+        )}
+        {socialSaved && (
+          <div className="mb-3 p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-sm text-emerald-600 dark:text-emerald-400">
+            Social links saved.
+          </div>
+        )}
+
+        {socialLoading ? (
+          <div className="flex items-center justify-center py-8 text-text-muted">
+            <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading…
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {socialLinks.length === 0 && (
+              <p className="text-sm text-text-muted">
+                No social links defined. The footer falls back to default platforms.
+              </p>
+            )}
+            {socialLinks.map((link) => (
+              <div key={link.id} className="flex items-center gap-2">
+                <select
+                  value={link.platform}
+                  onChange={(e) => updateSocialLink(link.id, { platform: e.target.value as SocialPlatform })}
+                  className="w-44 px-3 py-2 border border-border rounded-lg bg-surface-alt text-text text-sm"
+                >
+                  {PLATFORM_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={link.url}
+                  onChange={(e) => updateSocialLink(link.id, { url: e.target.value })}
+                  placeholder="https://…"
+                  className="flex-1 px-3 py-2 border border-border rounded-lg bg-surface-alt text-text text-sm"
+                />
+                <button
+                  onClick={() => removeSocialLink(link.id)}
+                  className="p-2 text-text-muted hover:text-red-500 rounded-lg hover:bg-surface-muted"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+            <button
+              onClick={addSocialLink}
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-text-muted border border-dashed border-border rounded-lg hover:bg-surface-muted hover:text-text"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add social link
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
