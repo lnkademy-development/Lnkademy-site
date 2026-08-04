@@ -8,18 +8,13 @@ import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { inviteAdminSchema } from "@/lib/validations/admin";
+import { DEMO_ACCOUNT_PASSWORDS } from "@/lib/demo-accounts";
 import crypto from "crypto";
 import { hashPassword } from "@better-auth/utils/password";
 
 function generateTempPassword(): string {
   return crypto.randomBytes(4).toString("hex").toUpperCase();
 }
-
-const DEMO_ACCOUNT_PASSWORDS: Record<string, string> = {
-  "admin@lnkademy.com": "Admin123!",
-  "instructor@lnkademy.com": "Instructor123!",
-  "student@lnkademy.com": "Student123!",
-};
 
 async function requireSuperAdminSession() {
   const session = await auth.api.getSession({ headers: await headers() });
