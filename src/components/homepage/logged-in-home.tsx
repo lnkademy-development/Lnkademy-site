@@ -92,7 +92,7 @@ export function LoggedInHome({ data, recommendations }: LoggedInHomeProps) {
             {recommendations.continueLearning.length > 3 && (
               <div className="mt-4 text-center">
                 <Link
-                  href="/dashboard/learning"
+                  href="/dashboard/enrollments"
                   className="text-sm font-medium text-primary hover:underline"
                 >
                   {tl('viewAllCourses')} →

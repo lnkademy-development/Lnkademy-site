@@ -2,6 +2,30 @@
 
 ---
 
+## 2026-08-05 (12th)
+
+### Phase
+Platform-Trust Sweep (Issues 1–3) — live-repair + verification of demo-account sign-in, volunteer/leadership dashboards, and a platform-wide route×role matrix
+
+### Type
+Stability/trust pass. Three defect classes found via live headless-Chrome CDP verification (not guesswork): (1) a demo credential had silently drifted, (2) the volunteer Kanban never showed assigned tasks, and (3) several dangling notification/homepage links 404'd and two dashboards fired 500 server-actions on load. Each was root-caused, fixed with the smallest possible change, and re-verified.
+
+### Changes
+- **Issue 1 — demo-account sign-in broken (live-repaired + safeguard).** Instructor credential had been rotated during a 07-31 test session and never restored; a lasting safeguard now prevents silent drift: `src/lib/demo-accounts.ts` is the single source of truth for all 9 demo passwords (admin/instructor/student@lnkademy.com, hov/chead/vicehead@lnkademy.com, volunteer/vol2@lnkademy.com, test3@test.com); `src/actions/super-admin.ts` imports it (was a local const); new `src/actions/demo-accounts.ts` (`verifyDemoAccounts` + `repairDemoAccount`, super-admin-gated, audit `demo.password.repair`, rate-limited) + prod-gated UI at `/dev/demo-accounts-verify` (Run → per-account PASS/FAIL → Reset-to-documented). All 9 accounts re-verified authenticating live (HTTP 200 + session cookie).
+- **Issue 2 — volunteer dashboards empty (seed never run) + Kanban filter bug.** `prisma/seed-volunteers.ts` had never been run (DB had 0 committees/0 tasks/0 profiles/0 points) — ran it (idempotent): 2 committees, 6 volunteer-family users, 4 tasks, +75/+50/+25 points ledger. Real bug: `/dashboard/volunteer` filtered assigned tasks comparing `t.assignedTo?.id` (user id) against `profile.id` (volunteerProfile id) — never equal, so assigned tasks never rendered and Complete/Start were unreachable; fixed by mapping profile state to `{ id: p.user.id, pointsBalance }`. Volunteer + leadership dashboards re-verified: scope enforcement (leaders see own committee only, no leak), Kanban transitions, points ledger/balance 150, certificate issuance (12-hex code).
+- **Issue 3 — route×role matrix + dangling references + server-action 500s.**
+  - **Matrix (34/34 PASS)**: logged-out → `/sign-in` on every dashboard shell (incl. `/dashboard/super-admin`); per-role landings via `getDashboardRoute` (admin→`/dashboard/admin`, instructor→`/dashboard/instructor`, student→`/dashboard`, volunteer→`/dashboard/volunteer`, hov/chead/vicehead→`/dashboard/volunteer/leadership`); cross-role guards (student↛admin/instructor/volunteer, instructor↛admin/volunteer, admin↛instructor/volunteer, volunteer↛admin/instructor — all bounce to own landing, no content leak); allowed-route spot checks. Note: guard redirects land on the role's own dashboard (layout → `/dashboard` → `getDashboardRoute`), which is correct behavior.
+  - **Dangling hrefs fixed (4, verified 0 remaining)**: `/dashboard/earnings` → `/dashboard/instructor/earnings` (instructor earning notification), `/dashboard/payouts` → `/dashboard/instructor/earnings` (3 payout notifications — non-instructors bounce to own dashboard instead of 404), `/dashboard/sponsored` → `/dashboard/instructor/advertising` (sponsored placement notification), `/dashboard/learning` → `/dashboard/enrollments` ("View all courses" on logged-in homepage). Affiliate-commission notification retargeted to `/dashboard/wallet` (commission lands in wallet).
+  - **Server-action 500s fixed (2)**: (a) wallet page called instructor-gated `getMyPayoutRequests` for ALL users — students/hovs got a 500 response on every mount (client `.catch` swallowed it, but the server logged 500); now gated client-side via `usePermission` INSTRUCTOR role. (b) `getMyPoints` threw `NOT_FOUND` for leadership users without a volunteer profile — hov/chead/vicehead got 500s on volunteer home/profile/points; now returns `null` (all 3 callers already handle null; matches `getMyVolunteerProfile`/`getMyCommitteeInfo` convention).
+  - **Wallet ledger invariant PASS**: `balance == SUM(WalletLedgerEntry.amount) == last balanceAfter` for all 12 wallets; the single chain-break is the documented "Ledger reconciliation: opening seed balance (legacy)" marker whose +1000 amount is nominal (wallet still consistent at 777.5).
+  - **Per-role click-through PASS**: 65 dashboard routes (7 student / 14 instructor / 5 volunteer / 39 admin+super-admin) — no HTTP ≥400, no React error boundary, no 404 page. **Coming Soon spot-check PASS**: course learn page healthy (HTTP 200); AI Assistant FAB opens panel with "Coming soon" placeholder, no errors.
+- **Docs/known-gaps**: demo credentials + volunteer tier documented in PROJECT_MAP; this CHANGELOG records the real defects above.
+
+### Verified
+`npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (one transient Google-Fonts fetch failure on first attempt — network hiccup, clean on retry; all routes compiled). Live CDP: 34/34 matrix, 65/65 click-through, Coming Soon PASS, ledger invariant 12/12. No seed mutations left behind (tasks/certificates restored).
+
+---
+
 ## 2026-08-05 (11th)
 
 ### Phase

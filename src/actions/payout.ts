@@ -92,7 +92,7 @@ export async function requestPayout(input: { amount: number; paymentMethod: stri
     type: "payout_requested",
     title: "Payout Requested",
     body: `Your payout request for ${parsed.amount} EGP has been submitted. You will be notified once it is reviewed.`,
-    link: "/dashboard/payouts",
+    link: "/dashboard/instructor/earnings",
   });
 
   return payoutRequest;
@@ -146,7 +146,7 @@ export async function approvePayoutRequest(input: PayoutReviewInput) {
     type: "payout_approved",
     title: "Payout Approved",
     body: `Your payout request for ${Number(payoutRequest.amount)} EGP has been approved. The amount has been debited from your wallet.`,
-    link: "/dashboard/payouts",
+    link: "/dashboard/instructor/earnings",
   });
 
   return { payoutRequest, debitEntry };
@@ -191,7 +191,7 @@ export async function rejectPayoutRequest(input: PayoutReviewInput) {
     type: "payout_rejected",
     title: "Payout Rejected",
     body: `Your payout request for ${Number(payoutRequest.amount)} EGP has been rejected. Reason: ${parsed.reason}`,
-    link: "/dashboard/payouts",
+    link: "/dashboard/instructor/earnings",
   });
 
   return payoutRequest;

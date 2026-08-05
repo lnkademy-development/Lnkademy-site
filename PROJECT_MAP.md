@@ -1,6 +1,6 @@
 # LNKADEMY — PROJECT_MAP.md
 
-**Last updated:** 2026-08-05 (11th — Student Dashboard Sub-Nav: persistent sidebar + mobile tab bar + Goals & Streaks page; see "Student Dashboard Sub-Nav" section)
+**Last updated:** 2026-08-05 (12th — Platform-Trust Sweep Issues 1–3: demo-account credential safeguard, volunteer Kanban fix + seed, route×role matrix, dangling-link and server-action-500 fixes; see "Platform Trust" section below; prior: 11th — Student Dashboard Sub-Nav: persistent sidebar + mobile tab bar + Goals & Streaks page)
 ---
 
 ## [TECH_STACK]
@@ -21,6 +21,32 @@
 | @hello-pangea/dnd | 18.0.1 | 2026-07-22 | Stable |
 | PostgreSQL | 16+ | 2026-07-22 | Database |
 | Redis | 7+ | 2026-07-22 | Job queue backend |
+
+---
+
+## Platform Trust — Demo Accounts & Route/Role Matrix (2026-08-05 12th)
+
+### Demo accounts (single source of truth: `src/lib/demo-accounts.ts` → `DEMO_ACCOUNT_PASSWORDS`)
+All 9 accounts are live-verified (HTTP 200 + `better-auth.session_token`). The sign-in page no longer shows a demo box; credentials are managed by super-admin UI (`/dashboard/admin/admin-management` → Demo Accounts) and the safeguard page `/dev/demo-accounts-verify` (prod-gated, Run → PASS/FAIL per account, Reset-to-documented). `repairDemoAccount` rehashes via `@better-auth/utils/password` and is audited (`demo.password.repair`), rate-limited.
+
+| Email | Password | Roles |
+|---|---|---|
+| `admin@lnkademy.com` | `Admin123!` | SUPER_ADMIN |
+| `instructor@lnkademy.com` | `Instructor123!` | INSTRUCTOR (+ STUDENT) |
+| `student@lnkademy.com` | `Student123!` | STUDENT (ADMIN/INSTRUCTOR assignments revoked 07-31/08-01) |
+| `hov@lnkademy.com` | `Hov123!` | HEAD_OF_VOLUNTEERS |
+| `chead@lnkademy.com` | `Chead123!` | COMMITTEE_HEAD (Content committee) |
+| `vicehead@lnkademy.com` | `Vice123!` | COMMITTEE_VICE_HEAD (Content committee) |
+| `volunteer@lnkademy.com` | `Vol123!` | VOLUNTEER (Content committee) |
+| `vol2@lnkademy.com` | `Vol2123!` | VOLUNTEER |
+| `test3@test.com` | `Test123!` | VOLUNTEER (Events committee, points balance 150) |
+
+### Route×Role matrix (34/34 PASS, 2026-08-05, live CDP)
+- **Logged-out** → `307 /sign-in` on `/dashboard`, `/dashboard/admin`, `/dashboard/instructor`, `/dashboard/volunteer`, `/dashboard/volunteer/leadership`, `/dashboard/super-admin`, `/dashboard/admin/users`.
+- **Landings** (`ROLE_PRIORITY` in `src/lib/routes.ts`): SUPER_ADMIN/ADMIN → `/dashboard/admin`; HEAD_OF_VOLUNTEERS/COMMITTEE_HEAD/COMMITTEE_VICE_HEAD → `/dashboard/volunteer/leadership`; INSTRUCTOR → `/dashboard/instructor`; VOLUNTEER → `/dashboard/volunteer`; AFFILIATE/INSTRUCTOR_ASSOCIATE/STUDENT → `/dashboard`.
+- **Guards** (layout-level, then `/dashboard` → own landing): student↛admin/instructor/volunteer/leadership; instructor↛admin/volunteer/leadership; admin↛instructor/volunteer/leadership; volunteer↛admin/instructor. Volunteer family may access `/dashboard/volunteer` (leadership included).
+- **Per-role click-through**: 65 dashboard routes (student 7 / instructor 14 / volunteer 5 / admin+super-admin 39) — zero HTTP ≥400, zero error boundaries. Coming Soon spot-check: course learn page + AI Assistant panel placeholder, no errors.
+- **Wallet ledger invariant**: `balance == SUM(WalletLedgerEntry.amount) == last balanceAfter` for all 12 wallets. The one chain-break is the documented `ADMIN_ADJUSTMENT` "Ledger reconciliation: opening seed balance (legacy)" (+1000 nominal, balanceAfter intentionally unchanged) — not a defect.
 
 ---
 
@@ -556,6 +582,7 @@ See `ARCHITECTURE_PLAN.md` Section 2 for full Prisma schema specification.
 - **Real AI backend not yet implemented** — AI assistant panel has a polished frontend shell with static "coming soon" response. Wiring a real LLM backend requires replacing the `handleSend` function in `src/components/learning/ai-assistant-panel.tsx` with an API call to a model provider. The data model and course context are already available for prompt construction.
 
 ### Known Gaps — Feature Incomplete (No External Service Required)
+- **No demo account with a pure AFFILIATE or INSTRUCTOR_ASSOCIATE role** — the `/dashboard` fallback landing for these roles is code-verified via `ROLE_PRIORITY` but not live-clicked by a real account (there is no such demo user; `test3@test.com` used to carry INSTRUCTOR_ASSOCIATE but is now VOLUNTEER). Create one if live verification is ever needed.
 - **Phase 13 (i18n) COMPLETE as of 2026-07-31** — previously marked "NOT IMPLEMENTED" (stale since the i18n skeleton phase, which predated the full `src/app/[locale]/` migration). Infrastructure was already in place: `next-intl/plugin` in `next.config.ts`, `src/i18n/{routing,request,navigation}.ts` (`locales: ["en","ar"]`, `defaultLocale: "en"`, `localePrefix: "as-needed"`), full `src/app/[locale]/` route tree with `generateStaticParams`, `NextIntlClientProvider` + `dir="rtl"` for ar in `[locale]/layout.tsx`, and 1200+ keys in `messages/{en,ar}/common.json`. The 2026-07-31 completion pass closed the en↔ar key-parity gaps (missing `dashboard.instructor.*` in ar; ar-only keys back-ported to en) so every key resolves in both locales (verified by script).
 - **No dedicated dashboard for AFFILIATE** — users with only the AFFILIATE role fall back to the Student dashboard (`/dashboard`). An Affiliate-specific dashboard (tracking referrals, commissions, payouts) has not been built.
 - **No dedicated dashboard for INSTRUCTOR_ASSOCIATE** — users with only the INSTRUCTOR_ASSOCIATE role fall back to the Student dashboard (`/dashboard`). They share some instructor pages (course builder for assigned courses) but have no dedicated overview page.

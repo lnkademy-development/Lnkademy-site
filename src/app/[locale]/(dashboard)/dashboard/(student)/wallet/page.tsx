@@ -15,6 +15,7 @@ import { getMyWalletBalance, getTopUpRequestsByUser, submitTopUpRequest } from "
 import { getMyWalletLedger } from "@/actions/wallet";
 import { getMyPayoutRequests, requestPayout } from "@/actions/payout";
 import { formatPrice } from "@/lib/format";
+import { usePermission } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import { useTranslations } from "next-intl";
 
@@ -54,6 +55,8 @@ interface PayoutRequest {
 
 export default function WalletPage() {
   const t = useTranslations("wallet");
+  const { roles } = usePermission();
+  const isInstructor = roles.some((r) => r.role === "INSTRUCTOR");
   const [wallet, setWallet] = useState<WalletBalance | null>(null);
   const [requests, setRequests] = useState<TopUpRequest[]>([]);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
@@ -81,7 +84,7 @@ export default function WalletPage() {
       getMyWalletBalance().catch(() => null),
       getTopUpRequestsByUser().catch(() => []),
       getMyWalletLedger().catch(() => []),
-      getMyPayoutRequests().catch(() => null),
+      isInstructor ? getMyPayoutRequests().catch(() => null) : Promise.resolve(null),
     ]).then(([w, r, l, p]) => {
       setWallet(w);
       setRequests(r);
@@ -93,7 +96,7 @@ export default function WalletPage() {
 
   useEffect(() => {
     loadData().finally(() => setLoading(false));
-  }, []);
+  }, [isInstructor]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

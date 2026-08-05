@@ -596,7 +596,7 @@ export async function getMyPoints() {
       committee: { select: { id: true, name: true } },
     },
   });
-  if (!profile) throw new Error("NOT_FOUND: No volunteer profile");
+  if (!profile) return null;
 
   const entries = await db.pointsLedgerEntry.findMany({
     where: { volunteerProfileId: profile.id },

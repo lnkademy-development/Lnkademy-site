@@ -131,7 +131,7 @@ export async function purchaseSponsoredPlacement(input: PurchaseSponsoredPlaceme
     type: "sponsored_placement_purchased",
     title: "Sponsored Placement Purchased",
     body: `Your course "${course.title}" has been sponsored for ${parsed.days} days in "${parsed.sectionKey}" at ${pricePerDay} EGP/day. Total: ${totalCost} EGP.`,
-    link: "/dashboard/sponsored",
+    link: "/dashboard/instructor/advertising",
   });
 
   return result.placement;

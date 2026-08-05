@@ -278,7 +278,7 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
       type: "instructor_earning",
       title: "New Earning",
       body: `You earned ${netEarningAmount} EGP from a new enrollment in "${course.title}".`,
-      link: "/dashboard/earnings",
+      link: "/dashboard/instructor/earnings",
     });
   }
 
@@ -327,7 +327,7 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
         type: "affiliate_commission",
         title: "Commission Earned",
         body: `You earned ${affiliateAmount} EGP commission from a referral enrollment in "${course.title}".`,
-        link: "/dashboard/earnings",
+        link: "/dashboard/wallet",
       });
     }
   }

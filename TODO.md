@@ -1,5 +1,5 @@
 # LNKADEMY — TODO.md
-**Last updated:** 2026-08-05 (11th — Student Dashboard Sub-Nav: persistent sidebar + mobile tab bar + Goals & Streaks page; see "Prompt 14" section)  
+**Last updated:** 2026-08-05 (12th — Platform-Trust Sweep Issues 1–3; see "Prompt 15" section)  
 
 ---
 
@@ -878,6 +878,18 @@
 - [x] **i18n** en+ar: root `studyReminders` namespace + `course` enrichment keys (`estimatedHours` plural ICU incl. AR `two`/`few`); parity 0/0 drift
 - [x] **Verified**: `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (3 new routes); 20-assertion recurrence/ICS unit test PASS; live worker E2E (delayed fire → COMPLETED + notification row; past-ONCE NO-OP); live HTTP webcal valid → 200 ICS / missing → 401 / bad → 404; ics no session → 401; dashboard unauthenticated → `/sign-in`; test rows/jobs/notifications cleaned up
 - [x] **Card-control UI (live interactive verification, headless Chrome + CDP)**: shared modal/harness `study-reminder-form.tsx`; `StudyReminderControl` inline control in Student Dashboard "All Courses" rows + `/dashboard/enrollments` rows (`getStudyReminderForCourse`); Set→create→Active badge+`Next:`→Pause→Paused→Resume→Active→Delete→back to Set verified on both pages; `/dashboard/study-reminders` syncs row. **Fixed real bug:** modal was only in the has-reminder branch — "Set Study Reminder" set `showForm=true` but no modal JSX existed (diagnosed via fiber hook dump); now rendered in the `!reminder` branch too. Test row deleted; `tsc` exit 0 + `CI=1 next build` GREEN after fix
+
+## Prompt 15: Platform-Trust Sweep — Issues 1–3 (COMPLETE 2026-08-05 12th)
+
+- [x] **Issue 1 — demo instructor credential drift (live-repaired + safeguard).** Root cause: password hash rotated during a 07-31 test session, never restored. Fix: centralized `src/lib/demo-accounts.ts` (`DEMO_ACCOUNT_PASSWORDS`, 9 accounts), `src/actions/super-admin.ts` imports it; new `src/actions/demo-accounts.ts` (`verifyDemoAccounts`, `repairDemoAccount` — audited `demo.password.repair`, rate-limited, super-admin-gated) + prod-gated page `/dev/demo-accounts-verify` (Run → per-account PASS/FAIL → Reset-to-documented). Instructor hash repaired via `@better-auth/utils/password`; all 9 accounts live-verified (HTTP 200 + session cookie); safeguard UI 9/9.
+- [x] **Issue 2 — volunteer dashboards empty + Kanban filter bug.** `prisma/seed-volunteers.ts` had never been run (0 committees/tasks/profiles/points) — ran it: 2 committees (Events, Content), 6 volunteer-family users, 4 tasks, +75/+50/+25 ledger → balance 150. Bug: `/dashboard/volunteer` myTasks filter compared `t.assignedTo?.id` (user id) vs `profile.id` (volunteerProfile id) — never equal → assigned tasks invisible, Complete/Start unreachable; fixed by mapping profile to `{ id: p.user.id, pointsBalance }`. Re-verified: landing redirects, scope enforcement (no cross-committee leak), Kanban transitions, ledger/balance, certificate issuance.
+- [x] **Issue 3 — route×role matrix + dangling refs + server-action 500s.**
+  - [x] Matrix 34/34: logged-out → `/sign-in` on all shells; landings per `ROLE_PRIORITY`; cross-role guards bounce to own landing (no leak); allowed-route checks.
+  - [x] Dangling hrefs fixed (4): `/dashboard/earnings`→`/dashboard/instructor/earnings`, `/dashboard/payouts`→`/dashboard/instructor/earnings` (×3), `/dashboard/sponsored`→`/dashboard/instructor/advertising`, `/dashboard/learning`→`/dashboard/enrollments`; affiliate notification→`/dashboard/wallet`. Zero dangling remaining (hrefs/redirects/pushes all resolve).
+  - [x] Server-action 500s fixed (2): wallet page gates instructor-only `getMyPayoutRequests` behind `usePermission` INSTRUCTOR role; `getMyPoints` returns `null` (not `NOT_FOUND` throw) for leadership users without a profile.
+  - [x] Wallet ledger invariant 12/12 (balance == SUM(ledger) == last balanceAfter; the legacy reconciliation marker entry is nominal, documented).
+  - [x] Click-through 65/65 routes (student/instructor/volunteer/admin/super-admin) — no HTTP ≥400, no error boundaries. Coming Soon spot-check PASS (AI Assistant panel).
+  - [x] `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN.
 
 ## Prompt 14: Student Dashboard Sub-Nav (COMPLETE 2026-08-05 11th)
 

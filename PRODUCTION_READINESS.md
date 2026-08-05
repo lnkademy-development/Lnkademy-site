@@ -1,5 +1,5 @@
 # LNKADEMY — Production Readiness Checklist
-**Audit date:** 2026-07-29 (updated 2026-08-05 — Prompt 14 student dashboard sub-nav: persistent sidebar + mobile tab bar + Goals & Streaks page; Prompt 13 study reminders + `.ics`/webcal calendar + course detail enrichment + instructor recognition; Prompt 12 navbar & footer configuration: social links, Explore curation, notifications bell; Prompt 11 email broadcast campaigns + real email transport wired; Prompt 10 SitePage CMS + footer management + newsletter reviewed; Prompt 9 profile-builder fixes + sandboxed Custom HTML/CSS reviewed; Prompt 8 advertising flow reviewed)
+**Audit date:** 2026-07-29 (updated 2026-08-05 — Platform-Trust Sweep Round 5, Issues 1–3: demo-account credential safeguard + volunteer Kanban fix + route×role matrix + dangling-link/server-action-500 fixes; Prompt 14 student dashboard sub-nav: persistent sidebar + mobile tab bar + Goals & Streaks page; Prompt 13 study reminders + `.ics`/webcal calendar + course detail enrichment + instructor recognition; Prompt 12 navbar & footer configuration: social links, Explore curation, notifications bell; Prompt 11 email broadcast campaigns + real email transport wired; Prompt 10 SitePage CMS + footer management + newsletter reviewed; Prompt 9 profile-builder fixes + sandboxed Custom HTML/CSS reviewed; Prompt 8 advertising flow reviewed)
 
 ---
 
@@ -302,6 +302,18 @@ All prior-round DoD criteria verified against the current build:
 | Badge criteria DB-driven + admin-managed; weight admin-tunable | ✅ PASS | `InstructorBadge` CRUD + toggle + recompute-all in `/dashboard/admin/badges`; weight input 0–0.5 → `instructor_badge_weight` (default 0.05) (2026-08-03 3rd) |
 | Bulk credit self-funding guard: non-Super-Admin cannot include own wallet in a batch | ✅ PASS | Same rule as `adminDirectCredit`; preview marks self-credit INVALID for non-super admins, exec throws FORBIDDEN (2026-08-03 2nd) |
 | Bulk credit respects admin-credit rate limiting (one slot per batch, documented) | ✅ PASS | `checkRateLimit("adminCredit:...", RATE_LIMITS.ADMIN_CREDIT)` once per batch (2026-08-03 2nd) |
+
+### Round 5: Platform-Trust (2026-08-05 12th)
+| Criterion | Status | Evidence |
+|---|---|---|
+| All demo accounts authenticate live with documented passwords | ✅ PASS | 9/9 — HTTP 200 + `better-auth.session_token` (admin/instructor/student/hov/chead/vicehead/volunteer/vol2/test3); `/dev/demo-accounts-verify` safeguard 9/9; instructor drift repaired via `@better-auth/utils/password` |
+| Demo-account credentials centralized + drift-detection safeguard | ✅ PASS | `src/lib/demo-accounts.ts` single source; `verifyDemoAccounts`/`repairDemoAccount` (super-admin-gated, audit `demo.password.repair`, rate-limited); prod-gated UI page |
+| Volunteer + leadership dashboards fully functional | ✅ PASS | `seed-volunteers.ts` run (2 committees, 6 users, 4 tasks, points ledger); Kanban assigned-task filter bug fixed (`profile.id`→`p.user.id`); transitions, scope enforcement (no cross-committee leak), ledger 150, certificate issuance verified |
+| Route×role matrix correct incl. logged-out redirects | ✅ PASS | 34/34 — logged-out → `/sign-in` on all shells; landings per `ROLE_PRIORITY`; cross-role guards bounce to own landing with no content leak |
+| No dangling dashboard links | ✅ PASS | 4 fixed (`/dashboard/earnings`, `/dashboard/payouts`×3, `/dashboard/sponsored`, `/dashboard/learning`); href/redirect/push sweep = 0 dangling |
+| No server-action 500s on dashboard load | ✅ PASS | Wallet page `getMyPayoutRequests` now instructor-gated client-side; `getMyPoints` returns null for leadership users without profile |
+| Wallet ledger invariant holds for all wallets | ✅ PASS | 12/12 — `balance == SUM(amount) == last balanceAfter` (legacy reconciliation marker entry nominal, documented) |
+| All dashboard routes render without HTTP ≥400 / error boundaries | ✅ PASS | 65/65 click-through (student 7 / instructor 14 / volunteer 5 / admin+super-admin 39); Coming Soon AI panel spot-check clean |
 
 **Overall Regression:** ✅ **ALL PRIOR DoD CRITERIA PASS**
 
