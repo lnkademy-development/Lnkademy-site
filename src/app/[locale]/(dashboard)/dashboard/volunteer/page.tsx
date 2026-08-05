@@ -74,7 +74,7 @@ export default function VolunteerDashboardPage() {
     ]);
     setTasks(t as TaskItem[]);
     setCommittee(c as CommitteeInfo | null);
-    setProfile(p);
+    setProfile(p ? { id: p.user.id, pointsBalance: p.pointsBalance } : null);
     setPoints(pts);
     setActivity(act as ActivityItem);
   }, []);
