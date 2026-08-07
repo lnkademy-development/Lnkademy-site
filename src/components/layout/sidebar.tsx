@@ -35,6 +35,9 @@ import {
   Mail,
   Compass,
   Flame,
+  Library,
+  Puzzle,
+  Tags,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -62,6 +65,9 @@ const STUDENT_NAV: NavItem[] = [
 
 const INSTRUCTOR_NAV: NavItem[] = [
   { labelKey: "instructorHome", href: "/dashboard/instructor", icon: GraduationCap, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
+  { labelKey: "instructorHub", href: "/dashboard/instructor/hub", icon: Compass, roles: ["INSTRUCTOR"] },
+  { labelKey: "partnerServices", href: "/dashboard/instructor/hub/services", icon: Puzzle, roles: ["INSTRUCTOR"] },
+  { labelKey: "myServiceRequests", href: "/dashboard/instructor/hub/requests", icon: Inbox, roles: ["INSTRUCTOR"] },
   { labelKey: "myCourses", href: "/dashboard/instructor/courses", icon: BookOpen, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
   { labelKey: "analytics", href: "/dashboard/instructor/analytics", icon: BarChart3, roles: ["INSTRUCTOR"] },
   { labelKey: "earnings", href: "/dashboard/instructor/earnings", icon: DollarSign, roles: ["INSTRUCTOR"] },
@@ -87,6 +93,11 @@ const ADMIN_NAV: NavItem[] = [
   { labelKey: "courses", href: "/dashboard/admin/courses", icon: FileText, actions: ["admin.users.manage"] },
   { labelKey: "commission", href: "/dashboard/admin/commission", icon: Percent, actions: ["commission.manage"] },
   { labelKey: "instructorApps", href: "/dashboard/admin/instructor-applications", icon: GraduationCap, actions: ["instructor.application.review"] },
+  { labelKey: "instructorHubPolicy", href: "/dashboard/admin/instructor-hub-policy", icon: Compass, actions: ["instructor.hub.manage"] },
+  { labelKey: "instructorHubPrograms", href: "/dashboard/admin/instructor-hub-programs", icon: Library, actions: ["instructor.hub.manage"] },
+  { labelKey: "partnerServices", href: "/dashboard/admin/partner-services", icon: Puzzle, actions: ["instructor.hub.manage"] },
+  { labelKey: "serviceTypes", href: "/dashboard/admin/service-types", icon: Tags, actions: ["instructor.hub.manage"] },
+  { labelKey: "serviceRequests", href: "/dashboard/admin/service-requests", icon: Inbox, actions: ["instructor.hub.manage"] },
   { labelKey: "payouts", href: "/dashboard/admin/payouts", icon: DollarSign, actions: ["payout.approve"] },
   { labelKey: "certificates", href: "/dashboard/admin/certificates", icon: Award, actions: ["admin.users.manage"] },
   { labelKey: "affiliates", href: "/dashboard/admin/affiliates", icon: Star, actions: ["admin.users.manage"] },

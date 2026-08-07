@@ -1,6 +1,6 @@
 # LNKADEMY — PROJECT_MAP.md
 
-**Last updated:** 2026-08-05 (12th — Platform-Trust Sweep Issues 1–3: demo-account credential safeguard, volunteer Kanban fix + seed, route×role matrix, dangling-link and server-action-500 fixes; see "Platform Trust" section below; prior: 11th — Student Dashboard Sub-Nav: persistent sidebar + mobile tab bar + Goals & Streaks page)
+**Last updated:** 2026-08-07 (Service Request Lifecycle H6: canonical status chain, admin-reviewed dispatch, transition notifications + full history, filterable admin queue, instructor tracking/cancel; prior same-day — Partner Services H5: real service requests + three-mode partner hand-off + admin registry; prior: 2026-08-05 (13th) — Instructor Success Hub Phase 12: policy-driven track assignment, instructor intake, admin policy page, Hub landing; also "Learning Center (Phase 13)" under that section; 12th — Platform-Trust Sweep: demo-account credential safeguard, volunteer Kanban fix + seed, route×role matrix, dangling-link and server-action-500 fixes)
 ---
 
 ## [TECH_STACK]
@@ -47,6 +47,36 @@ All 9 accounts are live-verified (HTTP 200 + `better-auth.session_token`). The s
 - **Guards** (layout-level, then `/dashboard` → own landing): student↛admin/instructor/volunteer/leadership; instructor↛admin/volunteer/leadership; admin↛instructor/volunteer/leadership; volunteer↛admin/instructor. Volunteer family may access `/dashboard/volunteer` (leadership included).
 - **Per-role click-through**: 65 dashboard routes (student 7 / instructor 14 / volunteer 5 / admin+super-admin 39) — zero HTTP ≥400, zero error boundaries. Coming Soon spot-check: course learn page + AI Assistant panel placeholder, no errors.
 - **Wallet ledger invariant**: `balance == SUM(WalletLedgerEntry.amount) == last balanceAfter` for all 12 wallets. The one chain-break is the documented `ADMIN_ADJUSTMENT` "Ledger reconciliation: opening seed balance (legacy)" (+1000 nominal, balanceAfter intentionally unchanged) — not a defect.
+
+---
+
+## Instructor Success Hub (2026-08-05 13th)
+
+### Track model (policy-driven, admin-configurable)
+Every instructor profile carries a `hubTrack` (BEGINNER / ADVANCED / EXEMPT) + `hubTrackAssignedAt` / `hubTrackAssignedById` / `hubTrackReason`. Assignment order in `computeHubTrack` (`src/lib/services/instructor-hub.ts`): **EXEMPT** (already has ≥ policy-threshold published courses on platform) → **ADVANCED** (prior teaching years ≥ min AND prior course creation — each toggleable in policy) → **BEGINNER**. All thresholds live in the `InstructorHubPolicy` singleton (`/dashboard/admin/instructor-hub-policy`), never hardcoded.
+
+### Application → track pipeline
+`/apply/instructor` collects a structured `hubIntake` (teaching years + details, course-creation checkbox + details, teaching channel, portfolio URL, student-training checkbox + details), stored in the shared `RoleApplication.payload`. On admin approval (`/dashboard/admin/instructor-applications`) the track is auto-computed, or the admin may override per-application (Set track → BEGINNER/ADVANCED/EXEMPT + documented reason). Auto/override track + reason + assigning admin persist on `InstructorProfile`; the applicant is granted INSTRUCTOR.
+
+### Hub landing
+`/dashboard/instructor/hub` (INSTRUCTOR role only, linked from instructor home Quick Actions): track badge + reason + assigned date, the current policy summary, program progress cards (module/lesson counts per track), and placeholder cards for Partner Services and the Resource Library (UIs deferred). Programs live in `LearningProgram` (track-scoped, status PUBLISHED; `LearningModule` → `LearningLesson`; `InstructorHubProgress` is lesson-level).
+
+### Learning Center (Phase 13 — authored programs, gating, progress)
+- **Availability model**: per program, per instructor the landing resolves `availability` = `available` | `comingSoon` | `locked`. `computeUnlockedTracks` (`src/lib/services/learning-center.ts`): BEGINNER unlocks only BEGINNER until the beginner program is completed (then ADVANCED); ADVANCED unlocks ADVANCED only; EXEMPT unlocks EXEMPT + ADVANCED (foundational content skipped). Program `status` DRAFT = coming-soon, PUBLISHED = available-once-unlocked, ARCHIVED = hidden; admins (`instructor.hub.manage`) bypass both locks and see a preview banner.
+- **Admin authoring** `/dashboard/admin/instructor-hub-programs` (+ `/new`, `/[id]` builder): program CRUD (slug/title/description/track/status/thumbnail/sortOrder), module CRUD (title + `isExemptSkippable` toggle), lesson CRUD (VIDEO/TEXT/ATTACHMENT/ASSIGNMENT/QUIZ/LIVE_SESSION/REFLECTION, content/videoUrl/videoDurationSec/externalUrl/isRequired), status lock toggle (`setLearningProgramStatus`), all audited (`hub.*`).
+- **Rigorous per-lesson progress** (`InstructorHubProgress`, written by `src/actions/learning-center.ts`): `recordHubWatchPing` applies the same anti-cheat as the Marketplace player — only accumulated forward delta ≤ 50% of duration counts; auto-complete at `lesson_completion_threshold` setting (default 80%); `markHubLessonComplete` is the manual override. EXEMPT-track instructors auto-skip exempt-skippable modules: `SKIPPED` rows are persisted defensively and excluded from required counts (`summarizeProgramCompletion`).
+- **Player** `/dashboard/instructor/hub/learn/[slug]` (`src/components/learning/hub-player.tsx`): video with 10s ping, text content, mark-complete, module/lesson sidebar that hides skipped lessons.
+
+### Hub Assistant (Phase 14 — natural-language help entry point)
+- **Honest rule-based router** (`src/lib/services/hub-assistant.ts`): `routeHubHelpRequest` is a pure deterministic keyword router — no LLM, and the UI says so ("Rule-based assistant — simple answers, real links"). 12 intents (video-editing, marketing-sales, planning, outcomes, recording, completion, ai-tools, branding, thumbnail-cover, content-review, partner-services, resources-help) with EN + Arabic (Egyptian-dialect) keyword sets, hamza/tatweel normalization, word-count scoring (highest wins). Every rule resolves to real rows: `LearningProgram` slugs, seeded `ResourceLibraryItem`s, seeded `ServiceType`s.
+- **Track-aware suggestions**: `pickProgram` — unlocked programs available; one's own-track program usable; BEGINNER sees ADVANCED programs as locked teasers (`availability:"locked"` badge); EXEMPT never receives foundational-program suggestions; `ensureActions` guarantees ≥1 action card per reply (never a dead end). Unmatched → graceful fallback (browse services + browse resources + `{supportEmail}`).
+- **Actions** (`src/actions/hub-assistant.ts`): `chatHubAssistant` (instructor session, `HUB_ASSISTANT` 12/60s rate limit, live-DB context incl. unlock computation, audit `hub.assistant.chat`); `getHubResources` / `getHubServices` browse views; `requestHubService` = the Phase 15/H6 wire-in (see Partner Services below) — creates a real `ServiceRequest` in `REQUESTED`.
+- **Surfaces**: `HubAssistant` component (`variant: "floating" | "page"`; typing indicator, suggestion chips, action cards). Routes: `/dashboard/instructor/hub/assistant` (page chat, primary doorway), `/hub/resources` (browse + `?item=` highlight), `/hub/services` (browse + `?type=` highlight + request stubs). Floating FAB mounted on hub landing, program overview, learn player, and instructor dashboard; Quick Actions entry "Ask the Hub Assistant".
+- **Data seeded** (`seedHubAssistantData` in `prisma/seed.ts`, idempotent): 4 partner profiles + 8 service types (Video Editing, Audio Enhancement, Thumbnail Design ×2, Marketing / Promo Package, Content Review, Translation / Localization, Course Cover Design); 5 resource categories + 7 items (Lesson Plan Template, Course Launch Checklist, Recording Setup Checklist, AI Tools Starter Guide, Marketing Your Course — Starter Guide, Pricing Your Course, Copyright & Licensing Guide).
+- **H5/H6 service-request flow BUILT**: assistant + services page submit a real request (see Partner Services below) — no more "coming soon" stub.
+
+### Demo track state (live DB)
+Seed + E2E: `instructor@lnkademy.com` → EXEMPT (5 published courses, backfilled), `hub-advanced@lnkademy.com` → ADVANCED, `hub-exempt@lnkademy.com` → EXEMPT (admin override, documented), `hub-beginner@` / `hub-test@lnkademy.com` → BEGINNER. Policy singleton: min 2 teaching years, prior teaching required, course creation required, 1 published course for exemption. Demo credentials for the three `hub-*` accounts are the passwords recorded in the E2E scripts under `/tmp/opencode` (not part of the documented demo set).
 
 ---
 
@@ -850,6 +880,34 @@ Referral commission uses the existing `REFERRAL` scope in `CommissionRule` (seed
 
 ### Anti-Abuse
 Admin dashboard shows a "Referral Anomaly" health indicator when any instructor has >10 referral-attributed enrollments from ≤2 distinct courses within a 1-hour window. Manual review (no auto-blocking), consistent with existing anomaly handling patterns.
+
+---
+
+## Partner Services (2026-08-07 15th) — H5 real requests + three-mode hand-off
+
+### Data model
+- Enums `PartnerIntegrationMode {API, MANUAL, DEEP_LINK}` + `PartnerHandoffStatus {PENDING, HANDED_OFF, FAILED}`.
+- `PartnerProfile` += `logoKey/logoUrl`, `contactMethods Json?`, `apiEndpointUrl`, `apiSharedSecret`, `categoriesServed String[]`, `slaText`, `averageTurnaroundDays`, `integrationMode`.
+- `ServiceType.partnerId` **removed** → M:N `PartnerServiceOffer` (`@@unique([partnerId, serviceTypeId])`, `isActive`, `sortOrder`); migration `20260807160000_partner_integrations` backfills 8 offers with deterministic md5 ids before the drop; fresh replay verified on `lnkademy_migtest`.
+- `ServiceRequest` += `integrationMode`, `handoffStatus`, `externalReferenceId`, `externalStatus`, `integrationDetail Json?`, `deepLinkTokenHash @unique`, `deepLinkExpiresAt`, `handledById/handledAt` (`@relation("ServiceRequestHandler")`), `deepLinkUrl` (H6 — persisted copyable deep link for the admin queue).
+- **H6 lifecycle** (migrations `20260807170000_service_request_lifecycle` + `20260807170001_service_request_deep_link_url`, applied + fresh-replay clean): `ServiceRequestStatus` = `REQUESTED → UNDER_REVIEW → SENT_TO_PARTNER → ACCEPTED → IN_PROGRESS → WAITING_FOR_CUSTOMER → COMPLETED → CLOSED` + terminal `REJECTED`/`CANCELLED`; old values renamed (`PENDING→REQUESTED`, `SCHEDULED→UNDER_REVIEW`) before new `ADD VALUE`s; default `REQUESTED`. State machine lives in `src/lib/services/service-request-state.ts` (`SERVICE_REQUEST_TRANSITIONS`, `getRejection`, `getAllowedTransitions` — the single source shared by service + actions + UI). Lifecycle service `src/lib/services/service-request-lifecycle.ts`: `createServiceRequest` (offer-verified → REQUESTED, **no dispatch**), `transitionServiceRequest` (validated in `$transaction`, per-status notifications, REJECTED requires note), `routeServiceRequestToPartner` (UNDER_REVIEW-only send; failure → stays UNDER_REVIEW + `FAILED` + lastError, retry = route again).
+
+### Integration layer (`src/lib/services/partner-integrations.ts` + `deep-link.ts`)
+- `PartnerIntegration { send(payload, ctx), poll?(ctx, referenceId) }`; `getPartnerIntegration(mode, deps)` is the only wire-in for the request flow and the admin test button.
+- API: HMAC-signed POST (`x-lnkademy-signature`), response `{referenceId, status}`, poll `GET /status/<ref>`; `MockPartnerApi` (`IntegrationHttpClient`) = zero-network test target.
+- MANUAL: `externalStatus: QUEUED_FOR_MANUAL_HANDLING`, nothing leaves the platform; ops marks handled in the admin queue.
+- DEEP_LINK: HMAC-SHA256 token (payload `{requestId, exp, nonce}`, `BETTER_AUTH_SECRET`, 7-day TTL, timing-safe compare); URL carries zero instructor data; row stores one-time `deepLinkTokenHash`; `/api/partner-deep-link/[token]` verifies signature+expiry+hash, resolves data server-side (HTML-escaped), first open → `HANDED_OFF` (idempotent) + audit.
+
+### Flow
+- `requestHubService(serviceTypeId, partnerId, message?)` — offer-verified real `ServiceRequest` created in **`REQUESTED`** (no dispatch; H6), audits `hub.service.request.create`, rate-limited; returns status/mode + handoff PENDING.
+- Dispatch is admin-reviewed: `reviewServiceRequest` (→ UNDER_REVIEW) then `routeServiceRequestToPartner` → `SENT_TO_PARTNER` + persists mode result (API `HANDED_OFF`+ref / DEEP_LINK hash+url+expiry / MANUAL queued `PENDING`); failure → stays UNDER_REVIEW + `FAILED` + `integrationDetail.lastError` (retry = route again). Audits `hub.service.request.route`.
+- `transitionServiceRequest` (changeLog + status atomically; REJECTED requires note; per-status `service_request_*` notifications to the instructor; audit `hub.service.request.transition`). Instructor `cancelMyServiceRequest` allowed only on own request in `REQUESTED`/`UNDER_REVIEW`.
+- Admin queue (`/dashboard/admin/service-requests`): filters (status/partner/service), Review + Route + mark-handled (requires SENT_TO_PARTNER) + poll (API) + transition menu from `getAllowedTransitions` + copyable deep link. Audit actions `hub.partner.*`, `hub.serviceType.*`, `hub.service.request.*`.
+- Admin registry: `/dashboard/admin/partner-services` (CRUD + logo upload via storage abstraction + integration test), `/dashboard/admin/service-types` (partner checkboxes + `syncOffers`). Both gated by `instructor.hub.manage` (same `ADMIN_PAGES` grant convention as instructor-hub-policy/programs).
+- Instructor UI: `/hub/services` (per-service partner picker + optional message + real submit; "submitted for review" confirmation — deep link appears in My Requests after dispatch), `/hub/requests` (localized status/handoff badges, partner, mode, last update, expected delivery, full history, cancel). Assistant service cards pass `partnerId` and reply with the real result.
+
+### Verification (2026-08-07)
+`tsc` exit 0; `CI=1 next build` GREEN; H6 37/37 lifecycle assertions via `tsx` (API full chain through `MockPartnerApi`, invalid/terminal edges, rejection-note rule, MANUAL PENDING w/o deep link/ref, failure→retryable→retry success, `SERVICE_NOT_OFFERED`, changeLog+notifications+audits), test rows cleaned; plus H5 15/15 integration checks (tokens: opaque/tamper/expiry/hash; API send+poll; manual queue; deep-link mint→verify→no PII); EN/AR parity 1800 keys each. `next lint` broken pre-existing.
 
 ---
 

@@ -166,6 +166,602 @@ async function recomputeBadgesFor(instructorId: string) {
   }
 }
 
+// ─── Instructor Success Hub: policy, track backfill, placeholder programs ──
+
+async function seedInstructorHub(superAdminId: string) {
+  const policy = await prisma.instructorHubPolicy.upsert({
+    where: { id: "singleton" },
+    update: {},
+    create: {
+      id: "singleton",
+      minYearsForAdvanced: 2,
+      priorTeachingRequiredForAdvanced: true,
+      courseCreationRequiredForAdvanced: true,
+      publishedCoursesForExempt: 1,
+      updatedById: superAdminId,
+    },
+  });
+  console.log("Instructor Hub policy seeded (singleton)");
+
+  const profiles = await prisma.instructorProfile.findMany({
+    where: { hubTrack: null },
+    select: { id: true, userId: true, experience: true },
+  });
+
+  for (const profile of profiles) {
+    const publishedCourses = await prisma.course.count({
+      where: { instructorId: profile.userId, status: "PUBLISHED" },
+    });
+
+    let track: "BEGINNER" | "ADVANCED" | "EXEMPT";
+    let reason: string;
+    if (publishedCourses >= policy.publishedCoursesForExempt) {
+      track = "EXEMPT";
+      reason = `Backfilled: ${publishedCourses} published course(s) >= exempt threshold ${policy.publishedCoursesForExempt}`;
+    } else if (profile.experience) {
+      track = "ADVANCED";
+      reason = "Backfilled: prior teaching experience recorded on profile";
+    } else {
+      track = "BEGINNER";
+      reason = "Backfilled: no recorded experience";
+    }
+
+    await prisma.instructorProfile.update({
+      where: { id: profile.id },
+      data: { hubTrack: track, hubTrackAssignedAt: new Date(), hubTrackReason: reason },
+    });
+  }
+  if (profiles.length > 0) {
+    console.log(`Instructor Hub track backfilled for ${profiles.length} existing instructor profile(s)`);
+  }
+
+  const programs = [
+    {
+      slug: "instructor-success-basics",
+      title: "Instructor Success Foundations",
+      description:
+        "Foundations for every new instructor: getting around the platform, building your first course, explaining clearly, and using AI tools well.",
+      track: "BEGINNER" as const,
+      status: "PUBLISHED" as const,
+      sortOrder: 0,
+      modules: [
+        {
+          title: "Getting Started on the Platform",
+          isExemptSkippable: true,
+          lessons: [
+            {
+              title: "Welcome to the Learning Center",
+              type: "TEXT" as const,
+              content:
+                "<h3>Where you are right now</h3><p>The Learning Center is lnkademy's internal training for instructors. Everything here is meant to be practical: read it, apply it, and come back when you need a refresher.</p><h3>How to use this program</h3><ul><li>Work through the lessons in order.</li><li>Lessons marked complete stay complete — progress is tracked per lesson.</li><li>Your track determines which programs are unlocked for you.</li></ul><p>This first module covers platform fundamentals. If your track already exempted you from it, it will be marked as skipped for you.</p>",
+            },
+            {
+              title: "Your Instructor Dashboard Tour",
+              type: "VIDEO" as const,
+              videoUrl: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
+              videoDurationSec: 120,
+              content:
+                "<p>Watch this short tour of the instructor dashboard. It shows where your courses, analytics, earnings and the Learning Center live.</p>",
+            },
+            {
+              title: "Understanding Your Track",
+              type: "TEXT" as const,
+              content:
+                "<h3>Beginner, Advanced and Exempt</h3><p>Your track reflects your experience at approval time. It decides which programs appear in your Learning Center.</p><ul><li><strong>Beginner</strong> — start with this program.</li><li><strong>Advanced</strong> — you already meet advanced thresholds, so advanced content is unlocked.</li><li><strong>Exempt</strong> — platform fundamentals are skipped; you go straight to advanced and tools content.</li></ul><p>As you complete your program, the next track's content unlocks.</p>",
+            },
+          ],
+        },
+        {
+          title: "Building Your First Course",
+          isExemptSkippable: false,
+          lessons: [
+            {
+              title: "Planning a Course Students Want",
+              type: "TEXT" as const,
+              content:
+                "<h3>Start with the outcome, not the outline</h3><p>A course students finish answers one clear question: <em>what will I be able to do at the end?</em> Write that sentence before you plan a single lesson.</p><ul><li>Name the real problem your students have.</li><li>Break it into the smallest useful skills.</li><li>Cut anything that does not serve the outcome.</li></ul><h3>Avoid the kitchen-sink course</h3><p>More topics is not more value. A focused course with ten excellent lessons beats a broad course with forty thin ones.</p>",
+            },
+            {
+              title: "Structuring Modules and Lessons",
+              type: "TEXT" as const,
+              content:
+                "<h3>Modules are chapters, lessons are scenes</h3><p>Each module should cover one major idea; each lesson should teach one thing you can demonstrate.</p><ul><li>3–5 modules per course is a good range.</li><li>5–10 minute lessons are easier to finish than 40-minute marathons.</li><li>Always put an example next to an explanation.</li></ul><p>When in doubt, ask: can a student finish this lesson during a coffee break?</p>",
+            },
+            {
+              title: "Writing Clear Learning Outcomes",
+              type: "TEXT" as const,
+              content:
+                "<h3>Outcomes are promises</h3><p>A learning outcome names the skill, the context, and the standard. Weak: <em>understand marketing</em>. Strong: <em>write a course description that converts in under 15 minutes</em>.</p><ul><li>Use action verbs: build, explain, troubleshoot, design.</li><li>One outcome per lesson keeps lessons focused.</li><li>Show the outcomes to students before they enroll — it sets the right expectation.</li></ul>",
+            },
+          ],
+        },
+        {
+          title: "Presenting and Explaining Clearly",
+          isExemptSkippable: false,
+          lessons: [
+            {
+              title: "Explain Like Your Students Are New",
+              type: "TEXT" as const,
+              content:
+                "<h3>Teach the person, not the slide</h3><p>New learners don't have your context. Introduce each idea with the minimum background needed — nothing less, nothing more.</p><ul><li>Define jargon the first time you use it.</li><li>Give one concrete example per abstract idea.</li><li>Pause at natural points: <em>let's check that you have this</em>.</li></ul><h3>The explain-apply-reflect loop</h3><p>Explain briefly, show a worked example, then set a small task. Reflection is where real learning happens.</p>",
+            },
+            {
+              title: "Voice, Pacing and Storytelling",
+              type: "TEXT" as const,
+              content:
+                "<h3>How you say it matters as much as what you say</h3><ul><li><strong>Pace</strong> — slow down for new ideas, speed up for reviews.</li><li><strong>Pauses</strong> — two silent seconds after a key point lets it land.</li><li><strong>Story</strong> — open with a problem a student would recognise, close by resolving it.</li></ul><h3>Record yourself once</h3><p>Listen back for filler words and flat sections. You don't need a studio voice — you need clear structure and warmth.</p>",
+            },
+          ],
+        },
+        {
+          title: "Using AI Tools in Your Teaching",
+          isExemptSkippable: false,
+          lessons: [
+            {
+              title: "Using AI to Draft and Polish Content",
+              type: "TEXT" as const,
+              content:
+                "<h3>AI is a co-writer, not the author</h3><p>Use AI to draft explanations, generate analogies, or tighten your prose — then make it yours. Your expertise is the part AI cannot provide.</p><ul><li>Ask for three alternative explanations of one concept, then keep the best.</li><li>Ask AI to find jargon you used without defining it.</li><li>Fact-check everything; AI can sound confident and be wrong.</li></ul><h3>A useful prompt</h3><p><em>Here is a concept I teach. Explain it to a beginner in two short paragraphs with one concrete example, using plain language.</em></p>",
+            },
+            {
+              title: "AI-Assisted Quizzes and Practice",
+              type: "TEXT" as const,
+              content:
+                "<h3>Practice makes completion</h3><p>Students who practice are students who finish. AI can generate quiz questions and scenarios quickly — review them before publishing.</p><ul><li>Generate questions from your lesson outcomes.</li><li>Prefer scenario questions: <em>a student reports X, what do you do?</em></li><li>Remove any question you wouldn't defend in a review.</li></ul>",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      slug: "advanced-teaching-mastery",
+      title: "Advanced Teaching Mastery",
+      description:
+        "For instructors ready to level up: professional video quality, a brand and marketing plan, and student retention that lifts completion rates.",
+      track: "ADVANCED" as const,
+      status: "PUBLISHED" as const,
+      sortOrder: 1,
+      modules: [
+        {
+          title: "Video Quality That Holds Attention",
+          isExemptSkippable: false,
+          lessons: [
+            {
+              title: "Lighting, Audio and Framing Basics",
+              type: "TEXT" as const,
+              content:
+                "<h3>Audio beats video</h3><p>Students forgive bad lighting far faster than bad sound. A cheap microphone is the highest-impact upgrade you can buy.</p><ul><li><strong>Audio</strong> — record close to a decent mic; keep background noise out.</li><li><strong>Light</strong> — light your face, not the wall; window light at an angle is a good start.</li><li><strong>Framing</strong> — eyes near the upper third of the frame, plenty of headroom.</li></ul>",
+            },
+            {
+              title: "Screen Recording That Looks Professional",
+              type: "TEXT" as const,
+              content:
+                "<h3>Record the screen, not your mess</h3><ul><li>Close notifications and unrelated tabs before you start.</li><li>Zoom the capture to the area that matters — don't record 4K to show a 200px button.</li><li>Cursor settings: enlarge and highlight so students can follow.</li><li>Do a 30-second test clip and check it before recording the whole lesson.</li></ul>",
+            },
+            {
+              title: "Editing for Pace",
+              type: "TEXT" as const,
+              content:
+                "<h3>Cut the thinking, keep the teaching</h3><p>Long silences, false starts and fumbled words are normal while recording — edit them out. Every cut should keep the lesson moving.</p><ul><li>Remove dead air and repeated words.</li><li>Keep genuine pauses; they help comprehension.</li><li>Add chapter markers for long lessons.</li></ul>",
+            },
+          ],
+        },
+        {
+          title: "Your Brand and Your Market",
+          isExemptSkippable: false,
+          lessons: [
+            {
+              title: "Personal Branding for Instructors",
+              type: "TEXT" as const,
+              content:
+                "<h3>Your name is a course asset</h3><p>A clear, consistent instructor brand helps students trust you before they click enroll.</p><ul><li>One line that says who you teach and what you get them.</li><li>Consistent name, photo and tone across your profile and lessons.</li><li>Share a short 'why I teach this' note on your profile.</li></ul>",
+            },
+            {
+              title: "Marketing Your Course Without Spam",
+              type: "TEXT" as const,
+              content:
+                "<h3>Marketing is teaching, louder</h3><p>The best course marketing is a sample of the teaching: a free lesson, a strong description, a student result.</p><ul><li>Write a description around outcomes and proof, not adjectives.</li><li>Offer a preview of your best lesson.</li><li>Collect and (with permission) share student wins.</li></ul>",
+            },
+          ],
+        },
+        {
+          title: "Student Success and Retention",
+          isExemptSkippable: false,
+          lessons: [
+            {
+              title: "Handling Student Questions and Feedback",
+              type: "TEXT" as const,
+              content:
+                "<h3>Fast, kind, useful</h3><p>Students who get a helpful answer feel seen — and they finish the course.</p><ul><li>Reply within 24–48 hours even if it's 'I'm on it'.</li><li>Answer the question, then add the two-sentence context that prevents the next one.</li><li>Treat negative feedback as a free usability test.</li></ul>",
+            },
+            {
+              title: "Improving Course Completion Rates",
+              type: "TEXT" as const,
+              content:
+                "<h3>Finishing is a design problem</h3><p>Students drop out when the path forward is unclear or the effort spikes.</p><ul><li>Keep lessons short and satisfying.</li><li>Tell students what's next at the end of each lesson.</li><li>Use practice and quizzes to convert passive watching into learning.</li><li>Review your drop-off points and shorten or rework them.</li></ul>",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      slug: "exempt-path-tools-networks",
+      title: "Exempt Path — Tools & Networks",
+      description:
+        "For exempt instructors: partner-delivered services, production tools, and the resource library. Content is being authored — coming soon.",
+      track: "EXEMPT" as const,
+      status: "DRAFT" as const,
+      sortOrder: 2,
+      modules: [
+        {
+          title: "Partner Network",
+          isExemptSkippable: false,
+          lessons: [
+            {
+              title: "Partner Services Overview",
+              type: "TEXT" as const,
+              content:
+                "<p>Preview: partner-delivered services for production, marketing and more. This program is still being authored — check back soon.</p>",
+            },
+            {
+              title: "Resource Library Orientation",
+              type: "TEXT" as const,
+              content:
+                "<p>Preview: templates, toolkits and guidance in the resource library. This program is still being authored — check back soon.</p>",
+            },
+          ],
+        },
+      ],
+    },
+  ];
+
+  for (const program of programs) {
+    const saved = await prisma.learningProgram.upsert({
+      where: { slug: program.slug },
+      update: {
+        title: program.title,
+        description: program.description,
+        track: program.track,
+        status: program.status,
+        sortOrder: program.sortOrder,
+      },
+      create: {
+        slug: program.slug,
+        title: program.title,
+        description: program.description,
+        track: program.track,
+        status: program.status,
+        sortOrder: program.sortOrder,
+      },
+    });
+
+    const existingModules = await prisma.learningModule.findMany({
+      where: { programId: saved.id },
+      include: { lessons: { select: { id: true, title: true } } },
+    });
+
+    for (let m = 0; m < program.modules.length; m++) {
+      const mod = program.modules[m];
+      const existingModule = existingModules.find((em) => em.title === mod.title);
+      const module =
+        existingModule ??
+        (await prisma.learningModule.create({
+          data: { programId: saved.id, title: mod.title, sortOrder: m, isExemptSkippable: mod.isExemptSkippable },
+        }));
+
+      if (existingModule) {
+        await prisma.learningModule.update({
+          where: { id: module.id },
+          data: { sortOrder: m, isExemptSkippable: mod.isExemptSkippable },
+        });
+      }
+
+      const existingLessons = existingModule?.lessons ?? [];
+
+      for (let l = 0; l < mod.lessons.length; l++) {
+        const lesson = mod.lessons[l];
+        const existingLesson = existingLessons.find((el) => el.title === lesson.title);
+        const data = {
+          title: lesson.title,
+          type: lesson.type,
+          content: lesson.content,
+          videoUrl: "videoUrl" in lesson ? (lesson.videoUrl ?? null) : null,
+          videoDurationSec:
+            "videoDurationSec" in lesson ? (lesson.videoDurationSec ?? null) : null,
+          sortOrder: l,
+        };
+        if (existingLesson) {
+          await prisma.learningLesson.update({ where: { id: existingLesson.id }, data });
+        } else {
+          await prisma.learningLesson.create({ data: { moduleId: module.id, ...data } });
+        }
+      }
+
+      const lessonIds = new Set(mod.lessons.map((l) => l.title));
+      const staleLessons = existingLessons.filter((el) => !lessonIds.has(el.title));
+      if (staleLessons.length > 0) {
+        await prisma.learningLesson.deleteMany({
+          where: { id: { in: staleLessons.map((sl) => sl.id) } },
+        });
+      }
+    }
+
+    const moduleIds = new Set(program.modules.map((m) => m.title));
+    const staleModules = existingModules.filter((em) => !moduleIds.has(em.title));
+    if (staleModules.length > 0) {
+      await prisma.learningModule.deleteMany({
+        where: { id: { in: staleModules.map((sm) => sm.id) } },
+      });
+    }
+  }
+  console.log(`Instructor Hub Learning Center programs authored (${programs.length})`);
+}
+
+async function seedHubAssistantData() {
+  const partners = [
+    {
+      name: "ProCut Studio",
+      description: "Professional video post-production for course creators.",
+      websiteUrl: "https://lnkademy.com/partners/procut",
+      contactName: "Rana Mostafa",
+      contactEmail: "procut@lnkademy.com",
+      categoriesServed: ["recording", "video", "production"],
+      slaText: "First cut within 3 business days of receiving raw footage.",
+      averageTurnaroundDays: 5,
+      integrationMode: "MANUAL" as const,
+      apiEndpointUrl: undefined,
+      apiSharedSecret: undefined,
+      services: [
+        { name: "Video Editing", description: "Full lesson edits with pacing fixes, captions and b-roll.", pricingInfo: "From $40 per lesson", deliveryNote: "3–5 business days" },
+        { name: "Audio Enhancement", description: "Noise removal, levelling and final mastering for your recordings.", pricingInfo: "From $15 per lesson", deliveryNote: "1–2 business days" },
+      ],
+    },
+    {
+      name: "BrandBloom Agency",
+      description: "Thumbnails and launch marketing that get your course noticed.",
+      websiteUrl: "https://lnkademy.com/partners/brandbloom",
+      contactName: "Omar Hamed",
+      contactEmail: "brandbloom@lnkademy.com",
+      categoriesServed: ["design", "marketing", "launch"],
+      slaText: "First draft delivered within 2 business days of a signed brief.",
+      averageTurnaroundDays: 3,
+      integrationMode: "DEEP_LINK" as const,
+      apiEndpointUrl: undefined,
+      apiSharedSecret: undefined,
+      services: [
+        { name: "Thumbnail Design", description: "Custom thumbnails sized for every placement on the platform.", pricingInfo: "$25 per thumbnail", deliveryNote: "48 hours" },
+        { name: "Marketing / Promo Package", description: "Launch checklist, social copy and promo assets for your course.", pricingInfo: "From $120 per launch", deliveryNote: "5–7 business days" },
+      ],
+    },
+    {
+      name: "ClearReview Co.",
+      description: "Independent course quality reviews and localization support.",
+      websiteUrl: "https://lnkademy.com/partners/clearreview",
+      contactName: "Salma Eid",
+      contactEmail: "clearreview@lnkademy.com",
+      categoriesServed: ["review", "quality", "localization"],
+      slaText: "Review report within 2 business days of upload.",
+      averageTurnaroundDays: 2,
+      integrationMode: "MANUAL" as const,
+      apiEndpointUrl: undefined,
+      apiSharedSecret: undefined,
+      services: [
+        { name: "Content Review", description: "Pre-publish review against platform quality standards and clear outcomes.", pricingInfo: "$25 per review", deliveryNote: "2 business days" },
+        { name: "Translation / Localization", description: "Course audio scripts and subtitles translated between Arabic and English.", pricingInfo: "From $0.08/word", deliveryNote: "Per project" },
+      ],
+    },
+    {
+      name: "PixelPerfect Media",
+      description: "Design studio for course covers, banners and social graphics.",
+      websiteUrl: "https://lnkademy.com/partners/pixelperfect",
+      contactName: "Laila Nour",
+      contactEmail: "pixelperfect@lnkademy.com",
+      categoriesServed: ["design", "branding", "graphics"],
+      slaText: "Final assets within 4 business days; one revision round included.",
+      averageTurnaroundDays: 4,
+      integrationMode: "MANUAL" as const,
+      apiEndpointUrl: undefined,
+      apiSharedSecret: undefined,
+      services: [
+        { name: "Thumbnail Design", description: "Premium thumbnail design with a dedicated revision round.", pricingInfo: "$35 per thumbnail", deliveryNote: "72 hours" },
+        { name: "Course Cover Design", description: "Hero banners and course listing artwork.", pricingInfo: "$60 per set", deliveryNote: "4 business days" },
+      ],
+    },
+    {
+      name: "QuickForge Automation",
+      description: "Automated subtitling and transcription through the QuickForge API.",
+      websiteUrl: "https://lnkademy.com/partners/quickforge",
+      contactName: "API Support",
+      contactEmail: "api@quickforge.example.com",
+      categoriesServed: ["automation", "subtitles", "transcription"],
+      slaText: "Requests are auto-acknowledged by the API; status is pollable by reference id.",
+      averageTurnaroundDays: 2,
+      integrationMode: "API" as const,
+      apiEndpointUrl: "http://localhost:9999/api/lnkademy/handoff",
+      apiSharedSecret: "seed-api-shared-secret",
+      services: [
+        { name: "Subtitles & Captions", description: "Automatic subtitle generation in English and Arabic, delivered via API.", pricingInfo: "From $0.05/word", deliveryNote: "24–48 hours" },
+        { name: "Transcription", description: "Accurate lesson transcription with speaker labels, delivered via API.", pricingInfo: "From $0.10/min", deliveryNote: "24 hours" },
+      ],
+    },
+  ];
+
+  const partnerId = (name: string) =>
+    `seed-partner-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+
+  const serviceSlug = (partnerName: string, serviceName: string) =>
+    `${partnerName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}-${serviceName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+
+  for (const partner of partners) {
+    const savedPartner = await prisma.partnerProfile.upsert({
+      where: { id: partnerId(partner.name) },
+      update: {
+        name: partner.name,
+        description: partner.description,
+        websiteUrl: partner.websiteUrl,
+        contactName: partner.contactName,
+        contactEmail: partner.contactEmail,
+        categoriesServed: partner.categoriesServed,
+        slaText: partner.slaText,
+        averageTurnaroundDays: partner.averageTurnaroundDays,
+        integrationMode: partner.integrationMode,
+        apiEndpointUrl: partner.apiEndpointUrl ?? null,
+        apiSharedSecret: partner.apiSharedSecret ?? null,
+        isActive: true,
+      },
+      create: {
+        id: partnerId(partner.name),
+        name: partner.name,
+        description: partner.description,
+        websiteUrl: partner.websiteUrl,
+        contactName: partner.contactName,
+        contactEmail: partner.contactEmail,
+        categoriesServed: partner.categoriesServed,
+        slaText: partner.slaText,
+        averageTurnaroundDays: partner.averageTurnaroundDays,
+        integrationMode: partner.integrationMode,
+        apiEndpointUrl: partner.apiEndpointUrl ?? null,
+        apiSharedSecret: partner.apiSharedSecret ?? null,
+        isActive: true,
+      },
+    });
+
+    // Match pre-existing seeded services by name within this partner's offers
+    // (older rows carry cuid ids), otherwise fall back to a deterministic id.
+    const existingServices = await prisma.partnerServiceOffer.findMany({
+      where: { partnerId: savedPartner.id },
+      include: { serviceType: true },
+    });
+    const serviceByTitle = new Map<string, { id: string; name: string }>();
+    for (const offer of existingServices) {
+      serviceByTitle.set(offer.serviceType.name, offer.serviceType);
+    }
+
+    for (const svc of partner.services) {
+      const existing = serviceByTitle.get(svc.name);
+      const id = existing?.id ?? `seed-service-${serviceSlug(partner.name, svc.name)}`;
+      const data = {
+        name: svc.name,
+        description: svc.description,
+        pricingInfo: svc.pricingInfo,
+        deliveryNote: svc.deliveryNote,
+        isActive: true,
+      };
+      await prisma.serviceType.upsert({
+        where: { id },
+        update: data,
+        create: { id, ...data },
+      });
+      await prisma.partnerServiceOffer.upsert({
+        where: { partnerId_serviceTypeId: { partnerId: savedPartner.id, serviceTypeId: id } },
+        update: { isActive: true },
+        create: {
+          id: `seed-offer-${serviceSlug(partner.name, svc.name)}`,
+          partnerId: savedPartner.id,
+          serviceTypeId: id,
+          isActive: true,
+          sortOrder: 0,
+        },
+      });
+    }
+  }
+  console.log(`Partner profiles and service types seeded (${partners.length} partners)`);
+
+  const categories = [
+    { slug: "planning-templates", name: "Planning & Templates", sortOrder: 0 },
+    { slug: "recording-production", name: "Recording & Production", sortOrder: 1 },
+    { slug: "marketing-growth", name: "Marketing & Growth", sortOrder: 2 },
+    { slug: "tools-ai", name: "Tools & AI", sortOrder: 3 },
+    { slug: "policies-compliance", name: "Policies & Compliance", sortOrder: 4 },
+  ];
+
+  const savedCategories: Record<string, string> = {};
+  for (const cat of categories) {
+    const saved = await prisma.resourceLibraryCategory.upsert({
+      where: { slug: cat.slug },
+      update: { name: cat.name, sortOrder: cat.sortOrder },
+      create: cat,
+    });
+    savedCategories[cat.slug] = saved.id;
+  }
+
+  const items = [
+    {
+      title: "Lesson Plan Template",
+      category: "planning-templates",
+      itemType: "TEMPLATE" as const,
+      description: "A fill-in-the-blank template to map every lesson: outcome, hook, demonstration, practice and recap.",
+      tags: ["template", "plan", "lesson", "structure"],
+    },
+    {
+      title: "Course Launch Checklist",
+      category: "planning-templates",
+      itemType: "TEMPLATE" as const,
+      description: "Everything to check before going live — pricing, preview lesson, captions and listing quality.",
+      tags: ["launch", "checklist", "publish", "preview"],
+    },
+    {
+      title: "Recording Setup Checklist",
+      category: "recording-production",
+      itemType: "TEMPLATE" as const,
+      description: "Lighting, audio and framing basics to run through before every recording session.",
+      tags: ["recording", "lighting", "audio", "microphone", "framing"],
+    },
+    {
+      title: "AI Tools Starter Guide",
+      category: "tools-ai",
+      itemType: "DOCUMENT" as const,
+      description: "A practical starter guide to drafting scripts, polishing content and building quizzes with AI.",
+      tags: ["ai", "tools", "draft", "quiz", "content"],
+    },
+    {
+      title: "Marketing Your Course — Starter Guide",
+      category: "marketing-growth",
+      itemType: "DOCUMENT" as const,
+      description: "How to attract your first students honestly: social posts, preview content and community basics.",
+      tags: ["marketing", "promo", "sales", "students", "social"],
+    },
+    {
+      title: "Pricing Your Course",
+      category: "marketing-growth",
+      itemType: "DOCUMENT" as const,
+      description: "A simple framework for setting a fair price that matches the value and effort of your course.",
+      tags: ["pricing", "price", "money", "value"],
+    },
+    {
+      title: "Copyright & Licensing Guide",
+      category: "policies-compliance",
+      itemType: "DOCUMENT" as const,
+      description: "What you can and cannot use in your lessons, and how to license assets safely.",
+      tags: ["copyright", "license", "music", "assets", "legal"],
+    },
+  ];
+
+  for (const item of items) {
+    await prisma.resourceLibraryItem.upsert({
+      where: { id: `seed-resource-${item.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}` },
+      update: {
+        title: item.title,
+        description: item.description,
+        categoryId: savedCategories[item.category],
+        itemType: item.itemType,
+        tags: item.tags,
+        isActive: true,
+      },
+      create: {
+        id: `seed-resource-${item.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`,
+        title: item.title,
+        description: item.description,
+        categoryId: savedCategories[item.category],
+        itemType: item.itemType,
+        tags: item.tags,
+        isActive: true,
+      },
+    });
+  }
+  console.log(`Resource library seeded (${items.length} items across ${categories.length} categories)`);
+}
+
 async function main() {
   console.log("Seeding database...");
 
@@ -269,6 +865,9 @@ async function main() {
 
   await recomputeBadgesFor(demoInstructor.id);
   console.log(`Demo instructor badges recomputed`);
+
+  await seedInstructorHub(superAdmin.id);
+  await seedHubAssistantData();
 
   const defaultLayout = PLATFORM_SETTINGS.find(s => s.key === "default_homepage_layout")?.value ?? "[]";
 

@@ -2,6 +2,116 @@
 
 ---
 
+## 2026-08-07 (Service Request Lifecycle — H6)
+
+### Phase
+Service Request Lifecycle (H6) — an explicit, admin-reviewed state machine for partner service requests, replacing the H5 dispatch-on-submit flow with a canonical status chain and full change history
+
+### Type
+Feature phase on top of Partner Services (Phase 15). Introduces the canonical `REQUESTED → UNDER_REVIEW → SENT_TO_PARTNER → ACCEPTED → IN_PROGRESS → WAITING_FOR_CUSTOMER → COMPLETED → CLOSED` chain (plus terminal `REJECTED`/`CANCELLED`) as a single validated transition table, moves dispatch behind an admin Review → Route step, adds per-transition notifications and full history, and upgrades both admin and instructor UIs (filters, review/route/advance, tracking + expected delivery + cancel).
+
+### Changes
+- **Schema** (migrations `20260807170000_service_request_lifecycle` + `20260807170001_service_request_deep_link_url`, both applied + fresh-replay verified on `lnkademy_migtest`): `ServiceRequestStatus` enum replaced with the 10-value chain (`PENDING→REQUESTED`, `SCHEDULED→UNDER_REVIEW` renames **before** new `ADD VALUE`s; default now `@default(REQUESTED)`); `ServiceRequest` += `deepLinkUrl` for copyable admin deep links.
+- **State machine** (`src/lib/services/service-request-state.ts`, new, pure): `SERVICE_REQUEST_STATUSES` / `SERVICE_REQUEST_STATUS_FLOW` / `SERVICE_REQUEST_TERMINAL_STATUSES` / `SERVICE_REQUEST_TRANSITIONS` (explicit edges), `getRejection` (`UNKNOWN_CURRENT`/`INVALID_TRANSITION`/`TERMINAL`), `isValidServiceRequestTransition`, `getAllowedTransitions`. Single source of truth shared by service + actions + UI.
+- **Lifecycle service** (`src/lib/services/service-request-lifecycle.ts`, new): `createServiceRequest` (offer-verified → REQUESTED, initial changeLog, instructor+admin notifications, audit `hub.service.request.create`, **no dispatch**); `transitionServiceRequest` (validated in `$transaction`, per-status notification map, audit `hub.service.request.transition`, REJECTED requires note); `routeServiceRequestToPartner` (UNDER_REVIEW-only; success → SENT_TO_PARTNER + API `HANDED_OFF`+ref / DEEP_LINK hash+url+expiry / MANUAL queued `PENDING`; failure → stays UNDER_REVIEW + `FAILED` + `integrationDetail.lastError` so retry = route again; audit `hub.service.request.route`). `notifyUser` = in-app `Notification` row + transport (ConsoleLog), transport failures never fail the lifecycle.
+- **NotificationType** union (`src/lib/services/notification.ts`) += 10 `service_request_*` types (submitted/under_review/sent_to_partner/accepted/in_progress/waiting_for_customer/completed/closed/rejected/cancelled).
+- **Actions** (`src/actions/hub-assistant.ts`): `requestHubService` creates only (REQUESTED; returns status/mode/handoff PENDING, no deepLink at submit); new `cancelMyServiceRequest` (own request, REQUESTED|UNDER_REVIEW only); `getMyServiceRequests` extended (partnerSlaText, updatedAt, expectedDeliveryAt, full changeLog with changedByName). (`src/actions/partner-services.ts`): `getServiceRequestQueue(filters)` (status/partnerId/serviceTypeId, "ALL" sentinel); `reviewServiceRequest`; `routeServiceRequestToPartnerAction` (returns {ok, deepLink}); `advanceServiceRequestStatus` (SENT_TO_PARTNER rejected → ROUTE_REQUIRED); `markServiceRequestHandled` requires SENT_TO_PARTNER (else NOT_ROUTED). `updateServiceRequestStatus` + `retryServiceRequestHandoff` removed.
+- **UI**: `/dashboard/admin/service-requests` — status/partner/service filters, Review + Route (incl. retry after FAILED) + mark-handled + poll + transition menu from `getAllowedTransitions` (no duplicated table), copyable deep link, full history timeline; `/dashboard/instructor/hub/requests` — localized status/handoff badges, partner, mode, last update, expected delivery, message, full status history, cancel (REQUESTED/UNDER_REVIEW); `/hub/services` + assistant confirmations updated to "submitted for review" (deep link surfaces in My Requests after dispatch).
+- **Seed** (`prisma/seed.ts`): new `QuickForge Automation` partner in **API** mode (`apiEndpointUrl: http://localhost:9999/api/lnkademy/handoff`, `apiSharedSecret: seed-api-shared-secret`) with 2 service types (Subtitles & Captions, Transcription) — the demo partner for the mock-API route; existing partners upsert now also writes `apiEndpointUrl`/`apiSharedSecret`. Idempotent.
+- **i18n** (`messages/{en,ar}/common.json`): `partnerAdmin.requests.*` status labels for the new chain + filter/review/route/deep-link labels; `instructorHub.requests.status.*` (10 keys) + createdOn/lastUpdate/expectedDelivery/cancel/cancelNotePlaceholder/history/historyEmpty; `instructorHub.services.requestUnderReview`. EN/AR parity re-verified (1800 keys each).
+
+### Verified
+`npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN. 37/37 lifecycle assertions via `tsx` against the live DB (full API chain through `MockPartnerApi`, invalid/terminal-edge rejection, rejection-note rule, MANUAL stays PENDING without deep link/ref, route failure → retryable UNDER_REVIEW + FAILED + lastError then success on retry, offer mismatch `SERVICE_NOT_OFFERED`, changeLog + notifications + audit trail asserted). Both migrations applied to main + fresh `lnkademy_migtest` replay clean. EN/AR parity 1800 = 1800. `next lint` still broken pre-existing; tsc + build are the gates.
+
+---
+
+### Phase
+Partner Services (Phase 15) — real service requests with a three-mode partner hand-off (API push / manual relay / signed deep link), plus a full admin registry for partners, the service catalog, and the hand-off queue
+
+### Type
+Feature phase on top of the Hub Assistant (Phase 14). Replaces the `COMING_SOON` request stub with a real `ServiceRequest` lifecycle, turns the partner catalog into a proper M:N `ServiceType ↔ PartnerProfile` registry, and ships the admin management UI. Explicitly ships a **swappable integration interface** so pointing at a real partner API later needs only a profile update.
+
+### Changes
+- **Schema** (`prisma/schema.prisma` + migration `20260807160000_partner_integrations`): new enums `PartnerIntegrationMode` (API/MANUAL/DEEP_LINK) + `PartnerHandoffStatus` (PENDING/HANDED_OFF/FAILED); `PartnerProfile` += logo, contact methods, API endpoint/secret, categories, SLA, turnaround, integration mode; `ServiceType.partnerId` dropped in favor of M:N `PartnerServiceOffer`; `ServiceRequest` += integration fields, deep-link token hash/expiry, handled-by/at.
+- **Integration layer** (`src/lib/services/partner-integrations.ts`, new): `PartnerIntegration` interface + `ApiPartnerIntegration` (HMAC-signed POST + poll), `ManualPartnerIntegration` (queued for ops), `DeepLinkPartnerIntegration` (signed token via `src/lib/services/deep-link.ts` — HMAC-SHA256, `BETTER_AUTH_SECRET`, 7-day TTL, opaque token in URL, hash-bound per request), `getPartnerIntegration` factory, `MockPartnerApi` for zero-network tests.
+- **Actions** (`src/actions/hub-assistant.ts`): `requestHubService(serviceTypeId, partnerId, message?)` now creates a real request (offer-verified), hands off via the factory, persists result, audits; `getHubServices` exposes each service's active partners; new `getMyServiceRequests()`.
+- **Admin** (`src/actions/partner-services.ts`, new, `instructor.hub.manage` + `hubAdmin:*` rate limit, all audited): partner CRUD + logo upload via storage abstraction + integration test; ServiceType CRUD with `syncOffers`; request queue + status transitions (changeLog in `$transaction`, REJECTED requires note) + mark-handled (MANUAL) + retry/poll (API).
+- **Routes/UI**: `/api/partner-deep-link/[token]` public hand-off page (server-side data resolution, first-open marks HANDED_OFF, no URL param echo); `/dashboard/admin/partner-services`, `/dashboard/admin/service-types`, `/dashboard/admin/service-requests`; `/dashboard/instructor/hub/services` (partner picker + message + deep-link confirmation), `/dashboard/instructor/hub/requests` (My Requests). Sidebar + `ADMIN_PAGES` entries added.
+- **i18n** (`messages/{en,ar}/common.json`): `partnerAdmin.*` (partners/serviceTypes/requests), `instructorHub.requests.*`, `instructorHub.services.*` extension, assistant request-result messages, nav labels. EN/AR parity verified (1776 keys each).
+- **Data note**: earlier uncommitted `messages/*` i18n was accidentally reverted mid-session via `git checkout`; fully recovered from the `.next` build-cache chunk and re-applied (verified parity + no drift from HEAD beyond the intended additions).
+
+### Verified
+`npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (all new admin/requests + deep-link API routes listed). 15/15 integration checks via `tsx` (opaque/tampered/expired tokens, hash stability, API send/poll through `MockPartnerApi`, manual queue, deep-link mint→verify, no PII in URL). Live-DB smoke test created+handed-off+cleaned a real `ServiceRequest` against a seeded offer (relations resolve, changeLog written). EN/AR parity 1776=1776. `next lint` still broken pre-existing; tsc + build are the gates.
+
+---
+
+## 2026-08-07 (Hub Assistant)
+
+### Phase
+Hub Assistant (Phase 14) — a persistent, chat-style "I need help" entry point for the Instructor Success Hub, powered by an honest rule-based router that always points at real platform data
+
+### Type
+Feature phase on top of the Learning Center (Phase 13). Adds the primary help doorway the Hub was missing: a chat assistant UI (floating FAB + dedicated page) driven by a deterministic keyword router with 12 intents (EN + Arabic), real partner-services and resource-library data to route to, and two browse pages. Explicitly **not** an LLM — the assistant labels itself as rule-based and never fabricates suggestions.
+
+### Changes
+- **Service** (`src/lib/services/hub-assistant.ts`, new): `routeHubHelpRequest(text, ctx)` — pure keyword router, 12 intent rules (video-editing, marketing-sales, planning, outcomes, recording, completion, ai-tools, branding, thumbnail-cover, content-review, partner-services, resources-help) each mapping to real programs/resources/service types; Arabic keyword sets with hamza/tatweel normalization; score = sum of matched keyword word-counts, highest wins; track-gated `pickProgram` (unlocked → available, BEGINNER gets ADVANCED as locked teaser, EXEMPT skips BEGINNER programs); `ensureActions` guarantees ≥1 action card; unmatched → fallback with browse cards + support email.
+- **Seed** (`prisma/seed.ts`): new idempotent `seedHubAssistantData()` — 4 partner profiles (ProCut Studio, BrandBloom Agency, ClearReview Co., PixelPerfect Media), 8 service types (Video Editing, Audio Enhancement, Thumbnail Design ×2, Marketing / Promo Package, Content Review, Translation / Localization, Course Cover Design), 5 resource categories, 7 resource items (Lesson Plan Template, Course Launch Checklist, Recording Setup Checklist, AI Tools Starter Guide, Marketing Your Course — Starter Guide, Pricing Your Course, Copyright & Licensing Guide). Deterministic ids; re-run safe (verified: no duplicates).
+- **Actions** (`src/actions/hub-assistant.ts`, new): `chatHubAssistant` (instructor session, `HUB_ASSISTANT` rate limit 12/60s, builds live-DB context incl. unlock computation, audits `hub.assistant.chat`); `getHubResources`/`getHubServices` browse views; `requestHubService` — **H5 stub** that validates the service type and returns `{ ok: true, status: "COMING_SOON" }` (audited `hub.service.request.stub`) instead of fabricating a `ServiceRequest`.
+- **UI** (`src/components/hub/hub-assistant.tsx`, new): `HubAssistant` with `variant: "floating" | "page"` — typing indicator, welcome suggestion chips, reset, per-action cards (program with locked/coming-soon badge, resource, service with honest "coming soon" request hand-off, browse-services/resources).
+- **Routes** (new): `/dashboard/instructor/hub/assistant` (page-variant chat, primary doorway), `/dashboard/instructor/hub/resources` (browse + `?item=` highlight), `/dashboard/instructor/hub/services` (browse + `?type=` highlight + request stubs).
+- **Wiring**: floating FAB mounted on hub landing, program overview `[slug]`, `HubPlayer` learn page, and the instructor dashboard; dashboard Quick Actions gains "Ask the Hub Assistant"; hub landing Partner Services / Resource Library placeholder cards are now real links to the new browse pages.
+- **i18n** (`messages/{en,ar}/common.json`): `instructorHub.assistant.*` (all intent texts + honest caveat + suggestions), `instructorHub.resources.*`, `instructorHub.services.*`, `dashboard.instructor.askAssistant`.
+- **Rate limit** (`src/lib/rate-limit.ts`): `RATE_LIMITS.HUB_ASSISTANT` added.
+
+### Verified
+`npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (new routes listed as dynamic). Live-DB routing test via `tsx` across EXEMPT / BEGINNER / hub-exempt demo users: all 12 sample intents + 5 Arabic samples route to real rows; availability correct per track (BEGINNER → advanced programs appear as locked teasers; EXEMPT → no foundational-program suggestions; unmatched → graceful browse fallback, never empty). Seed rerun idempotent (4 partners / 8 services / 5 categories / 7 items). New routes auth-gate 307 → sign-in. Note: `npm run lint` (`next lint`) is broken pre-existing in this repo ("no such directory: lint"); `tsc` + `next build` are the gates. No Chrome CDP on 9222 this session → UI verified at action/logic + type + build level rather than end-to-end.
+
+---
+
+## 2026-08-07
+
+### Phase
+Learning Center (Phase 13) — authored instructor-training programs with track-based unlock/coming-soon gating, admin preview-while-locked, admin program/module/lesson CRUD + lock toggle, and rigorous per-lesson progress (`InstructorHubProgress`)
+
+### Type
+Feature phase on top of the Instructor Success Hub (Phase 12). Turns the Hub's program seeds into a real, editable Learning Center: authored multi-module/multi-lesson programs (written to `LearningProgram`, not `Course`), a status model where `DRAFT` = coming-soon and `PUBLISHED` = available-once-unlocked, admins can preview locked/coming-soon programs, and every lesson accumulates watched duration with the same anti-cheat discipline as the Marketplace video player. EXEMPT-track instructors automatically skip exempt-skippable modules (`SKIPPED` rows are persisted defensively; excluded from required counts).
+
+### Changes
+- **Schema** (single migration `20260807150558_learning_center`, applied): `HubProgressState` += `SKIPPED`; `LearningModule` += `isExemptSkippable Boolean @default(false)` + `@@index([programId])`; `InstructorHubProgress` += `watchedDurationSec Float @default(0)`, `lastPingAt DateTime @default(now())`, `skippedAt DateTime?`.
+- **Seed** (`prisma/seed.ts`): `seedInstructorHub` rewritten to be idempotent **and** deterministic — upserts program/module/lesson by slug/title, updates fields, deletes stale modules/lessons. Authored live content: `instructor-success-basics` (BEGINNER, PUBLISHED, 4 modules / 10 lessons incl. 1 video, first module `isExemptSkippable`), `advanced-teaching-mastery` (ADVANCED, PUBLISHED, 3 modules / 7 lessons), `exempt-path-tools-networks` (EXEMPT, **DRAFT** → coming-soon demo, 2 lessons). Re-run is safe.
+- **Validations** (`src/lib/validations/learning-center.ts`): zod schemas for program/module/lesson CRUD + `hubWatchPingSchema`/`hubMarkCompleteSchema`.
+- **Services** (`src/lib/services/learning-center.ts`): `TRACK_RANK`, `computeUnlockedTracks` (BEGINNER unlocks ADVANCED on program completion; EXEMPT = EXEMPT+ADVANCED, foundational skipped), `summarizeProgramCompletion` (SKIPPED counts toward completion; exempt-skippable modules excluded from required counts for EXEMPT), `isExemptSkippedForUser`, `isLessonDone`.
+- **Actions** (`src/actions/learning-center.ts`, new): `getInstructorHubLanding` (moved out of `src/actions/instructor.ts`) with per-program `availability` (`available`/`comingSoon`/`locked`) + `previewable`; `getLearningProgram` (gating LOCKED/COMING_SOON, admin preview bypass, EXEMPT skip sync); `recordHubWatchPing` (same anti-cheat as Marketplace: only accumulated delta ≤ 50% of duration counts, threshold setting `lesson_completion_threshold` default 80); `markHubLessonComplete` (manual override); `getHubLessonProgress`; admin CRUD (`create/update/delete LearningProgram/Module/Lesson`, `getLearningProgramForEdit`, `getAdminHubPrograms`) + `setLearningProgramStatus` (lock toggle) — all permission-gated `instructor.hub.manage`, audited (`hub.*` actions).
+- **Instructor UI**: `/dashboard/instructor/hub` rewritten for the new data shape (track + policy card, available/coming-soon/locked program grids, progress bars); `/dashboard/instructor/hub/[slug]` program overview (locked/coming-soon gates, admin preview banner, module tree with skip badges, start/continue); `/dashboard/instructor/hub/learn/[slug]` + `src/components/learning/hub-player.tsx` lesson player (video with 10s anti-cheat ping, text content, mark-complete, module/lesson sidebar hiding skipped lessons).
+- **Admin UI**: `/dashboard/admin/instructor-hub-programs` (list, publish/lock status toggle, delete w/ confirm), `/…/new` (create form), `/…/[id]` (full builder: program fields + module CRUD + inline lesson CRUD, exempt-skippable toggle per module). Nav entry added to sidebar (`instructor.hub.manage`); `nav.instructorHubPrograms` + new `instructorHub`/`instructorHubAdmin` keys in `messages/{en,ar}/common.json`.
+- **Bug fixed during verification**: `summarizeProgramCompletion` only excluded *optional* lessons of exempt-skippable modules for EXEMPT users while still counting *required* ones (reported `requiredLessons: 10` for the BEGINNER program instead of 7). Fixed to exclude the whole exempt-skippable module; verified against live DB.
+
+### Verified
+`npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (new routes: `/[locale]/dashboard/admin/instructor-hub-programs{,/new,/ [id]}`, `/[locale]/dashboard/instructor/hub/{,[slug],learn/[slug]}`). Live DB audit: 3 programs / 8 modules / 19 lessons (1 VIDEO + 18 TEXT) via deterministic seed; policy singleton intact; 8 tracked instructors; `InstructorHubProgress` empty pre-use. Pure-logic integration run against live DB (`tsx`): BEGINNER unlocks only BEGINNER until completion; ADVANCED unlocks only ADVANCED; EXEMPT unlocks EXEMPT+ADVANCED and is excluded from the 3-lesson exempt-skippable module (required 7 after fix); `isLessonDone(SKIPPED)` true. Unauthenticated route checks return 307 → sign-in (auth gate wired). No Chrome CDP on 9222 this session, so player/UI behavior was verified at the action/logic + type + build level rather than end-to-end.
+
+---
+
+## 2026-08-05 (13th)
+
+### Phase
+Instructor Success Hub (Phase 12) — policy-driven instructor track assignment, structured intake, admin policy management, and the instructor Hub landing page
+
+### Type
+Feature phase. Introduces the full data model (Prisma schema + migrations), a policy-driven track-assignment engine (EXEMPT → ADVANCED → BEGINNER), an intake form on the apply flow, an admin policy + review-override surface, and a Hub landing page. Out of scope (deferred to later prompts): lesson content ingestion, AI assistant, partner-service request UI, resource-library UI, progress visualization.
+
+### Changes
+- **Schema** (`prisma/schema.prisma`): new enums `InstructorHubTrack`, `LearningProgramStatus`, `HubLessonType`, `HubProgressState`, `ServiceRequestStatus`, `ResourceLibraryItemType`; new models `LearningProgram`/`LearningModule`/`LearningLesson`, `InstructorHubProgress` (lesson-level, `@@unique([userId, lessonId])`), `InstructorHubPolicy` (singleton `id "singleton"`), `PartnerProfile`/`ServiceType`/`ServiceRequest`/`ServiceRequestChangeLog`, `ResourceLibraryCategory`/`ResourceLibraryItem`/`ResourceProgramLink`; `InstructorProfile` gains `hubTrack`/`hubTrackAssignedAt`/`hubTrackAssignedById`/`hubTrackReason` (+`@@index([hubTrack])`); `User` back-relations. Applied via migrations `20260805104326_instructor_hub` + follow-up `20260805104429_instructor_hub_progress_refine`; `prisma migrate diff` clean vs live DB. Pre-existing drift (unrelated to the Hub: `User.isSystem`, StudyReminder `icsToken`, SitePage locale/slug unique) recorded-as-applied via `20260805000000_reconcile_schema_drift` (replay verified against an empty shadow DB).
+- **Track assignment engine** (`src/lib/services/instructor-hub.ts`): `getOrCreateHubPolicy()` (singleton, admin-configurable thresholds) + `computeHubTrack()` — EXEMPT (published courses ≥ policy threshold) → ADVANCED (teaching years ≥ min AND course creation, each toggleable) → BEGINNER. Assignment persisted on `InstructorProfile` with reason + assigning admin.
+- **Intake** (`src/actions/instructor.ts`, `src/lib/validations/instructor.ts`): `hubIntakeSchema` (priorTeachingYears, priorTeachingDetail, hasPriorCourseCreation, priorCourseCreationDetail, teachingChannel, portfolioUrl, hasPriorStudentTraining, priorStudentTrainingDetail) required in `applyAsInstructor`; stored in the shared `RoleApplication.payload`; review gains optional `trackOverride`/`trackOverrideReason`.
+- **Admin** (`/dashboard/admin/instructor-applications` + new `/dashboard/admin/instructor-hub-policy`): per-application track override (Set track → select + documented reason), approve writes auto/override track with `hubTrackAssignedById`; policy page edits the singleton (numeric + checkbox inputs) with audit `instructor.hub.policy.update`; gated by `instructor.hub.manage`.
+- **Hub landing** (`/dashboard/instructor/hub`, new): track badge + reason + assigned date, policy summary, program progress cards (module/lesson counts), placeholder Partner Services / Resource Library cards; "track not yet assigned" empty state; entry point added to instructor home Quick Actions.
+- **Seed** (`prisma/seed.ts`): `seedInstructorHub(superAdminId)` — upserts policy, backfills `hubTrack` for profiles with NULL (exempt-first by published course count, then experience), seeds 3 PUBLISHED programs (one per track, 1 module / 2 lessons each).
+
+### Verified
+`npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (new routes `/[locale]/dashboard/instructor/hub`, `/[locale]/dashboard/admin/instructor-hub-policy`). Live CDP (better-auth REST session + Chrome headless): end-to-end apply→approve for 4 fresh accounts — auto BEGINNER (0 yrs / no creation), auto ADVANCED (10 yrs + creation), admin override EXEMPT, auto BEGINNER; intake persisted in payload; tracks/reason/assigning-admin persisted; policy singleton + 3 seeded programs verified in DB; instructor@ landing shows EXEMPT + its program, hub-advanced@ shows ADVANCED + program, hub-beginner@ shows BEGINNER; non-instructor student@ blocked with no nav entry; admin policy page renders. **Real issue found + fixed during verification:** the running dev server held a stale pre-Hub Prisma client (started before client regeneration) → `db.instructorHubPolicy` undefined → approve crashed after status update; fixed by restarting the dev server (no code change), then re-verified clean.
+
+---
+
 ## 2026-08-05 (12th)
 
 ### Phase

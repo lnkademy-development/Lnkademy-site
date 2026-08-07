@@ -1,5 +1,5 @@
 # LNKADEMY — Production Readiness Checklist
-**Audit date:** 2026-07-29 (updated 2026-08-05 — Platform-Trust Sweep Round 5, Issues 1–3: demo-account credential safeguard + volunteer Kanban fix + route×role matrix + dangling-link/server-action-500 fixes; Prompt 14 student dashboard sub-nav: persistent sidebar + mobile tab bar + Goals & Streaks page; Prompt 13 study reminders + `.ics`/webcal calendar + course detail enrichment + instructor recognition; Prompt 12 navbar & footer configuration: social links, Explore curation, notifications bell; Prompt 11 email broadcast campaigns + real email transport wired; Prompt 10 SitePage CMS + footer management + newsletter reviewed; Prompt 9 profile-builder fixes + sandboxed Custom HTML/CSS reviewed; Prompt 8 advertising flow reviewed)
+**Audit date:** 2026-07-29 (updated 2026-08-07 — Round 6c Hub Assistant: honest rule-based chat entry point for the Instructor Success Hub + partner services & resource library browse + seeded real data; Round 6b Learning Center: authored programs, unlock/coming-soon gating, admin CRUD, rigorous progress; Round 6 Instructor Success Hub + Platform-Trust Sweep Round 5, Issues 1–3: demo-account credential safeguard + volunteer Kanban fix + route×role matrix + dangling-link/server-action-500 fixes; Prompt 14 student dashboard sub-nav: persistent sidebar + mobile tab bar + Goals & Streaks page; Prompt 13 study reminders + `.ics`/webcal calendar + course detail enrichment + instructor recognition; Prompt 12 navbar & footer configuration: social links, Explore curation, notifications bell; Prompt 11 email broadcast campaigns + real email transport wired; Prompt 10 SitePage CMS + footer management + newsletter reviewed; Prompt 9 profile-builder fixes + sandboxed Custom HTML/CSS reviewed; Prompt 8 advertising flow reviewed)
 
 ---
 
@@ -315,7 +315,78 @@ All prior-round DoD criteria verified against the current build:
 | Wallet ledger invariant holds for all wallets | ✅ PASS | 12/12 — `balance == SUM(amount) == last balanceAfter` (legacy reconciliation marker entry nominal, documented) |
 | All dashboard routes render without HTTP ≥400 / error boundaries | ✅ PASS | 65/65 click-through (student 7 / instructor 14 / volunteer 5 / admin+super-admin 39); Coming Soon AI panel spot-check clean |
 
+### Round 6: Instructor Success Hub (2026-08-05 13th)
+| Criterion | Status | Evidence |
+|---|---|---|
+| Schema change review + drift check before Hub migrations | ✅ PASS | Pre-existing drift (`User.isSystem`, `StudyReminder.icsToken`, `SitePage` locale/slug unique — unrelated to Hub) recorded-as-applied in `20260805000000_reconcile_schema_drift`; replay verified on empty shadow DB; `prisma migrate diff` clean vs live DB |
+| Track assignment is policy-driven, admin-configurable, deterministic | ✅ PASS | All thresholds in `InstructorHubPolicy` singleton (editable `/dashboard/admin/instructor-hub-policy`); `computeHubTrack` order EXEMPT → ADVANCED → BEGINNER; result + policy snapshot persisted at approval |
+| Structured instructor intake collected and preserved | ✅ PASS | 6-field `hubIntake` required in `/apply/instructor`, serialized into shared `RoleApplication.payload`; rendered as summary card in admin review |
+| Admin can override track per application with documented reason | ✅ PASS | Set-track control (BEGINNER/ADVANCED/EXEMPT + reason, cancel toggle) on `/dashboard/admin/instructor-applications`; override applied on approve with `hubTrackAssignedById` |
+| Approve is transactional (track + role + audit) | ✅ PASS | `reviewInstructorApplication` computes/applies track and grants INSTRUCTOR role together; hub-track mutations audited |
+| Hub landing serves the assigned track + program, role-gated | ✅ PASS | Instructor@ shows EXEMPT badge + reason + EXEMPT program (Tools & Networks); hub-advanced@ ADVANCED Teaching Mastery; hub-beginner@ BEGINNER Foundations; student@ redirected, no nav entry |
+| Admin policy page works (load + update) | ✅ PASS | Live CDP as admin: page renders, singleton values match DB, update action audited |
+| Seed is idempotent and produces demo state | ✅ PASS | `seedInstructorHub` upserts policy + backfills NULL tracks + seeds 3 PUBLISHED programs; re-run safe |
+| No regressions: typecheck, build, schema diff | ✅ PASS | `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (new routes `/[locale]/dashboard/instructor/hub`, `/[locale]/dashboard/admin/instructor-hub-policy`); `prisma migrate diff` no difference |
+
 **Overall Regression:** ✅ **ALL PRIOR DoD CRITERIA PASS**
+
+---
+
+### Round 6b: Learning Center (2026-08-07)
+| Criterion | Status | Evidence |
+|---|---|---|
+| Programs are authored via admin CRUD, not hardcoded seeds | ✅ PASS | `/dashboard/admin/instructor-hub-programs` (+ `/new`, `/[id]` builder) — program/module/lesson create-update-delete, exempt-skippable toggle, all `instructor.hub.manage`-gated and audited |
+| Lock/coming-soon gating is per program, per instructor | ✅ PASS | `getInstructorHubLanding` resolves `available`/`comingSoon`/`locked` from `computeUnlockedTracks` (BEGINNER→BEGINNER until completion→+ADVANCED; ADVANCED→ADVANCED; EXEMPT→EXEMPT+ADVANCED) × program `status` (DRAFT=coming-soon, PUBLISHED=available, ARCHIVED=hidden); `getLearningProgram` enforces LOCKED/COMING_SOON |
+| Admin can preview a locked/coming-soon program | ✅ PASS | `getLearningProgram` bypasses both gates for `instructor.hub.manage` and flags `preview`; UI shows amber preview banner |
+| Progress is rigorous, not instant-complete | ✅ PASS | `recordHubWatchPing` mirrors Marketplace discipline (forward delta only, ≤ 50% of duration per ping, threshold setting `lesson_completion_threshold` default 80); `markHubLessonComplete` is the only manual override |
+| Exempt-track module skipping works | ✅ PASS | `isExemptSkippable` modules auto-skip for EXEMPT (`SKIPPED` rows persisted defensively); `summarizeProgramCompletion` excludes them from required counts (regression fixed in this round — previously required lessons inside skippable modules were miscounted) |
+| Live seed is deterministic and idempotent | ✅ PASS | `seedInstructorHub` upserts/updates/deletes by slug/title; re-run safe. Live DB: 3 programs / 8 modules / 19 lessons (1 VIDEO + 18 TEXT); EXEMPT program deliberately DRAFT for the coming-soon demo |
+| No regressions: typecheck, build, logic | ✅ PASS | `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (7 hub routes); pure-logic integration vs live DB confirms unlock matrix + skip exclusion; auth-gated routes 307→sign-in. UI verified at action/logic + type + build level (no Chrome CDP this session) |
+
+**Overall Regression:** ✅ **ALL PRIOR DoD CRITERIA PASS**
+
+### Round 6c: Hub Assistant (2026-08-07)
+| Criterion | Status | Evidence |
+|---|---|---|
+| Chat-style help entry point is persistent within the Hub and reachable from the instructor dashboard | ✅ PASS | Floating FAB mounted on hub landing, program overview, `HubPlayer` learn page, and instructor dashboard; dedicated `/hub/assistant` page; dashboard Quick Actions entry |
+| Routing is honest (no fake AI claims) and rule-based | ✅ PASS | `routeHubHelpRequest` is a pure deterministic keyword router; UI labels itself "Rule-based assistant — simple answers, real links" in the header; static reply texts, no generative content |
+| 5–8+ real intents route to real data that exists | ✅ PASS | 12 intents (EN + Arabic) verified against live DB via `tsx` for EXEMPT/BEGINNER/hub-exempt users: every action card resolves to a live `LearningProgram` (slugs `instructor-success-basics`, `advanced-teaching-mastery`), a seeded `ResourceLibraryItem` (7 items), or a seeded `ServiceType` (8 across 4 partners) |
+| Unmatched requests offer a graceful next step, not a dead end | ✅ PASS | `fallback` intent → browse services + browse resources cards + `{supportEmail}`; `ensureActions` guarantees every matched reply has ≥1 action card |
+| Track-aware suggestions respect unlock state | ✅ PASS | `pickProgram`: unlocked→available; BEGINNER receives ADVANCED programs as locked teasers (`availability:"locked"` card badge); EXEMPT never receives foundational-program suggestions; program cards carry availability badge |
+| "Yes, request this service" hand-off is honest (H5 not built) | ✅ PASS | `requestHubService` validates the service type, audits `hub.service.request.stub`, returns `COMING_SOON`; UI shows a clear "requesting is coming soon" terminal message — no fabricated `ServiceRequest` row |
+| Resource/services browse destinations are real | ✅ PASS | `/hub/resources` (grouped cards, `?item=` highlight, type badges, tags) and `/hub/services` (pricing/delivery notes, `?type=` highlight, request stubs) |
+| No regressions: typecheck, build, seed idempotency, auth gates | ✅ PASS | `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (assistant/resources/services routes dynamic); seed rerun idempotent (4 partners / 8 services / 5 categories / 7 items, no dupes); new routes 307 → sign-in. `next lint` broken pre-existing (arg misparse); `tsc` + build are the gates. UI verified at action/logic + type + build level (no Chrome CDP this session) |
+
+**Overall Regression (Round 6c):** ✅ **ALL PRIOR DoD CRITERIA PASS**
+
+### Round 6d: Partner Services (2026-08-07, H5)
+| Criterion | Status | Evidence |
+|---|---|---|
+| Partner registry is admin-managed (CRUD, logo, activation) | ✅ PASS | `/dashboard/admin/partner-services` (create/edit modal, logo upload through storage abstraction → `/api/storage/signed` URL, active toggle, delete blocked while requests exist); `instructor.hub.manage` + `hubAdmin:*` rate limit, all mutations audited |
+| Service catalog is an M:N mapping, never hardcoded | ✅ PASS | `ServiceType.partnerId` dropped; `PartnerServiceOffer` (`@@unique([partnerId, serviceTypeId])`, `isActive`, `sortOrder`); admin ServiceType form uses partner checkboxes + `syncOffers`; migration backfills 8 offers deterministically and replays clean on `lnkademy_migtest` |
+| All three hand-off modes sit behind one swappable interface | ✅ PASS | `PartnerIntegration` (`send` + optional `poll`), `getPartnerIntegration(mode, deps)` factory is the only wire-in for both the request flow and admin test button; swapping a partner's mode is a profile update |
+| Each mode testable with mock data | ✅ PASS | 15/15 `tsx` checks: opaque/tampered/expired token handling, hash stability, `MockPartnerApi` HTTP contract (send→`MOCK-####`, poll→`RECEIVED`, unknown ref→null), manual queue, deep-link mint→verify, no PII in URL |
+| Deep-link mode leaks zero sensitive data in URLs | ✅ PASS | URL carries only the HMAC-signed opaque token (`BETTER_AUTH_SECRET`, 7-day TTL); recipient data resolved server-side at `/api/partner-deep-link/[token]`; one-token-per-request hash binding; first open marks `HANDED_OFF` (idempotent) + audits; hand-off page HTML-escapes all values, never echoes URL params |
+| Instructor request flow is real, not a stub | ✅ PASS | `requestHubService(serviceTypeId, partnerId, message?)` offer-verified → real `ServiceRequest` (PENDING) → `send()` → persists mode-specific result (API ref / deep-link hash+expiry / manual queued) → audits `hub.service.request.create`; `/hub/services` shows partner picker + message + reference/deep-link confirmation; `/hub/requests` My Requests page |
+| Admin request management covers the queue | ✅ PASS | `/dashboard/admin/service-requests`: filter by handoff, expandable detail + changeLog, status transitions (changeLog in `$transaction`, REJECTED requires note), mark-handled (MANUAL), retry/poll (API), integration test dry-run (no request row) |
+| No regressions: typecheck, build, parity, DB smoke | ✅ PASS | `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (new admin/requests + `/api/partner-deep-link/[token]` routes); live-DB smoke test created→handed-off→cleaned a real `ServiceRequest` against a seeded offer; EN/AR parity 1776 keys each (0 missing either way); `next lint` still broken pre-existing |
+
+**Overall Regression (Round 6d):** ✅ **ALL PRIOR DoD CRITERIA PASS**
+
+### Round 6e: Service Request Lifecycle (2026-08-07, H6)
+| Criterion | Status | Evidence |
+|---|---|---|
+| One canonical, validated status chain replaces the ad-hoc enum | ✅ PASS | `ServiceRequestStatus` replaced by `REQUESTED → UNDER_REVIEW → SENT_TO_PARTNER → ACCEPTED → IN_PROGRESS → WAITING_FOR_CUSTOMER → COMPLETED → CLOSED` (+ terminal `REJECTED`/`CANCELLED`); migration renames old values before `ADD VALUE`; default `REQUESTED`; fresh-replay clean on `lnkademy_migtest` |
+| Transition legality is a single shared source of truth | ✅ PASS | `SERVICE_REQUEST_TRANSITIONS` + `getRejection` in `src/lib/services/service-request-state.ts` used by the lifecycle service, actions, AND the UI dropdown (`getAllowedTransitions`); old duplicated `TRANSITIONS`/`PENDING` map removed |
+| Dispatch only happens after admin review | ✅ PASS | `createServiceRequest` → `REQUESTED` with **no** send; admin `reviewServiceRequest` → `UNDER_REVIEW`; `routeServiceRequestToPartner` is the only send edge and throws unless current is `UNDER_REVIEW` |
+| Dispatch failure is recoverable, not terminal | ✅ PASS | Route failure keeps request `UNDER_REVIEW` + `handoffStatus=FAILED` + `integrationDetail.lastError` (asserted `API_ERROR_503`); retry = route again → `SENT_TO_PARTNER` + `HANDED_OFF` (e2e-verified) |
+| Every meaningful transition notifies the right people | ✅ PASS | `Notification` row + ConsoleLog transport per status (10 `service_request_*` types); instructor notified on create + every transition; admins on submit; transport failure never fails the lifecycle |
+| Full change history is auditable end-to-end | ✅ PASS | `ServiceRequestChangeLog` (statusFrom/statusTo/note/changedBy) written atomically with each transition; instructor view shows `changedByName`; `hub.service.request.create|transition|route` audit rows asserted in e2e |
+| Admin queue is filterable and actionable | ✅ PASS | `getServiceRequestQueue({status, partnerId, serviceTypeId})`; UI filters + Review/Route (incl. retry after FAILED)/mark-handled/poll + transition menu from the shared table + copyable deep link |
+| Instructors can track and withdraw | ✅ PASS | `/hub/requests` shows localized status + handoff, partner, mode, last update, expected delivery, full history; `cancelMyServiceRequest` allowed only on own request in `REQUESTED`/`UNDER_REVIEW` |
+| No regressions: typecheck, build, parity, live-DB lifecycle | ✅ PASS | `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN; 37/37 lifecycle assertions via `tsx` (API full chain through `MockPartnerApi`, invalid/terminal edges, rejection-note rule, MANUAL PENDING, failure/retry, `SERVICE_NOT_OFFERED`, changeLog+notifications+audits), test rows cleaned; EN/AR parity 1800 = 1800; `next lint` still broken pre-existing |
+
+**Overall Regression (Round 6e):** ✅ **ALL PRIOR DoD CRITERIA PASS**
 
 ---
 

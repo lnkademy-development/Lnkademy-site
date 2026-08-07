@@ -25,6 +25,16 @@ interface Application {
     domains?: string[];
     cvUrl?: string;
     socialLinks?: Record<string, string>;
+    hubIntake?: {
+      priorTeachingYears?: number;
+      priorTeachingDetail?: string;
+      hasPriorCourseCreation?: boolean;
+      priorCourseCreationDetail?: string;
+      teachingChannel?: string;
+      portfolioUrl?: string;
+      hasPriorStudentTraining?: boolean;
+      priorStudentTrainingDetail?: string;
+    };
   };
   rejectionReason: string | null;
   createdAt: Date;
@@ -41,6 +51,14 @@ export default function AdminInstructorApplicationsPage() {
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [trackOverrides, setTrackOverrides] = useState<Record<string, string>>({});
+  const [trackOverrideReasons, setTrackOverrideReasons] = useState<Record<string, string>>({});
+  const [overridingId, setOverridingId] = useState<string | null>(null);
+
+  const setTrackOverride = (id: string, value: string) =>
+    setTrackOverrides((prev) => ({ ...prev, [id]: value }));
+  const setTrackOverrideReason = (id: string, value: string) =>
+    setTrackOverrideReasons((prev) => ({ ...prev, [id]: value }));
 
   const loadApplications = async () => {
     try {
@@ -60,7 +78,13 @@ export default function AdminInstructorApplicationsPage() {
   const handleApprove = async (applicationId: string) => {
     setProcessingId(applicationId);
     try {
-      await reviewInstructorApplication({ applicationId, decision: "APPROVED" });
+      await reviewInstructorApplication({
+        applicationId,
+        decision: "APPROVED",
+        trackOverride:
+          (trackOverrides[applicationId] as "BEGINNER" | "ADVANCED" | "EXEMPT") || undefined,
+        trackOverrideReason: trackOverrideReasons[applicationId] || undefined,
+      });
       await loadApplications();
     } catch (err) {
       setError(String(err));
@@ -175,6 +199,29 @@ export default function AdminInstructorApplicationsPage() {
                 </p>
               )}
 
+              {app.payload.hubIntake && (
+                <div className="p-3 bg-surface-muted rounded-lg mb-3 space-y-1 text-xs text-text-muted">
+                  <p>
+                    <strong>Hub intake:</strong> {app.payload.hubIntake.priorTeachingYears ?? 0} teaching year(s)
+                    {" · "}
+                    course creation: {app.payload.hubIntake.hasPriorCourseCreation ? "yes" : "no"}
+                    {" · "}
+                    channel: {app.payload.hubIntake.teachingChannel ?? "—"}
+                    {" · "}
+                    student training: {app.payload.hubIntake.hasPriorStudentTraining ? "yes" : "no"}
+                  </p>
+                  {app.payload.hubIntake.priorTeachingDetail && (
+                    <p>{app.payload.hubIntake.priorTeachingDetail}</p>
+                  )}
+                  {app.payload.hubIntake.priorCourseCreationDetail && (
+                    <p>{app.payload.hubIntake.priorCourseCreationDetail}</p>
+                  )}
+                  {app.payload.hubIntake.portfolioUrl && (
+                    <p>Portfolio: {app.payload.hubIntake.portfolioUrl}</p>
+                  )}
+                </div>
+              )}
+
               <div className="flex items-center gap-4 text-xs text-text-muted mb-4">
                 <span>{t("applied")}: {new Date(app.createdAt).toLocaleDateString()}</span>
                 {app.reviewedBy && (
@@ -221,6 +268,35 @@ export default function AdminInstructorApplicationsPage() {
                     </div>
                   ) : (
                     <>
+                      {app.payload.hubIntake && overridingId === app.id && (
+                        <div className="flex flex-col gap-2 p-3 bg-surface-muted rounded-lg mb-3 w-full">
+                          <div className="flex items-center gap-2">
+                            <select
+                              value={trackOverrides[app.id] ?? ""}
+                              onChange={(e) => setTrackOverride(app.id, e.target.value)}
+                              className="flex-1 px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm"
+                            >
+                              <option value="">{t("trackAuto")}</option>
+                              <option value="BEGINNER">{t("trackBeginner")}</option>
+                              <option value="ADVANCED">{t("trackAdvanced")}</option>
+                              <option value="EXEMPT">{t("trackExempt")}</option>
+                            </select>
+                            <button
+                              onClick={() => setOverridingId(null)}
+                              className="px-3 py-2 text-sm text-text-muted hover:text-text"
+                            >
+                              {t("cancel")}
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            value={trackOverrideReasons[app.id] ?? ""}
+                            onChange={(e) => setTrackOverrideReason(app.id, e.target.value)}
+                            placeholder={t("trackOverrideReasonPlaceholder")}
+                            className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm"
+                          />
+                        </div>
+                      )}
                       <button
                         onClick={() => handleApprove(app.id)}
                         disabled={processingId === app.id}
@@ -233,6 +309,15 @@ export default function AdminInstructorApplicationsPage() {
                         )}
                         {t("approve")}
                       </button>
+                      {app.payload.hubIntake && !overridingId && (
+                        <button
+                          onClick={() => setOverridingId(app.id)}
+                          disabled={processingId === app.id}
+                          className="px-3 py-2 text-xs text-text-muted hover:text-text disabled:opacity-50"
+                        >
+                          {t("trackOverride")}
+                        </button>
+                      )}
                       <button
                         onClick={() => setRejectingId(app.id)}
                         disabled={processingId === app.id}

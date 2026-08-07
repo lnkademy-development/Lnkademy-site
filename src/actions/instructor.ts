@@ -17,11 +17,18 @@ import {
   reviewInstructorApplicationSchema,
   appointAssistantSchema,
   revokeAssistantSchema,
+  updateInstructorHubPolicySchema,
   type ApplyAsInstructorInput,
   type ReviewInstructorApplicationInput,
   type AppointAssistantInput,
   type RevokeAssistantInput,
+  type UpdateInstructorHubPolicyInput,
+  type HubIntake,
 } from "@/lib/validations/instructor";
+import {
+  computeHubTrack,
+  getOrCreateHubPolicy,
+} from "@/lib/services/instructor-hub";
 
 // ─── Session Helpers ───────────────────────────────────
 
@@ -85,6 +92,7 @@ export async function applyAsInstructor(input: ApplyAsInstructorInput) {
         domains: parsed.domains,
         cvUrl: parsed.cvUrl,
         socialLinks: parsed.socialLinks,
+        hubIntake: parsed.hubIntake,
       },
     },
   });
@@ -173,6 +181,28 @@ export async function reviewInstructorApplication(input: ReviewInstructorApplica
     });
 
     const profilePayload = application.payload as Record<string, unknown>;
+    const intake = (profilePayload.hubIntake as HubIntake) ?? null;
+
+    let hubTrack: "BEGINNER" | "ADVANCED" | "EXEMPT" | null = null;
+    let hubTrackReason: string | null = null;
+
+    if (parsed.trackOverride) {
+      hubTrack = parsed.trackOverride;
+      hubTrackReason = parsed.trackOverrideReason
+        ? `Admin override to ${parsed.trackOverride}: ${parsed.trackOverrideReason}`
+        : `Admin override to ${parsed.trackOverride}`;
+    } else if (intake) {
+      const [policy, publishedCourses] = await Promise.all([
+        getOrCreateHubPolicy(),
+        db.course.count({
+          where: { instructorId: application.userId, status: "PUBLISHED" },
+        }),
+      ]);
+      const decision = computeHubTrack(intake, policy, publishedCourses);
+      hubTrack = decision.track;
+      hubTrackReason = decision.reason;
+    }
+
     await db.instructorProfile.create({
       data: {
         userId: application.userId,
@@ -181,6 +211,10 @@ export async function reviewInstructorApplication(input: ReviewInstructorApplica
         domains: (profilePayload.domains as string[]) ?? [],
         cvUrl: (profilePayload.cvUrl as string) ?? null,
         socialLinks: (profilePayload.socialLinks as object) ?? {},
+        hubTrack,
+        hubTrackAssignedAt: hubTrack ? new Date() : null,
+        hubTrackAssignedById: hubTrack ? adminUserId : null,
+        hubTrackReason,
       },
     });
 
@@ -212,6 +246,45 @@ export async function reviewInstructorApplication(input: ReviewInstructorApplica
   });
 
   return updated;
+}
+
+// ─── Admin: Instructor Hub Policy ──────────────────────
+
+async function requireAdminHubSession() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!can(user, "instructor.hub.manage")) {
+    throw new Error("FORBIDDEN: Admin role required");
+  }
+  return { userId: session.user.id, user };
+}
+
+export async function getInstructorHubPolicy() {
+  await requireAdminHubSession();
+  return getOrCreateHubPolicy();
+}
+
+export async function updateInstructorHubPolicy(input: UpdateInstructorHubPolicyInput) {
+  const { userId } = await requireAdminHubSession();
+  const parsed = updateInstructorHubPolicySchema.parse(input);
+
+  const policy = await db.instructorHubPolicy.upsert({
+    where: { id: "singleton" },
+    update: { ...parsed, updatedById: userId },
+    create: { id: "singleton", ...parsed, updatedById: userId },
+  });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "instructor.hub.policy.update",
+    targetType: "InstructorHubPolicy",
+    targetId: "singleton",
+    details: { ...parsed },
+  });
+
+  return policy;
 }
 
 // ─── Instructor: Get Analytics ─────────────────────────

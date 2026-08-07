@@ -1,5 +1,26 @@
 import { z } from "zod";
 
+export const hubTeachingChannelSchema = z.enum([
+  "PLATFORM",
+  "ONLINE",
+  "IN_PERSON",
+  "CORPORATE",
+  "NONE",
+]);
+export type HubTeachingChannel = z.infer<typeof hubTeachingChannelSchema>;
+
+export const hubIntakeSchema = z.object({
+  priorTeachingYears: z.number().int().min(0).max(60),
+  priorTeachingDetail: z.string().max(1000).optional(),
+  hasPriorCourseCreation: z.boolean(),
+  priorCourseCreationDetail: z.string().max(1000).optional(),
+  teachingChannel: hubTeachingChannelSchema,
+  portfolioUrl: z.string().url().optional(),
+  hasPriorStudentTraining: z.boolean(),
+  priorStudentTrainingDetail: z.string().max(1000).optional(),
+});
+export type HubIntake = z.infer<typeof hubIntakeSchema>;
+
 export const applyAsInstructorSchema = z.object({
   bio: z.string().min(50).max(2000),
   experience: z.string().max(1000).optional(),
@@ -12,12 +33,22 @@ export const applyAsInstructorSchema = z.object({
       website: z.string().url().optional(),
     })
     .optional(),
+  hubIntake: hubIntakeSchema,
 });
 
 export const reviewInstructorApplicationSchema = z.object({
   applicationId: z.string().min(1),
   decision: z.enum(["APPROVED", "REJECTED"]),
   rejectionReason: z.string().max(500).optional(),
+  trackOverride: z.enum(["BEGINNER", "ADVANCED", "EXEMPT"]).optional(),
+  trackOverrideReason: z.string().max(500).optional(),
+});
+
+export const updateInstructorHubPolicySchema = z.object({
+  minYearsForAdvanced: z.number().int().min(0).max(60),
+  priorTeachingRequiredForAdvanced: z.boolean(),
+  courseCreationRequiredForAdvanced: z.boolean(),
+  publishedCoursesForExempt: z.number().int().min(0).max(100),
 });
 
 export const appointAssistantSchema = z.object({
@@ -95,6 +126,7 @@ export const reorderLessonsSchema = z.object({
 
 export type ApplyAsInstructorInput = z.infer<typeof applyAsInstructorSchema>;
 export type ReviewInstructorApplicationInput = z.infer<typeof reviewInstructorApplicationSchema>;
+export type UpdateInstructorHubPolicyInput = z.infer<typeof updateInstructorHubPolicySchema>;
 export type AppointAssistantInput = z.infer<typeof appointAssistantSchema>;
 export type RevokeAssistantInput = z.infer<typeof revokeAssistantSchema>;
 export type CreateModuleInput = z.infer<typeof createModuleSchema>;

@@ -76,7 +76,17 @@ export type NotificationType =
   | "advertising_blast_sent"
   | "affiliate_commission"
   | "badge_earned"
-  | "study_reminder";
+  | "study_reminder"
+  | "service_request_submitted"
+  | "service_request_under_review"
+  | "service_request_sent_to_partner"
+  | "service_request_accepted"
+  | "service_request_in_progress"
+  | "service_request_waiting_for_customer"
+  | "service_request_completed"
+  | "service_request_closed"
+  | "service_request_rejected"
+  | "service_request_cancelled";
 
 interface CreateNotificationParams {
   userId: string;

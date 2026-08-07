@@ -41,6 +41,7 @@ export type Action =
   // Instructor
   | "instructor.apply"
   | "instructor.application.review"
+  | "instructor.hub.manage"
   | "instructor.analytics.view"
   | "instructor.earnings.view"
   | "instructor.assistant.appoint"
@@ -166,6 +167,7 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
 
   "instructor.apply": { roles: ["STUDENT"] },
   "instructor.application.review": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "instructor.hub.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
   "instructor.analytics.view": { roles: ["INSTRUCTOR"] },
   "instructor.earnings.view": { roles: ["INSTRUCTOR"] },
   "instructor.assistant.appoint": { roles: ["INSTRUCTOR"], requireScope: "COURSE" },
@@ -261,6 +263,10 @@ export const ADMIN_PAGES: AdminPage[] = [
   { href: "/dashboard/admin/courses", label: "Course Management", actions: ["admin.users.manage"] },
   { href: "/dashboard/admin/commission", label: "Commission", actions: ["commission.manage"] },
   { href: "/dashboard/admin/instructor-applications", label: "Instructor Applications", actions: ["instructor.application.review"] },
+  { href: "/dashboard/admin/instructor-hub-policy", label: "Instructor Hub Policy", actions: ["instructor.hub.manage"] },
+  { href: "/dashboard/admin/partner-services", label: "Partner Services", actions: ["instructor.hub.manage"] },
+  { href: "/dashboard/admin/service-types", label: "Service Types", actions: ["instructor.hub.manage"] },
+  { href: "/dashboard/admin/service-requests", label: "Service Requests", actions: ["instructor.hub.manage"] },
   { href: "/dashboard/admin/payouts", label: "Payouts", actions: ["payout.approve"] },
   { href: "/dashboard/admin/certificates", label: "Certificates", actions: ["admin.users.manage"] },
   { href: "/dashboard/admin/affiliates", label: "Affiliates", actions: ["admin.users.manage"] },

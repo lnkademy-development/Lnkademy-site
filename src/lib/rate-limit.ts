@@ -84,4 +84,5 @@ export const RATE_LIMITS = {
   LEADERSHIP_ACTION: { points: 20, duration: 60 } as RateLimitConfig,
   ADVERTISING_PURCHASE: { points: 5, duration: 60 } as RateLimitConfig,
   NEWSLETTER_SUBSCRIBE: { points: 5, duration: 60 } as RateLimitConfig,
+  HUB_ASSISTANT: { points: 12, duration: 60 } as RateLimitConfig,
 } as const;

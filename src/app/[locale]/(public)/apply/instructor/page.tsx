@@ -35,6 +35,14 @@ export default function ApplyInstructorPage() {
   const [cvUrl, setCvUrl] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
+  const [priorTeachingYears, setPriorTeachingYears] = useState("");
+  const [priorTeachingDetail, setPriorTeachingDetail] = useState("");
+  const [hasPriorCourseCreation, setHasPriorCourseCreation] = useState(false);
+  const [priorCourseCreationDetail, setPriorCourseCreationDetail] = useState("");
+  const [teachingChannel, setTeachingChannel] = useState("ONLINE");
+  const [portfolioUrl, setPortfolioUrl] = useState("");
+  const [hasPriorStudentTraining, setHasPriorStudentTraining] = useState(false);
+  const [priorStudentTrainingDetail, setPriorStudentTrainingDetail] = useState("");
 
   useEffect(() => {
     getMyApplication()
@@ -64,6 +72,21 @@ export default function ApplyInstructorPage() {
         socialLinks: {
           linkedin: linkedinUrl || undefined,
           website: websiteUrl || undefined,
+        },
+        hubIntake: {
+          priorTeachingYears: Number(priorTeachingYears) || 0,
+          priorTeachingDetail: priorTeachingDetail || undefined,
+          hasPriorCourseCreation,
+          priorCourseCreationDetail: priorCourseCreationDetail || undefined,
+          teachingChannel: teachingChannel as
+            | "PLATFORM"
+            | "ONLINE"
+            | "IN_PERSON"
+            | "CORPORATE"
+            | "NONE",
+          portfolioUrl: portfolioUrl || undefined,
+          hasPriorStudentTraining,
+          priorStudentTrainingDetail: priorStudentTrainingDetail || undefined,
         },
       });
       setSuccess(true);
@@ -200,6 +223,122 @@ export default function ApplyInstructorPage() {
           />
         </div>
 
+        <div className="p-4 bg-surface-muted rounded-lg">
+          <h3 className="text-sm font-semibold text-text mb-3">{t("hubIntakeTitle")}</h3>
+          <p className="text-xs text-text-muted mb-4">{t("hubIntakeSubtitle")}</p>
+
+          <div className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-text mb-1">
+                {t("priorTeachingYears")}
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={60}
+                value={priorTeachingYears}
+                onChange={(e) => setPriorTeachingYears(e.target.value)}
+                className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary"
+                placeholder={t("priorTeachingYearsPlaceholder")}
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-text mb-1">
+                {t("priorTeachingDetail")}
+              </label>
+              <textarea
+                value={priorTeachingDetail}
+                onChange={(e) => setPriorTeachingDetail(e.target.value)}
+                maxLength={1000}
+                rows={2}
+                className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary"
+                placeholder={t("priorTeachingDetailPlaceholder")}
+              />
+            </div>
+
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={hasPriorCourseCreation}
+                onChange={(e) => setHasPriorCourseCreation(e.target.checked)}
+                className="mt-1"
+              />
+              <span className="text-sm text-text">{t("hasPriorCourseCreation")}</span>
+            </label>
+
+            {hasPriorCourseCreation && (
+              <div>
+                <label className="block text-sm font-medium text-text mb-1">
+                  {t("priorCourseCreationDetail")}
+                </label>
+                <textarea
+                  value={priorCourseCreationDetail}
+                  onChange={(e) => setPriorCourseCreationDetail(e.target.value)}
+                  maxLength={1000}
+                  rows={2}
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary"
+                  placeholder={t("priorCourseCreationDetailPlaceholder")}
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block text-sm font-medium text-text mb-1">
+                {t("teachingChannel")}
+              </label>
+              <select
+                value={teachingChannel}
+                onChange={(e) => setTeachingChannel(e.target.value)}
+                className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary"
+              >
+                {(["PLATFORM", "ONLINE", "IN_PERSON", "CORPORATE", "NONE"] as const).map((c) => (
+                  <option key={c} value={c}>
+                    {t(`channel_${c}`)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-text mb-1">{t("portfolioUrl")}</label>
+              <input
+                type="url"
+                value={portfolioUrl}
+                onChange={(e) => setPortfolioUrl(e.target.value)}
+                className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary"
+                placeholder={t("portfolioUrlPlaceholder")}
+              />
+            </div>
+
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={hasPriorStudentTraining}
+                onChange={(e) => setHasPriorStudentTraining(e.target.checked)}
+                className="mt-1"
+              />
+              <span className="text-sm text-text">{t("hasPriorStudentTraining")}</span>
+            </label>
+
+            {hasPriorStudentTraining && (
+              <div>
+                <label className="block text-sm font-medium text-text mb-1">
+                  {t("priorStudentTrainingDetail")}
+                </label>
+                <textarea
+                  value={priorStudentTrainingDetail}
+                  onChange={(e) => setPriorStudentTrainingDetail(e.target.value)}
+                  maxLength={1000}
+                  rows={2}
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary"
+                  placeholder={t("priorStudentTrainingDetailPlaceholder")}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+
         <div>
           <label className="block text-sm font-medium text-text mb-1">
             {t("domains")} <span className="text-red-500">*</span>
@@ -214,6 +353,8 @@ export default function ApplyInstructorPage() {
           />
           <p className="text-xs text-text-muted mt-1">{t("domainsHint")}</p>
         </div>
+
+        <p className="text-xs text-text-muted">{t("trackHint")}</p>
 
         <div>
           <label className="block text-sm font-medium text-text mb-1">{t("cvUrl")}</label>
