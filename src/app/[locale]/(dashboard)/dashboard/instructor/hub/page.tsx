@@ -19,7 +19,6 @@ import {
 } from "lucide-react";
 import { getInstructorHubLanding } from "@/actions/learning-center";
 import { useTranslations } from "next-intl";
-import { HubAssistant } from "@/components/hub/hub-assistant";
 
 interface HubLanding {
   track: "BEGINNER" | "ADVANCED" | "EXEMPT" | null;
@@ -297,8 +296,6 @@ export default function InstructorHubPage() {
           <p className="text-sm text-text-muted">{t("resourceLibraryDesc")}</p>
         </Link>
       </div>
-
-      <HubAssistant variant="floating" />
     </div>
   );
 }

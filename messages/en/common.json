@@ -757,7 +757,19 @@
       "journeyCourses": "{count} courses published",
       "journeyServices": "{count} service requests",
       "journeyReviews": "{count} reviews received",
-      "journeyCertified": "{count} students certified"
+      "journeyCertified": "{count} students certified",
+      "hubCardSubtitle": "Programs, partner services, resources & insights to help you grow.",
+      "hubCardNextMilestone": "Next milestone",
+      "hubCardAllComplete": "All programs complete",
+      "hubCardNextLesson": "Up next: {title}",
+      "hubCardActiveRequests": "Active requests",
+      "hubCardNoRequests": "No active requests",
+      "hubCardNewResource": "New in the library",
+      "hubCardExploreHub": "Explore the Hub",
+      "hubCardAskAssistant": "Ask the Assistant",
+      "hubCardNoTrack": "Your Hub track is being set up",
+      "hubCardNoTrackDesc": "Once assigned, your track, milestones and resources will appear here.",
+      "hubCardDownloads": "{count} downloads"
     },
     "admin": {
       "title": "Title",

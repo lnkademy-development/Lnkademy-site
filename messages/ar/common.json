@@ -757,7 +757,19 @@
       "journeyCourses": "{count} كورسات منشورة",
       "journeyServices": "{count} طلبات خدمة",
       "journeyReviews": "{count} تقييمات مستلمة",
-      "journeyCertified": "{count} طلاب حصلوا على شهادة"
+      "journeyCertified": "{count} طلاب حصلوا على شهادة",
+      "hubCardSubtitle": "برامج وخدمات شركاء وموارد ورؤى لمساعدتك على النمو.",
+      "hubCardNextMilestone": "المرحلة التالية",
+      "hubCardAllComplete": "اكتملت جميع البرامج",
+      "hubCardNextLesson": "التالي: {title}",
+      "hubCardActiveRequests": "الطلبات النشطة",
+      "hubCardNoRequests": "لا توجد طلبات نشطة",
+      "hubCardNewResource": "جديد في المكتبة",
+      "hubCardExploreHub": "استكشف المركز",
+      "hubCardAskAssistant": "اسأل المساعد",
+      "hubCardNoTrack": "يتم إعداد مسارك في المركز",
+      "hubCardNoTrackDesc": "بعد التحديد، سيظهر مسارك ومراحلك ومواردك هنا.",
+      "hubCardDownloads": "{count} تحميلات"
     },
     "admin": {
       "title": "العنوان",

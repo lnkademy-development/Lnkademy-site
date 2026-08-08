@@ -22,7 +22,6 @@ import {
 } from "lucide-react";
 import { getLearningProgram } from "@/actions/learning-center";
 import { useTranslations } from "next-intl";
-import { HubAssistant } from "@/components/hub/hub-assistant";
 
 interface Lesson {
   id: string;
@@ -258,8 +257,6 @@ export default function HubProgramPage() {
           </div>
         ))}
       </div>
-
-      <HubAssistant variant="floating" />
     </div>
   );
 }

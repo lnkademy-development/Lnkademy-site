@@ -30,7 +30,7 @@ import { getInstructorDashboardSummary, getInstructorAnalytics, getInstructorEar
 import { formatPrice } from "@/lib/format";
 import { TiltCard } from "@/components/dashboard/tilt-card";
 import { EarningsChart } from "@/components/dashboard/earnings-chart";
-import { HubAssistant } from "@/components/hub/hub-assistant";
+import { HubEntryCard } from "@/components/hub/hub-entry-card";
 import { InstructorJourneyTimeline } from "@/components/hub/instructor-journey";
 import { useTranslations } from "next-intl";
 
@@ -197,6 +197,9 @@ export default function InstructorDashboardPage() {
           </Link>
         </div>
       </div>
+
+      {/* ─── Instructor Success Hub — flagship entry card ── */}
+      <HubEntryCard />
 
       {/* ─── Stat Cards (Tilt) ───────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -618,6 +621,22 @@ export default function InstructorDashboardPage() {
                 <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
               </Link>
               <Link
+                href="/dashboard/instructor/hub"
+                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+              >
+                <Compass className="w-5 h-5 text-primary" />
+                <span className="text-sm font-medium text-text">{t("instructorHub")}</span>
+                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
+              </Link>
+              <Link
+                href="/dashboard/instructor/hub/assistant"
+                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+              >
+                <Bot className="w-5 h-5 text-hot" />
+                <span className="text-sm font-medium text-text">{t("askAssistant")}</span>
+                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
+              </Link>
+              <Link
                 href="/dashboard/instructor/earnings"
                 className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
               >
@@ -642,22 +661,6 @@ export default function InstructorDashboardPage() {
                 <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
               </Link>
               <Link
-                href="/dashboard/instructor/hub"
-                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
-              >
-                <Compass className="w-5 h-5 text-primary" />
-                <span className="text-sm font-medium text-text">{t("instructorHub")}</span>
-                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
-              </Link>
-              <Link
-                href="/dashboard/instructor/hub/assistant"
-                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
-              >
-                <Bot className="w-5 h-5 text-hot" />
-                <span className="text-sm font-medium text-text">{t("askAssistant")}</span>
-                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
-              </Link>
-              <Link
                 href="/dashboard/instructor/promo-codes/new"
                 className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
               >
@@ -669,8 +672,6 @@ export default function InstructorDashboardPage() {
           </div>
         </div>
       </div>
-
-      <HubAssistant variant="floating" />
     </div>
   );
 }
