@@ -2,6 +2,28 @@
 
 ---
 
+## 2026-08-08 (Hub Administration — H8)
+
+### Phase
+Hub Administration (H8) — live analytics, instructor journey timeline, intent-rule admin UI, and hub landing content editing, plus the consolidated admin overview surface
+
+### Type
+Feature phase on top of the Instructor Hub. Turns scattered hub admin tooling into a single management surface backed by real-time stats: raw counts, track distribution, service-request turnaround, program completion rates, assistant intent-match analytics, and a used-vs-unused service correlation — all computed live from the DB (no new schema). Adds a per-instructor milestone timeline to the instructor dashboard and an email segment for hub instructors.
+
+### Changes
+- **Hub stats service** (`src/lib/services/hub-stats.ts`, new): `getHubStats` + `getProgramCompletionStats` + `getUsageCorrelation`. Counts computed live (`db.*.count()`); tracks via `InstructorProfile.hubTrack` groupBy; avg turnaround from COMPLETED/CLOSED `ServiceRequest` createdAt→updatedAt; completion rates = PUBLISHED programs × required-lesson completion over `InstructorHubProgress`; correlation = course rating/enrollments used-vs-unused.
+- **Actions** (`src/actions/hub-stats.ts`, new): `getHubStatsOverview`, `getAssistantIntentMatchStats` (from `hub.assistant.chat` audit details), `getServiceUsageStats`, `getMyInstructorJourney`, `getLastHubActivity`, `getHubLandingCms`/`updateHubLandingCms` (JSON `PlatformSetting hub_landing_cms`, validated by new `src/lib/validations/hub-landing.ts`, audited). Admin actions `instructor.hub.manage` + rate-limited.
+- **Instructor journey** (`src/lib/services/instructor-journey.ts`, new): derived-on-read milestone timeline (joined hub, badges, published courses, lesson/program completions, service requests, reviews, certifications) + summary cards; new `src/components/hub/instructor-journey.tsx` rendered on the instructor dashboard.
+- **Admin UI**: `/dashboard/admin/instructor-hub` (new consolidated overview: links to all hub-admin surfaces + stats grid + landing CMS editor) and `/dashboard/admin/hub-assistant` (new: live intent-rule table with create/edit/delete, `CONFLICT` handling). `updateHubIntentRule` re-checks ruleKey uniqueness on edit.
+- **Nav/permissions**: `ADMIN_PAGES` += instructor-hub/hub-assistant (partner-services restored); sidebar `ADMIN_NAV` += Instructor Hub Overview (Compass) + Hub Assistant Rules (Bot).
+- **Email segment**: `hub_instructors` (roleAssignments INSTRUCTOR revokedAt null − unsubscribed) added to segments service + validation + admin email composer.
+- **i18n**: new `hubAssistantAdmin` + `hubOverviewAdmin` namespaces (en+ar). Parity re-verified 1963 = 1963, 0 missing.
+
+### Verified
+`npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (219 pages, 3 new routes listed). Live CDP E2E on dev :3000: `/dev/phase12-verify` action 12/12 PASS — rules in DB + `loadIntentRules()` source; rule CRUD through real admin actions writes create/update/delete audits + cleans up; overview counts match raw DB; tracks sum matches; journey = 22 milestones and reacts to data change (lesson completion 22→24, test row cleaned); `hub_instructors` segment = 7 = real instructor count; landing CMS round-trip; all hub-admin surfaces registered; intent-stats source rows present. Live UI renders: admin overview (CMS editor, most-requested services, top partners, completion rates incl. 100% Advanced Teaching Mastery, intent matches, used-vs-unused), admin rules page (12 rules), instructor dashboard (full timeline). Dev :3000 + prod :3100 restarted onto new code (a stale pre-regenerate Prisma client on the old dev process caused a transient `db.hubAssistantIntentRule` undefined — restart fixed, no code change). `next lint` still broken pre-existing; tsc + build are the gates.
+
+---
+
 ## 2026-08-08 (Resource Library — H7)
 
 ### Phase

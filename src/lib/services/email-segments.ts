@@ -90,6 +90,22 @@ export async function resolveEmailSegmentRecipients(segment: EmailSegment): Prom
       return resolveMarketingEmailsForUserIds(scores.map((s) => s.userId));
     }
 
+    case "hub_instructors": {
+      // Instructor-role users (Hub members). This is the only segment that
+      // deliberately excludes opted-out marketing emails but includes the
+      // hub-focused audience for instructor-program announcements.
+      const users = await db.user.findMany({
+        where: { roleAssignments: { some: { role: "INSTRUCTOR", revokedAt: null } } },
+        select: { email: true },
+      });
+      const unsubscribed = await getUnsubscribedEmails();
+      return dedupe(
+        users
+          .map((u) => u.email.toLowerCase().trim())
+          .filter((email) => email && !unsubscribed.has(email))
+      );
+    }
+
     default:
       return [];
   }
@@ -130,6 +146,12 @@ export async function countEmailSegmentRecipients(segment: EmailSegment): Promis
     case "ml_recommended": {
       return db.recommendationScore.count({
         where: { courseId: segment.courseId, compositeScore: { gte: RECOMMENDED_SCORE_THRESHOLD } },
+      });
+    }
+
+    case "hub_instructors": {
+      return db.user.count({
+        where: { roleAssignments: { some: { role: "INSTRUCTOR", revokedAt: null } } },
       });
     }
 

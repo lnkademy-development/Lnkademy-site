@@ -404,6 +404,21 @@ All prior-round DoD criteria verified against the current build:
 
 ---
 
+### Round 6g: Hub Administration (2026-08-08, H8)
+| Criterion | Status | Evidence |
+|---|---|---|
+| Data change → stats update (no stale counters) | ✅ PASS | All overview numbers computed live per request (`db.*.count()`, track `groupBy`, turnaround from COMPLETED/CLOSED `ServiceRequest`, completion rates over `InstructorHubProgress`); `/dev/phase12-verify` test 3 confirmed counts match raw DB (programs 3 / resources 10 / partners 5 / types 10 / requests 3), test 4 tracks sum=DB (ADVANCED 4 / BEGINNER 2 / EXEMPT 2); test 5 turnaround samples tracked; test 6 completion rates present |
+| Milestone/achievement → appears on instructor journey | ✅ PASS | `getInstructorJourney` derives timeline on read; demo instructor = 22 milestones (3 badges, 5 published, 3 requests, kinds incl. serviceRequested/lessonCompleted/programCompleted/trackAssigned/badgeEarned/reviewReceived); test 8: completing a lesson pushed 22→24 (test row cleaned up) |
+| Admin surfaces all reachable/live | ✅ PASS | Consolidated `/dashboard/admin/instructor-hub` renders all sections (CMS editor, most-requested services, top partners, completion rates, intent matches, used-vs-unused); `/dashboard/admin/hub-assistant` renders all 12 live rules; test 11 confirms all 7 hub-admin surfaces registered under `instructor.hub.manage` |
+| Intent-rule admin CRUD writes audit trail | ✅ PASS | create/update/delete via real admin actions → `hub.assistant.rule.create/update/delete` audit rows each written; duplicate `ruleKey` re-checked on edit (`CONFLICT`); temp row cleaned up |
+| Hub instructor email segment accurate | ✅ PASS | `hub_instructors` segment counts exactly 7 recipients = real INSTRUCTOR role count (excl. unsubscribed); segment exposed in admin email composer |
+| Landing content editable by admin | ✅ PASS | `hub_landing_cms` JSON `PlatformSetting` round-trip via validated actions (`hubLandingCmsSchema`), audited `instructor.hub.landing.update`; CMS editor on the consolidated page |
+| No regressions: typecheck, build, parity, live-DB | ✅ PASS | `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (219 pages, 3 new routes); dev :3000 + prod :3100 restarted onto new code; EN/AR parity 1963 = 1963; 12/12 phase12 verify PASS live via CDP; `next lint` still broken pre-existing |
+
+**Overall Regression (Round 6g):** ✅ **ALL PRIOR DoD CRITERIA PASS**
+
+---
+
 ## 5. Known Gaps Reconciliation
 
 After this round, the known gaps in `PROJECT_MAP.md` have been reorganized into two categories:

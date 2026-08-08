@@ -1514,6 +1514,27 @@ model InstructorHubProgress {
   @@index([programId])
 }
 
+// ─── HUB ASSISTANT INTENT RULES (Prompt 22) ──────────────
+// Admin-manageable rule-based intents for the Hub Assistant. Previously
+// hardcoded in src/lib/services/hub-assistant.ts; now persisted so the
+// consolidated Hub admin can tune keywords and the actions each match surfaces.
+
+model HubAssistantIntentRule {
+  id         String   @id @default(cuid())
+  ruleKey    String   @unique
+  messageKey String
+  keywords   String[] @default([])
+  // Ordered action spec (JSON array of { kind: "program"|"service"|"resource"|"browseServices"|"browseResources", ... }).
+  // Mirrors the legacy rule.build() closures so behavior is preserved exactly.
+  actionSpec Json
+  enabled    Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([enabled, sortOrder])
+}
+
 // ─── PARTNER SERVICES ──────────────────────────────────
 
 model PartnerProfile {

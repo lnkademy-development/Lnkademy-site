@@ -13,6 +13,7 @@ import {
   type HubLessonProgressView,
 } from "@/lib/services/learning-center";
 import {
+  loadIntentRules,
   routeHubHelpRequest,
   type HubAssistantAction,
   type HubAssistantContext,
@@ -160,7 +161,8 @@ export async function chatHubAssistant(raw: string): Promise<ChatHubAssistantRes
     const { message } = chatInputSchema.parse({ message: raw });
 
     const ctx = await buildAssistantContext(userId);
-    const reply = routeHubHelpRequest(message, ctx);
+    const rules = await loadIntentRules();
+    const reply = routeHubHelpRequest(message, ctx, rules);
     const supportEmail = await getStringSetting("support_email", "support@lnkademy.com");
 
     await createAuditLog({

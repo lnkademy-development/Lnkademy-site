@@ -1,3 +1,4 @@
+import { db } from "@/lib/db";
 import type { InstructorHubTrack } from "@prisma/client";
 
 // ─── Public Types ───────────────────────────────────────
@@ -52,12 +53,26 @@ export interface HubAssistantContext {
 
 // ─── Rule Definitions ───────────────────────────────────
 
-interface HubAssistantRule {
-  id: string;
+/**
+ * An ordered action spec entry. Order matters: it mirrors the legacy
+ * `rule.build()` closures (e.g. partner-services surfaces browseServices
+ * before a specific service; resources-help surfaces browseResources first).
+ */
+export type HubAssistantActionSpec =
+  | { kind: "program"; slug: string; teaser?: boolean }
+  | { kind: "service"; name: string }
+  | { kind: "resource"; title: string }
+  | { kind: "browseServices" }
+  | { kind: "browseResources" };
+
+export interface HubAssistantRule {
+  ruleKey: string;
   messageKey: string;
   /** Lower-cased phrases; multi-word phrases weigh more and disambiguate. */
   keywords: string[];
-  build: (ctx: HubAssistantContext) => HubAssistantAction[];
+  actionSpec: HubAssistantActionSpec[];
+  enabled: boolean;
+  sortOrder: number;
 }
 
 /** The assistant is honest about being rule-based and limited. */
@@ -132,9 +147,48 @@ function ensureActions(actions: HubAssistantAction[]): HubAssistantAction[] {
   return [{ kind: "browseServices" }, { kind: "browseResources" }];
 }
 
-const RULES: HubAssistantRule[] = [
+/**
+ * Build the actionable cards for a rule by resolving its ordered action spec
+ * against the live context. Mirrors the legacy hardcoded `build()` closures.
+ */
+export function buildActionsFromSpec(
+  ctx: HubAssistantContext,
+  spec: HubAssistantActionSpec[],
+): HubAssistantAction[] {
+  const actions: HubAssistantAction[] = [];
+  for (const step of spec) {
+    switch (step.kind) {
+      case "program": {
+        const program = pickProgram(ctx, step.slug, { teaser: step.teaser });
+        if (program) actions.push(programAction(program));
+        break;
+      }
+      case "service": {
+        const service = findService(ctx, step.name);
+        if (service) actions.push(serviceAction(service));
+        break;
+      }
+      case "resource": {
+        const resource = findResource(ctx, step.title);
+        if (resource) actions.push(resourceAction(resource));
+        break;
+      }
+      case "browseServices":
+        actions.push({ kind: "browseServices" });
+        break;
+      case "browseResources":
+        actions.push({ kind: "browseResources" });
+        break;
+    }
+  }
+  return ensureActions(actions);
+}
+
+// ─── Legacy rules (fallback when the DB table is empty) ─
+
+export const LEGACY_RULES: Omit<HubAssistantRule, "enabled" | "sortOrder">[] = [
   {
-    id: "video-editing",
+    ruleKey: "video-editing",
     messageKey: "instructorHub.assistant.videoEditing",
     keywords: [
       "video edit",
@@ -147,19 +201,14 @@ const RULES: HubAssistantRule[] = [
       "اقص الفيديو",
       "اديت",
     ],
-    build: (ctx) => {
-      const actions: HubAssistantAction[] = [];
-      const service = findService(ctx, "Video Editing");
-      const program = pickProgram(ctx, "advanced-teaching-mastery", { teaser: true });
-      const resource = findResource(ctx, "Recording Setup");
-      if (service) actions.push(serviceAction(service));
-      if (program) actions.push(programAction(program));
-      if (resource) actions.push(resourceAction(resource));
-      return ensureActions(actions);
-    },
+    actionSpec: [
+      { kind: "service", name: "Video Editing" },
+      { kind: "program", slug: "advanced-teaching-mastery", teaser: true },
+      { kind: "resource", title: "Recording Setup" },
+    ],
   },
   {
-    id: "marketing-sales",
+    ruleKey: "marketing-sales",
     messageKey: "instructorHub.assistant.marketing",
     keywords: [
       "marketing",
@@ -177,19 +226,14 @@ const RULES: HubAssistantRule[] = [
       "مفيش طلاب",
       "مش هبيع",
     ],
-    build: (ctx) => {
-      const actions: HubAssistantAction[] = [];
-      const service = findService(ctx, "Marketing / Promo Package");
-      const resource = findResource(ctx, "Marketing Your Course");
-      const program = pickProgram(ctx, "advanced-teaching-mastery", { teaser: true });
-      if (service) actions.push(serviceAction(service));
-      if (resource) actions.push(resourceAction(resource));
-      if (program) actions.push(programAction(program));
-      return ensureActions(actions);
-    },
+    actionSpec: [
+      { kind: "service", name: "Marketing / Promo Package" },
+      { kind: "resource", title: "Marketing Your Course" },
+      { kind: "program", slug: "advanced-teaching-mastery", teaser: true },
+    ],
   },
   {
-    id: "planning",
+    ruleKey: "planning",
     messageKey: "instructorHub.assistant.planning",
     keywords: [
       "plan my course",
@@ -206,17 +250,13 @@ const RULES: HubAssistantRule[] = [
       "خطط للكورس",
       "هعلم ايه",
     ],
-    build: (ctx) => {
-      const actions: HubAssistantAction[] = [];
-      const program = pickProgram(ctx, "instructor-success-basics");
-      const resource = findResource(ctx, "Lesson Plan Template");
-      if (program) actions.push(programAction(program));
-      if (resource) actions.push(resourceAction(resource));
-      return ensureActions(actions);
-    },
+    actionSpec: [
+      { kind: "program", slug: "instructor-success-basics" },
+      { kind: "resource", title: "Lesson Plan Template" },
+    ],
   },
   {
-    id: "outcomes",
+    ruleKey: "outcomes",
     messageKey: "instructorHub.assistant.outcomes",
     keywords: [
       "learning outcomes",
@@ -228,17 +268,13 @@ const RULES: HubAssistantRule[] = [
       "نتايج التعلم",
       "هدف الكورس",
     ],
-    build: (ctx) => {
-      const actions: HubAssistantAction[] = [];
-      const program = pickProgram(ctx, "instructor-success-basics");
-      const resource = findResource(ctx, "Lesson Plan Template");
-      if (program) actions.push(programAction(program));
-      if (resource) actions.push(resourceAction(resource));
-      return ensureActions(actions);
-    },
+    actionSpec: [
+      { kind: "program", slug: "instructor-success-basics" },
+      { kind: "resource", title: "Lesson Plan Template" },
+    ],
   },
   {
-    id: "recording",
+    ruleKey: "recording",
     messageKey: "instructorHub.assistant.recording",
     keywords: [
       "recording",
@@ -255,17 +291,13 @@ const RULES: HubAssistantRule[] = [
       "صوتي",
       "بتسجل ازاي",
     ],
-    build: (ctx) => {
-      const actions: HubAssistantAction[] = [];
-      const program = pickProgram(ctx, "advanced-teaching-mastery", { teaser: true });
-      const resource = findResource(ctx, "Recording Setup Checklist");
-      if (program) actions.push(programAction(program));
-      if (resource) actions.push(resourceAction(resource));
-      return ensureActions(actions);
-    },
+    actionSpec: [
+      { kind: "program", slug: "advanced-teaching-mastery", teaser: true },
+      { kind: "resource", title: "Recording Setup Checklist" },
+    ],
   },
   {
-    id: "completion",
+    ruleKey: "completion",
     messageKey: "instructorHub.assistant.completion",
     keywords: [
       "completion rate",
@@ -278,15 +310,10 @@ const RULES: HubAssistantRule[] = [
       "بيسيبوا الكورس",
       "مش بيكملوا",
     ],
-    build: (ctx) => {
-      const actions: HubAssistantAction[] = [];
-      const program = pickProgram(ctx, "advanced-teaching-mastery", { teaser: true });
-      if (program) actions.push(programAction(program));
-      return ensureActions(actions);
-    },
+    actionSpec: [{ kind: "program", slug: "advanced-teaching-mastery", teaser: true }],
   },
   {
-    id: "ai-tools",
+    ruleKey: "ai-tools",
     messageKey: "instructorHub.assistant.aiTools",
     keywords: [
       "ai tools",
@@ -300,17 +327,13 @@ const RULES: HubAssistantRule[] = [
       "شات جي بي تي",
       "الذكاء الاصطناعي",
     ],
-    build: (ctx) => {
-      const actions: HubAssistantAction[] = [];
-      const program = pickProgram(ctx, "instructor-success-basics");
-      const resource = findResource(ctx, "AI Tools Starter Guide");
-      if (program) actions.push(programAction(program));
-      if (resource) actions.push(resourceAction(resource));
-      return ensureActions(actions);
-    },
+    actionSpec: [
+      { kind: "program", slug: "instructor-success-basics" },
+      { kind: "resource", title: "AI Tools Starter Guide" },
+    ],
   },
   {
-    id: "branding",
+    ruleKey: "branding",
     messageKey: "instructorHub.assistant.branding",
     keywords: [
       "branding",
@@ -321,15 +344,10 @@ const RULES: HubAssistantRule[] = [
       "علامة شخصية",
       "الهوية",
     ],
-    build: (ctx) => {
-      const actions: HubAssistantAction[] = [];
-      const program = pickProgram(ctx, "advanced-teaching-mastery", { teaser: true });
-      if (program) actions.push(programAction(program));
-      return ensureActions(actions);
-    },
+    actionSpec: [{ kind: "program", slug: "advanced-teaching-mastery", teaser: true }],
   },
   {
-    id: "thumbnail-cover",
+    ruleKey: "thumbnail-cover",
     messageKey: "instructorHub.assistant.thumbnail",
     keywords: [
       "thumbnail",
@@ -339,17 +357,13 @@ const RULES: HubAssistantRule[] = [
       "غلاف الكورس",
       "صورة الكورس",
     ],
-    build: (ctx) => {
-      const actions: HubAssistantAction[] = [];
-      const service = findService(ctx, "Thumbnail Design");
-      const program = pickProgram(ctx, "advanced-teaching-mastery", { teaser: true });
-      if (service) actions.push(serviceAction(service));
-      if (program) actions.push(programAction(program));
-      return ensureActions(actions);
-    },
+    actionSpec: [
+      { kind: "service", name: "Thumbnail Design" },
+      { kind: "program", slug: "advanced-teaching-mastery", teaser: true },
+    ],
   },
   {
-    id: "content-review",
+    ruleKey: "content-review",
     messageKey: "instructorHub.assistant.contentReview",
     keywords: [
       "review my",
@@ -361,17 +375,13 @@ const RULES: HubAssistantRule[] = [
       "فحص الكورس",
       "رأي تاني",
     ],
-    build: (ctx) => {
-      const actions: HubAssistantAction[] = [];
-      const service = findService(ctx, "Content Review");
-      const program = pickProgram(ctx, "instructor-success-basics");
-      if (service) actions.push(serviceAction(service));
-      if (program) actions.push(programAction(program));
-      return ensureActions(actions);
-    },
+    actionSpec: [
+      { kind: "service", name: "Content Review" },
+      { kind: "program", slug: "instructor-success-basics" },
+    ],
   },
   {
-    id: "partner-services",
+    ruleKey: "partner-services",
     messageKey: "instructorHub.assistant.partnerServices",
     keywords: [
       "partner service",
@@ -385,18 +395,14 @@ const RULES: HubAssistantRule[] = [
       "استعين",
       "محتاج مساعدة",
     ],
-    build: (ctx) => {
-      const actions: HubAssistantAction[] = [];
-      const program = pickProgram(ctx, "exempt-path-tools-networks");
-      if (program) actions.push(programAction(program));
-      actions.push({ kind: "browseServices" });
-      const service = findService(ctx, "Content Review");
-      if (service) actions.push(serviceAction(service));
-      return actions;
-    },
+    actionSpec: [
+      { kind: "program", slug: "exempt-path-tools-networks" },
+      { kind: "browseServices" },
+      { kind: "service", name: "Content Review" },
+    ],
   },
   {
-    id: "resources-help",
+    ruleKey: "resources-help",
     messageKey: "instructorHub.assistant.resources",
     keywords: [
       "resource",
@@ -409,18 +415,34 @@ const RULES: HubAssistantRule[] = [
       "شيست",
       "check list",
     ],
-    build: (ctx) => {
-      const actions: HubAssistantAction[] = [{ kind: "browseResources" }];
-      const lessonPlan = findResource(ctx, "Lesson Plan Template");
-      if (lessonPlan) actions.push(resourceAction(lessonPlan));
-      const recording = findResource(ctx, "Recording Setup Checklist");
-      if (recording) actions.push(resourceAction(recording));
-      const ai = findResource(ctx, "AI Tools Starter Guide");
-      if (ai) actions.push(resourceAction(ai));
-      return actions;
-    },
+    actionSpec: [
+      { kind: "browseResources" },
+      { kind: "resource", title: "Lesson Plan Template" },
+      { kind: "resource", title: "Recording Setup Checklist" },
+      { kind: "resource", title: "AI Tools Starter Guide" },
+    ],
   },
 ];
+
+// ─── DB persistence (Prompt 22) ──────────────────────────
+
+/** Enabled intent rules from the DB, falling back to the legacy rules. */
+export async function loadIntentRules(): Promise<HubAssistantRule[]> {
+  const rows = await db.hubAssistantIntentRule.findMany({
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+  });
+  if (rows.length === 0) {
+    return LEGACY_RULES.map((r, i) => ({ ...r, enabled: true, sortOrder: i }));
+  }
+  return rows.map((r) => ({
+    ruleKey: r.ruleKey,
+    messageKey: r.messageKey,
+    keywords: r.keywords,
+    actionSpec: r.actionSpec as HubAssistantActionSpec[],
+    enabled: r.enabled,
+    sortOrder: r.sortOrder,
+  }));
+}
 
 // ─── Normalization ──────────────────────────────────────
 
@@ -440,6 +462,7 @@ function normalize(text: string): string {
 export function routeHubHelpRequest(
   text: string,
   ctx: HubAssistantContext,
+  rules: HubAssistantRule[],
 ): HubAssistantReply {
   const normalized = normalize(text);
   if (!normalized) {
@@ -451,9 +474,11 @@ export function routeHubHelpRequest(
     };
   }
 
+  const enabled = rules.filter((r) => r.enabled);
+
   let best: { rule: HubAssistantRule; score: number } | null = null;
 
-  for (const rule of RULES) {
+  for (const rule of enabled) {
     let score = 0;
     for (const keyword of rule.keywords) {
       const kw = normalize(keyword);
@@ -480,8 +505,8 @@ export function routeHubHelpRequest(
 
   return {
     messageKey: rule.messageKey,
-    actions: rule.build(ctx),
-    intentId: rule.id,
+    actions: buildActionsFromSpec(ctx, rule.actionSpec),
+    intentId: rule.ruleKey,
     matched: true,
   };
 }

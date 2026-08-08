@@ -32,7 +32,7 @@ interface Block {
   href?: string;
 }
 
-type SegmentType = "all_users" | "newsletter_subscribers" | "course_students" | "category_interest" | "ml_recommended";
+type SegmentType = "all_users" | "newsletter_subscribers" | "course_students" | "category_interest" | "ml_recommended" | "hub_instructors";
 
 const BLOCK_TYPES: { type: BlockType; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { type: "heading", label: "Heading", icon: Type },
@@ -48,6 +48,7 @@ const SEGMENT_TYPES: { type: SegmentType; label: string }[] = [
   { type: "course_students", label: "Course students" },
   { type: "category_interest", label: "Category interest" },
   { type: "ml_recommended", label: "ML recommended" },
+  { type: "hub_instructors", label: "Hub instructors" },
 ];
 
 function emptyBlock(type: BlockType): Block {
@@ -122,6 +123,8 @@ function segmentLabel(segment: any, options: EmailCampaignOptions): string {
       const c = options.courses.find((x) => x.id === segment.courseId);
       return `ML recommended · ${c?.title ?? segment.courseId}`;
     }
+    case "hub_instructors":
+      return "Hub instructors";
     default:
       return segment.type;
   }

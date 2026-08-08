@@ -38,6 +38,7 @@ import {
   Library,
   Puzzle,
   Tags,
+  Bot,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -95,6 +96,8 @@ const ADMIN_NAV: NavItem[] = [
   { labelKey: "commission", href: "/dashboard/admin/commission", icon: Percent, actions: ["commission.manage"] },
   { labelKey: "instructorApps", href: "/dashboard/admin/instructor-applications", icon: GraduationCap, actions: ["instructor.application.review"] },
   { labelKey: "instructorHubPolicy", href: "/dashboard/admin/instructor-hub-policy", icon: Compass, actions: ["instructor.hub.manage"] },
+  { labelKey: "instructorHubOverview", href: "/dashboard/admin/instructor-hub", icon: Compass, actions: ["instructor.hub.manage"] },
+  { labelKey: "hubAssistantRules", href: "/dashboard/admin/hub-assistant", icon: Bot, actions: ["instructor.hub.manage"] },
   { labelKey: "instructorHubPrograms", href: "/dashboard/admin/instructor-hub-programs", icon: Library, actions: ["instructor.hub.manage"] },
   { labelKey: "partnerServices", href: "/dashboard/admin/partner-services", icon: Puzzle, actions: ["instructor.hub.manage"] },
   { labelKey: "serviceTypes", href: "/dashboard/admin/service-types", icon: Tags, actions: ["instructor.hub.manage"] },

@@ -1,7 +1,8 @@
 import "dotenv/config";
-import { PrismaClient, Role, ScopeType } from "@prisma/client";
+import { Prisma, PrismaClient, Role, ScopeType } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { hashPassword } from "better-auth/crypto";
+import { LEGACY_RULES } from "../src/lib/services/hub-assistant";
 
 const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL!,
@@ -788,6 +789,30 @@ async function seedHubAssistantData() {
   console.log(`Resource library seeded (${items.length} items across ${categories.length} categories)`);
 }
 
+async function seedHubAssistantRules() {
+  for (const [index, rule] of LEGACY_RULES.entries()) {
+    await prisma.hubAssistantIntentRule.upsert({
+      where: { ruleKey: rule.ruleKey },
+      update: {
+        messageKey: rule.messageKey,
+        keywords: rule.keywords,
+        actionSpec: rule.actionSpec as unknown as Prisma.InputJsonValue,
+        enabled: true,
+        sortOrder: index,
+      },
+      create: {
+        ruleKey: rule.ruleKey,
+        messageKey: rule.messageKey,
+        keywords: rule.keywords,
+        actionSpec: rule.actionSpec as unknown as Prisma.InputJsonValue,
+        enabled: true,
+        sortOrder: index,
+      },
+    });
+  }
+  console.log(`${LEGACY_RULES.length} Hub Assistant intent rules seeded`);
+}
+
 async function main() {
   console.log("Seeding database...");
 
@@ -894,6 +919,7 @@ async function main() {
 
   await seedInstructorHub(superAdmin.id);
   await seedHubAssistantData();
+  await seedHubAssistantRules();
 
   const defaultLayout = PLATFORM_SETTINGS.find(s => s.key === "default_homepage_layout")?.value ?? "[]";
 
