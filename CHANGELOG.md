@@ -2,6 +2,30 @@
 
 ---
 
+## 2026-08-08 (Resource Library — H7)
+
+### Phase
+Resource Library (H7) — a free, categorized, browsable and downloadable instructor library with full admin management and per-item usage tracking
+
+### Type
+Feature phase on top of the Instructor Hub. Activates the dormant resource schema into a real feature: instructors get search + category filters + download/visit actions with live download counts; admins get full item and category CRUD with file upload; downloads are counted through a single canonical route and audited.
+
+### Changes
+- **Schema** (migrations `20260807202651_resource_library_downloads` + `20260807203045_resource_library_item_types`): `ResourceLibraryItem` += `fileKey` (raw storage key) + `downloadCount Int @default(0)`; `ResourceLibraryItemType` enum += `ARCHIVE` + `AUDIO` (icons/asset packs, free music). Client regenerated.
+- **Storage** (`src/app/api/storage/signed/route.ts`): MIME allowlist extended beyond images to documents (pdf/doc(x)/xls(x)/ppt(x)/txt/md/csv), archives (zip/rar/7z), audio (mp3/wav/ogg/m4a) and design files (ai/fig/psd/svg); non-images served with `Content-Disposition: attachment`.
+- **Validations** (`src/lib/validations/resource-library.ts`, re-exported): category (slug regex), item (refine: external URL only for LINK type), file upload (base64 + extension allowlist, 25 MB cap).
+- **Actions** (`src/actions/resource-library.ts`, new): admin category CRUD (delete guarded by `CATEGORY_HAS_ITEMS`), admin item CRUD (create/update/active/delete with storage cleanup, `uploadResourceFile` replaces superseded files), instructor `getResourceLibrary(categorySlug?, search?)` with title/description/tag search. All gated + rate-limited + audited (`hub.resources.*`).
+- **Download route** (`/api/resource-library/[id]/download`): instructor/admin session gate, atomic `downloadCount` increment, audit `hub.resources.item.download` (`viaFile`), 307 → storage URL or external link. Single counting point.
+- **UI**: instructor `/hub/resources` rewritten — search box, category filter chips with counts, type icons (incl. ARCHIVE/AUDIO), `{n} downloads`, Download (in-tab attachment) / Visit (new tab for LINK); `?item=` highlight preserved. New admin `/dashboard/admin/resource-library` — Resources/Categories tabs, item create/edit/delete + attach-file, category name/slug/order CRUD.
+- **Nav/permissions**: `ADMIN_PAGES` + `ADMIN_NAV` (Library icon) + `INSTRUCTOR_NAV` entries; `nav.resourceLibrary` label.
+- **Seed**: 3 new LINK items (Pixabay Music, Canva templates, Slidesgo) under recording/marketing/planning → 10 items / 5 categories, idempotent.
+- **i18n**: `instructorHub.resources.*` extended (search/all/download/visit/downloads, types.ARCHIVE/AUDIO) + new `resourceLibraryAdmin` namespace. EN/AR parity re-verified (1858 keys each, 0 missing).
+
+### Verified
+`npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (213 pages, download route present); dev :3000 + prod :3100 restarted onto the new code. Live CDP E2E: instructor page renders search/chips/10 items/0-downloads; Marketing filter → 3 cards; search "music" → 2 cards (title + tag match); trusted Visit click → `https://slidesgo.com/` new tab + count 0→1 + audit. Admin: item create → attach 303-byte PDF via file-chooser interception → `file attached` badge + fileKey/fileUrl + audit; signed URL serves `application/pdf` + `attachment` disposition; instructor sees the new item and downloads it → count 0→1 + audit `viaFile:true`. Category create/delete + item delete (file removed from disk) verified; DB back to 10 items / 5 categories / 0 test rows. `next lint` still broken pre-existing; tsc + build are the gates.
+
+---
+
 ## 2026-08-07 (Service Request Lifecycle — H6)
 
 ### Phase

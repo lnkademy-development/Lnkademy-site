@@ -1,6 +1,6 @@
 # LNKADEMY — PROJECT_MAP.md
 
-**Last updated:** 2026-08-07 (Service Request Lifecycle H6: canonical status chain, admin-reviewed dispatch, transition notifications + full history, filterable admin queue, instructor tracking/cancel; prior same-day — Partner Services H5: real service requests + three-mode partner hand-off + admin registry; prior: 2026-08-05 (13th) — Instructor Success Hub Phase 12: policy-driven track assignment, instructor intake, admin policy page, Hub landing; also "Learning Center (Phase 13)" under that section; 12th — Platform-Trust Sweep: demo-account credential safeguard, volunteer Kanban fix + seed, route×role matrix, dangling-link and server-action-500 fixes)
+**Last updated:** 2026-08-08 (Resource Library H7: browsable/downloadable instructor library, admin item+category CRUD with file upload, canonical download-count route; prior same-day — Service Request Lifecycle H6; also Partner Services H5; prior: 2026-08-05 (13th) — Instructor Success Hub Phase 12: policy-driven track assignment, instructor intake, admin policy page, Hub landing; also "Learning Center (Phase 13)" under that section; 12th — Platform-Trust Sweep: demo-account credential safeguard, volunteer Kanban fix + seed, route×role matrix, dangling-link and server-action-500 fixes)
 ---
 
 ## [TECH_STACK]
@@ -908,6 +908,31 @@ Admin dashboard shows a "Referral Anomaly" health indicator when any instructor 
 
 ### Verification (2026-08-07)
 `tsc` exit 0; `CI=1 next build` GREEN; H6 37/37 lifecycle assertions via `tsx` (API full chain through `MockPartnerApi`, invalid/terminal edges, rejection-note rule, MANUAL PENDING w/o deep link/ref, failure→retryable→retry success, `SERVICE_NOT_OFFERED`, changeLog+notifications+audits), test rows cleaned; plus H5 15/15 integration checks (tokens: opaque/tamper/expiry/hash; API send+poll; manual queue; deep-link mint→verify→no PII); EN/AR parity 1800 keys each. `next lint` broken pre-existing.
+
+---
+
+## Resource Library (2026-08-08 16th) — H7 browsable/downloadable library + admin CRUD
+
+### Data model (migrations `20260807202651_resource_library_downloads` + `20260807203045_resource_library_item_types`, applied + generate)
+- `ResourceLibraryItem` += `fileKey String?` (raw storage key), `downloadCount Int @default(0)`; `fileUrl` remains the rendered `/api/storage/signed?key=…` URL.
+- `ResourceLibraryItemType` enum += `ARCHIVE` (icons/asset packs) + `AUDIO` (free music). Existing `DOCUMENT/VIDEO/LINK/TEMPLATE/TOOL` unchanged.
+- Storage `/api/storage/signed` MIME allowlist extended beyond images to pdf/doc(x)/xls(x)/ppt(x)/txt/md/csv/zip/rar/7z/mp3/wav/ogg/m4a/ai/fig/psd/svg; non-images get `Content-Disposition: attachment`.
+
+### Actions (`src/actions/resource-library.ts`, new)
+- **Admin** (gated `instructor.hub.manage`, rate-limited `ADMIN_ACTION`, audited `hub.resources.*`): `listResourceCategories`, `createResourceCategory` (`SLUG_TAKEN`), `updateResourceCategory`, `deleteResourceCategory` (guarded `CATEGORY_HAS_ITEMS`); `listResourceLibraryItems`, `createResourceItem`, `updateResourceItem` (auto-clears externalUrl/file on type switch), `setResourceItemActive`, `deleteResourceItem` (storage file cleanup), `uploadResourceFile` (extension allowlist, 25 MB cap, replaces superseded file).
+- **Instructor** (`requireInstructorSession`, `HUB_ASSISTANT` limit): `getResourceLibrary(categorySlug?, search?)` — active items, category-slug filter, free-text search over title/description/tags, returns categories (with active counts) + items (downloadCount/fileUrl/externalUrl).
+
+### Download route (`/api/resource-library/[id]/download`)
+Session-gated (instructor or hub admin). Atomic `downloadCount` increment, audit `hub.resources.item.download` (`viaFile`), then 307 → storage signed URL (relative → absolute) or external URL. Single counting point used by both file and LINK actions.
+
+### UI + i18n
+- Instructor `/dashboard/instructor/hub/resources` (rewritten): search box + category filter chips (live counts) + cards with type icons (incl. ARCHIVE/AUDIO), tags, `{n} downloads`, Download (in-tab attachment) / Visit (LINK opens new tab); `?item=` highlight preserved. `getHubResources`/`HubResourceBrowseView` removed from `hub-assistant.ts`.
+- Admin `/dashboard/admin/resource-library` (new): Resources tab (type badge, active toggle, downloads, file/link markers, attach-file, edit modal, delete) + Categories tab (name/slug/order CRUD, item counts, delete guard).
+- Nav/permissions: `ADMIN_PAGES` + `ADMIN_NAV` (Library icon) + `INSTRUCTOR_NAV` `resourceLibrary`; label `nav.resourceLibrary`. i18n: `instructorHub.resources.*` extended + new `resourceLibraryAdmin` namespace; EN/AR parity 1858 keys each.
+- Seed: 3 new LINK items (Pixabay Music, Canva templates, Slidesgo) → 10 items / 5 categories, idempotent.
+
+### Verification (2026-08-08)
+`tsc` exit 0; `CI=1 next build` GREEN (213 pages); dev :3000 + prod :3100 restarted (admin page verified on :3100). CDP E2E: instructor page search/chips/10 items; Marketing filter → 3; search "music" → 2 (title + tag match); trusted Visit → slidesgo tab + count 0→1 + audit; admin create + attach-file (PDF) → badge/fileKey/audit; signed URL serves `application/pdf` + attachment; instructor download of new item → 0→1 + audit `viaFile:true`; category create/delete + item delete (file removed) verified; DB clean after (10/5/0). `next lint` broken pre-existing.
 
 ---
 

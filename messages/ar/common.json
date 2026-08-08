@@ -86,7 +86,8 @@
     "footerEditor": "محرر التذييل",
     "navConfig": "التنقل",
     "newsletter": "النشرة البريدية",
-    "goalsAndStreaks": "الأهداف والتقدم"
+    "goalsAndStreaks": "الأهداف والتقدم",
+    "resourceLibrary": "مكتبة الموارد"
   },
   "footer": {
     "description": "لينكاديمي هي منصة تعليم إلكتروني ثنائية اللغة تربط الطلاب بخبراء التدريس في مصر.",
@@ -1700,8 +1701,16 @@
         "DOCUMENT": "دليل",
         "TOOL": "أداة",
         "LINK": "رابط",
-        "VIDEO": "فيديو"
-      }
+        "VIDEO": "فيديو",
+        "ARCHIVE": "أصول",
+        "AUDIO": "صوتي"
+      },
+      "search": "بحث",
+      "searchPlaceholder": "ابحث بالعنوان أو الوصف أو الوسم…",
+      "all": "الكل",
+      "download": "تحميل",
+      "visit": "زيارة",
+      "downloads": "تحميل"
     },
     "services": {
       "title": "خدمات الشركاء",
@@ -1942,5 +1951,56 @@
       "fieldPartnersHint": "اختر شريكًا نشطًا واحدًا على الأقل",
       "deleteConfirm": "حذف نوع الخدمة هذا؟ الطلبات الموجودة تمنع الحذف."
     }
+  },
+  "resourceLibraryAdmin": {
+    "title": "إدارة مكتبة الموارد",
+    "subtitle": "انشر القوالب والأدلة والأصول وتابع استخدامها",
+    "newItem": "مورد جديد",
+    "editItem": "تعديل المورد",
+    "newCategory": "فئة جديدة",
+    "editCategory": "تعديل الفئة",
+    "tabItems": "الموارد",
+    "tabCategories": "الفئات",
+    "emptyItems": "لا توجد موارد بعد. أضف موردك الأول للبدء.",
+    "emptyCategories": "لا توجد فئات بعد. أنشئ فئة لتنظيم الموارد.",
+    "active": "نشط",
+    "inactive": "غير نشط",
+    "downloads": "تحميل",
+    "hasFile": "ملف مرفق",
+    "hasLink": "رابط خارجي",
+    "uploadFile": "إرفاق ملف",
+    "uploading": "جارٍ الرفع…",
+    "fileUploaded": "تم حفظ الملف",
+    "delete": "حذف",
+    "deleteItemConfirm": "حذف هذا المورد؟ سيُحذف ملفه أيضًا.",
+    "deleteCategoryConfirm": "حذف هذه الفئة؟ لا يمكن حذف الفئات التي تحتوي على موارد.",
+    "deleted": "تم الحذف",
+    "save": "حفظ",
+    "saved": "تم الحفظ",
+    "cancel": "إلغاء",
+    "generalError": "حدث خطأ ما",
+    "slug": "المعرّف",
+    "order": "الترتيب",
+    "itemsCount": "مورد",
+    "fieldTitle": "العنوان",
+    "fieldDescription": "الوصف",
+    "fieldType": "النوع",
+    "fieldCategory": "الفئة",
+    "fieldTags": "الوسوم",
+    "fieldExternalUrl": "الرابط الخارجي",
+    "fieldActive": "نشط (ظاهر للمدرسين)",
+    "fieldName": "الاسم",
+    "fieldSlug": "المعرّف",
+    "fieldOrder": "ترتيب الفرز",
+    "noCategory": "بدون فئة",
+    "tagsHint": "مفصولة بفواصل، مثل: إطلاق، قائمة فحص",
+    "linkHint": "يُستخدم لموارد الرابط. الأنواع الأخرى تستخدم ملفًا مرفقًا.",
+    "type_DOCUMENT": "دليل",
+    "type_VIDEO": "فيديو",
+    "type_LINK": "رابط",
+    "type_TEMPLATE": "قالب",
+    "type_TOOL": "أداة",
+    "type_ARCHIVE": "أصول",
+    "type_AUDIO": "صوتي"
   }
 }

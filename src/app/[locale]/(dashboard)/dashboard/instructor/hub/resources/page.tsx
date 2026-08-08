@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -12,8 +12,17 @@ import {
   Link2,
   Video,
   Library,
+  FolderArchive,
+  Music2,
+  Search,
+  Download,
+  ExternalLink,
 } from "lucide-react";
-import { getHubResources, type HubResourceBrowseView } from "@/actions/hub-assistant";
+import {
+  getResourceLibrary,
+  type InstructorResourceView,
+  type ResourceCategoryView,
+} from "@/actions/resource-library";
 import { useTranslations } from "next-intl";
 
 const TYPE_ICONS: Record<string, typeof FileText> = {
@@ -22,30 +31,56 @@ const TYPE_ICONS: Record<string, typeof FileText> = {
   TOOL: Wrench,
   LINK: Link2,
   VIDEO: Video,
+  ARCHIVE: FolderArchive,
+  AUDIO: Music2,
 };
 
 export default function HubResourcesPage() {
   const t = useTranslations("instructorHub");
-  const [items, setItems] = useState<HubResourceBrowseView[] | null>(null);
+  const [categories, setCategories] = useState<ResourceCategoryView[]>([]);
+  const [items, setItems] = useState<InstructorResourceView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [activeSlug, setActiveSlug] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const highlightedRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    getHubResources()
-      .then((d) => {
-        setItems(d);
-        const itemId = new URLSearchParams(window.location.search).get("item");
-        if (itemId) setHighlighted(itemId);
+  const load = useCallback((slug: string | null, q: string) => {
+    getResourceLibrary(slug ?? undefined, q || undefined)
+      .then((data) => {
+        setCategories(data.categories);
+        setItems(data.items);
       })
       .catch((e) => setError(String(e)));
   }, []);
+
+  useEffect(() => {
+    const itemId = new URLSearchParams(window.location.search).get("item");
+    if (itemId) setHighlighted(itemId);
+    load(null, "");
+  }, [load]);
 
   useEffect(() => {
     if (highlighted && highlightedRef.current) {
       setTimeout(() => highlightedRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 150);
     }
   }, [highlighted, items]);
+
+  const applyFilter = (slug: string | null) => {
+    setActiveSlug(slug);
+    load(slug, query);
+  };
+
+  const applySearch = () => {
+    setQuery(search.trim());
+    load(activeSlug, search.trim());
+  };
+
+  const refreshCounts = () => {
+    setTimeout(() => load(activeSlug, query), 900);
+  };
 
   if (error) {
     return (
@@ -78,6 +113,55 @@ export default function HubResourcesPage() {
         </div>
       </div>
 
+      <div className="flex flex-col sm:flex-row gap-3 mb-5">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            ref={searchRef}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") applySearch();
+            }}
+            placeholder={t("resources.searchPlaceholder")}
+            className="w-full pl-9 pr-3 py-2 text-sm bg-surface-alt border border-border rounded-lg outline-none focus:border-primary"
+          />
+        </div>
+        <button
+          onClick={applySearch}
+          className="px-4 py-2 text-sm font-medium bg-primary text-white rounded-lg hover:bg-primary-light transition-colors"
+        >
+          {t("resources.search")}
+        </button>
+      </div>
+
+      <div className="flex flex-wrap gap-2 mb-6">
+        <button
+          onClick={() => applyFilter(null)}
+          className={`text-xs font-medium rounded-full px-3 py-1.5 border transition-colors ${
+            activeSlug === null
+              ? "bg-primary text-white border-primary"
+              : "bg-surface border-border text-text-muted hover:border-primary/40"
+          }`}
+        >
+          {t("resources.all")}
+        </button>
+        {categories.map((c) => (
+          <button
+            key={c.id}
+            onClick={() => applyFilter(c.slug)}
+            className={`text-xs font-medium rounded-full px-3 py-1.5 border transition-colors ${
+              activeSlug === c.slug
+                ? "bg-primary text-white border-primary"
+                : "bg-surface border-border text-text-muted hover:border-primary/40"
+            }`}
+          >
+            {c.name}
+            <span className="ml-1 opacity-70">({c.itemCount})</span>
+          </button>
+        ))}
+      </div>
+
       {!items && (
         <div className="flex items-center justify-center py-20">
           <Loader2 className="w-8 h-8 animate-spin text-primary" />
@@ -92,6 +176,8 @@ export default function HubResourcesPage() {
         {items?.map((item) => {
           const Icon = TYPE_ICONS[item.itemType] ?? FileText;
           const isHighlighted = highlighted === item.id;
+          const isLink = Boolean(item.externalUrl && !item.fileUrl);
+          const downloadUrl = `/api/resource-library/${item.id}/download`;
           return (
             <div
               key={item.id}
@@ -131,6 +217,27 @@ export default function HubResourcesPage() {
                       ))}
                     </div>
                   )}
+                  <div className="flex items-center justify-between mt-4">
+                    <span className="text-[11px] text-text-muted">
+                      {item.downloadCount} {t("resources.downloads")}
+                    </span>
+                    {(item.fileUrl || item.externalUrl) && (
+                      <a
+                        href={downloadUrl}
+                        target={isLink ? "_blank" : undefined}
+                        rel={isLink ? "noopener noreferrer" : undefined}
+                        onClick={refreshCounts}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-primary/10 text-primary rounded-lg hover:bg-primary hover:text-white transition-colors"
+                      >
+                        {isLink ? (
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
+                        {isLink ? t("resources.visit") : t("resources.download")}
+                      </a>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>

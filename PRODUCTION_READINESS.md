@@ -390,6 +390,20 @@ All prior-round DoD criteria verified against the current build:
 
 ---
 
+### Round 6f: Resource Library (2026-08-08, H7)
+| Criterion | Status | Evidence |
+|---|---|---|
+| Admin publishes a resource → immediately visible/downloadable to instructors | ✅ PASS | Item created + file attached via admin UI (file-chooser interception, 303-byte PDF) → `isActive` item with `fileKey`/`fileUrl`; instructor page shows it (title + Download button, "0 downloads") without any publish step beyond save |
+| Download/usage counts increment | ✅ PASS | Single canonical route `/api/resource-library/[id]/download` atomically increments `downloadCount`; trusted UI click → 0→1 for both file (`viaFile:true`) and LINK (`viaFile:false`) resources; audit `hub.resources.item.download` row per click |
+| File resources actually serve | ✅ PASS | Signed storage URL returns `Content-Type: application/pdf` + `Content-Disposition: attachment; filename="…"`; MIME allowlist extended (docs/archives/audio/design) so non-images no longer 415 |
+| Search + category filters work | ✅ PASS | `getResourceLibrary(categorySlug?, search?)`; UI chips with live counts (Marketing → 3 cards); free-text search over title/description/tags ("music" → 2 cards incl. tag match) |
+| Admin full CRUD incl. category management | ✅ PASS | Item create/edit/active-toggle/delete (file removed from disk on delete), file upload/replace; category create/edit/delete with slug-uniqueness (`SLUG_TAKEN`) and delete guard (`CATEGORY_HAS_ITEMS`); all `instructor.hub.manage`-gated, rate-limited, audited `hub.resources.*` |
+| No regressions: typecheck, build, parity, live-DB | ✅ PASS | `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (213 pages); dev :3000 + prod :3100 restarted onto new code (admin page renders on :3100); EN/AR parity 1858 = 1858; DB clean after e2e (10 items / 5 categories / 0 test rows); `next lint` still broken pre-existing |
+
+**Overall Regression (Round 6f):** ✅ **ALL PRIOR DoD CRITERIA PASS**
+
+---
+
 ## 5. Known Gaps Reconciliation
 
 After this round, the known gaps in `PROJECT_MAP.md` have been reorganized into two categories:

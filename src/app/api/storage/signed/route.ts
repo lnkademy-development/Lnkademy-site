@@ -9,7 +9,30 @@ const MIME_BY_EXT: Record<string, string> = {
   ".png": "image/png",
   ".webp": "image/webp",
   ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+  ".pdf": "application/pdf",
+  ".doc": "application/msword",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".xls": "application/vnd.ms-excel",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".ppt": "application/vnd.ms-powerpoint",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".txt": "text/plain; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
+  ".csv": "text/csv; charset=utf-8",
+  ".zip": "application/zip",
+  ".rar": "application/vnd.rar",
+  ".7z": "application/x-7z-compressed",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".ogg": "audio/ogg",
+  ".m4a": "audio/mp4",
+  ".ai": "application/pdf",
+  ".fig": "application/octet-stream",
+  ".psd": "application/octet-stream",
 };
+
+const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"]);
 
 function isSafeKey(key: string): boolean {
   if (!key) return false;
@@ -49,9 +72,13 @@ export async function GET(req: NextRequest) {
 
   try {
     const file = await fs.readFile(resolved);
+    const disposition = IMAGE_EXTS.has(ext)
+      ? "inline"
+      : `attachment; filename="${encodeURIComponent(path.basename(key))}"`;
     return new NextResponse(new Uint8Array(file), {
       headers: {
         "Content-Type": contentType,
+        "Content-Disposition": disposition,
         "Cache-Control": "public, max-age=3600",
         "Content-Security-Policy": "default-src 'none'; sandbox",
       },

@@ -735,6 +735,30 @@ async function seedHubAssistantData() {
       description: "What you can and cannot use in your lessons, and how to license assets safely.",
       tags: ["copyright", "license", "music", "assets", "legal"],
     },
+    {
+      title: "Free Music for Course Videos",
+      category: "recording-production",
+      itemType: "LINK" as const,
+      description: "A royalty-free music library you can search by mood and genre for your lesson videos.",
+      tags: ["music", "audio", "royalty-free", "background"],
+      externalUrl: "https://pixabay.com/music/",
+    },
+    {
+      title: "Thumbnail Template Pack",
+      category: "marketing-growth",
+      itemType: "LINK" as const,
+      description: "Ready-to-customize thumbnail templates sized for course placements on the platform.",
+      tags: ["thumbnail", "design", "canva", "template"],
+      externalUrl: "https://www.canva.com/templates/",
+    },
+    {
+      title: "Presentation Template Pack",
+      category: "planning-templates",
+      itemType: "LINK" as const,
+      description: "Clean, professional slide decks you can copy and fill with your course outline.",
+      tags: ["presentation", "slides", "template", "outline"],
+      externalUrl: "https://slidesgo.com/",
+    },
   ];
 
   for (const item of items) {
@@ -747,6 +771,7 @@ async function seedHubAssistantData() {
         itemType: item.itemType,
         tags: item.tags,
         isActive: true,
+        ...("externalUrl" in item ? { externalUrl: item.externalUrl } : {}),
       },
       create: {
         id: `seed-resource-${item.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`,
@@ -756,6 +781,7 @@ async function seedHubAssistantData() {
         itemType: item.itemType,
         tags: item.tags,
         isActive: true,
+        ...("externalUrl" in item ? { externalUrl: item.externalUrl } : {}),
       },
     });
   }

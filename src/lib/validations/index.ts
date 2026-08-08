@@ -192,3 +192,12 @@ export type {
   CreateStudyReminderInput,
   UpdateStudyReminderInput,
 } from "./study-reminders";
+
+export {
+  RESOURCE_LIBRARY_ITEM_TYPES,
+  RESOURCE_UPLOAD_EXTENSIONS,
+  resourceLibraryCategorySchema,
+  resourceLibraryItemSchema,
+  resourceLibraryFileUploadSchema,
+  resourceLibraryItemIdSchema,
+} from "./resource-library";

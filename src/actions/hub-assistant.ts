@@ -181,41 +181,6 @@ export async function chatHubAssistant(raw: string): Promise<ChatHubAssistantRes
   }
 }
 
-// ─── Instructor: Resource Library Browse ────────────────
-
-export interface HubResourceBrowseView {
-  id: string;
-  title: string;
-  description: string | null;
-  itemType: string;
-  tags: string[];
-  categoryName: string | null;
-}
-
-export async function getHubResources(): Promise<HubResourceBrowseView[]> {
-  await requireInstructorSession();
-  const items = await db.resourceLibraryItem.findMany({
-    where: { isActive: true },
-    orderBy: { createdAt: "asc" },
-    select: {
-      id: true,
-      title: true,
-      description: true,
-      itemType: true,
-      tags: true,
-      category: { select: { name: true } },
-    },
-  });
-  return items.map((i) => ({
-    id: i.id,
-    title: i.title,
-    description: i.description,
-    itemType: i.itemType,
-    tags: i.tags,
-    categoryName: i.category?.name ?? null,
-  }));
-}
-
 // ─── Instructor: Partner Services Browse ────────────────
 
 export interface HubServicePartnerLite {

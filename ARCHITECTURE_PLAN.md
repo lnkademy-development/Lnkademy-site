@@ -1339,3 +1339,38 @@ H5 shipped a real `ServiceRequest` but the flow was still ad-hoc: dispatch fired
 
 ### 22.7 Verification (2026-08-07)
 `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN. 37/37 lifecycle assertions via `tsx` against the live DB: full API chain REQUESTED→…→CLOSED through `MockPartnerApi` (route → HANDED_OFF + reference; every intermediate transition asserted; terminal CLOSED rejects further moves; invalid edges throw), rejection rules (REJECTED without note → `REJECTION_REQUIRES_NOTE`), MANUAL route stays PENDING with no deep link / no external ref, route failure keeps the request retryable (`UNDER_REVIEW` + `FAILED` + `integrationDetail.lastError=API_ERROR_503`, then succeeds on retry), offer mismatch → `SERVICE_NOT_OFFERED`, full changeLog + instructor notifications + audit trail asserted. Test rows cleaned up. EN/AR parity 1800 = 1800. `next lint` still broken pre-existing (tsc + build are the gates).
+
+## 23. Addendum (2026-08-08) — Resource Library (H7: browsable/downloadable instructor library + admin CRUD)
+
+### 23.1 Problem
+Instructors needed a free, categorized resource library (templates, guides, assets, free music, checklists). The schema + seed predated this work but the surface was inert: the instructor page had no search/filter/download, there was no admin management, no download tracking, and the storage MIME allowlist only served images (`.pdf/.pptx/.zip` returned 415).
+
+### 23.2 Data model (migrations `20260807202651_resource_library_downloads` + `20260807203045_resource_library_item_types`, applied + `prisma generate` regenerated)
+- `ResourceLibraryItem` += `fileKey String?` (raw storage key for cleanup), `downloadCount Int @default(0)`. `fileUrl` kept as the rendered `/api/storage/signed?key=...` URL.
+- `ResourceLibraryItemType` enum += `ARCHIVE` (icons/asset packs) and `AUDIO` (free music).
+- Download counting is a per-request counter on the item (no per-user rows; the audit log records every download with actor + `viaFile`).
+
+### 23.3 Storage MIME allowlist (`src/app/api/storage/signed/route.ts`)
+Extended `MIME_BY_EXT` to documents (pdf/doc(x)/xls(x)/ppt(x)/txt/md/csv), archives (zip/rar/7z), audio (mp3/wav/ogg/m4a) and design files (ai/fig/psd/svg). Non-images are served with `Content-Disposition: attachment; filename=…`; images stay `inline` (they can still be referenced as thumbnails). Allowed extensions are mirrored in `src/lib/validations/resource-library.ts` (`RESOURCE_UPLOAD_EXTENSIONS`) with a 25 MB cap on uploads.
+
+### 23.4 Validations (`src/lib/validations/resource-library.ts`, re-exported from `index.ts`)
+`resourceLibraryCategorySchema` (name/slug `^[a-z0-9]+(?:-[a-z0-9]+)*$/sortOrder), `resourceLibraryItemSchema` (refine: only `LINK` items may carry an `externalUrl`), `resourceLibraryFileUploadSchema` (base64 data/fileName/contentType).
+
+### 23.5 Actions (`src/actions/resource-library.ts`, new)
+- **Admin** (all gated `instructor.hub.manage`, rate-limited `ADMIN_ACTION`, audited `hub.resources.*`): category CRUD (`listResourceCategories`, `createResourceCategory` [SLUG_TAKEN], `updateResourceCategory`, `deleteResourceCategory` [blocked when items exist → `CATEGORY_HAS_ITEMS`]); item CRUD (`listResourceLibraryItems`, `createResourceItem`, `updateResourceItem` [auto-clears `externalUrl` on LINK→file switch and `fileKey/fileUrl` on file→LINK switch], `setResourceItemActive`, `deleteResourceItem` [best-effort storage file cleanup], `uploadResourceFile` [extension allowlist, 25 MB cap, replaces superseded file, clears `externalUrl`]).
+- **Instructor** (`requireInstructorSession`, rate-limited `HUB_ASSISTANT`): `getResourceLibrary(categorySlug?, search?)` — active items only, optional category-slug filter + free-text search over title/description/tags, returns `downloadCount`, `fileUrl`, `externalUrl`, and the category list (with active counts).
+
+### 23.6 Download route (`src/app/api/resource-library/[id]/download/route.ts`, new)
+Session-gated (instructor or hub admin). Loads the active item, 409 if it has neither file nor link, atomically increments `downloadCount`, audits `hub.resources.item.download` with `viaFile`, then 307s to the storage signed URL (relative → resolved against the request origin) or the external URL. Single canonical counting point (client + admin tests both use it).
+
+### 23.7 UI + i18n
+- **Instructor** `/dashboard/instructor/hub/resources` (rewritten): search box, category filter chips (with live counts), cards with type icons (incl. ARCHIVE/AUDIO), tags, `{n} downloads`, and a Download/Visit action. File items download in-tab (attachment); LINK items open in a new tab (`target=_blank`). `?item=` highlight preserved. Old `getHubResources`/`HubResourceBrowseView` removed from `hub-assistant.ts`.
+- **Admin** `/dashboard/admin/resource-library` (new): Resources/Categories tabs. Resources: list with type badge, active toggle, downloads, file/link markers, attach-file (file-chooser flow), edit modal (title/description/type/category/tags/active/external URL only for LINK), delete (confirm). Categories: name/slug/sort-order CRUD with item counts and delete guard.
+- Navigation: `ADMIN_PAGES` + `ADMIN_NAV` (Library icon) + `INSTRUCTOR_NAV` entries for `resourceLibrary`; label key `nav.resourceLibrary`. New namespaces: `instructorHub.resources.*` (search/searchPlaceholder/all/download/visit/downloads, types.ARCHIVE/AUDIO) and `resourceLibraryAdmin` (full admin strings). EN/AR parity re-verified: **1858 = 1858, 0 missing either way**.
+- Seed: 3 new LINK items with real destinations (Pixabay Music, Canva templates, Slidesgo) under recording/marketing/planning categories → 10 items / 5 categories. Idempotent upserts (deterministic `seed-resource-*` ids, `externalUrl` included on create+update).
+
+### 23.8 Verification (2026-08-08)
+`npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (213 pages, `/api/resource-library/[id]/download` route present); dev :3000 and prod :3100 restarted onto the new code. Live CDP E2E (instructor :9223, admin :9222):
+- Instructor page: search box, 5 category chips with counts, all 10 items, "0 downloads" per card; Marketing filter → 3 cards; search "music" → 2 cards (title + tag match); Visit click (trusted input) → new tab `https://slidesgo.com/` + `downloadCount` 0→1 + audit `hub.resources.item.download` (`viaFile:false`).
+- Admin: item create via modal → appears; attach-file via CDP file-chooser interception (303-byte PDF) → `file attached` badge, `fileKey`/`fileUrl` persisted, file on disk, audit `hub.resources.item.file`; signed URL serves `Content-Type: application/pdf` + `Content-Disposition: attachment`. Instructor then sees the new item with a Download button → click → `downloadCount` 0→1 + audit `viaFile:true`.
+- Admin category create + delete and item delete (file removed from disk) verified; DB returned to clean state (10 items / 5 categories, 0 test rows). `next lint` still broken pre-existing (tsc + build are the gates).

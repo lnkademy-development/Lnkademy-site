@@ -267,6 +267,7 @@ export const ADMIN_PAGES: AdminPage[] = [
   { href: "/dashboard/admin/partner-services", label: "Partner Services", actions: ["instructor.hub.manage"] },
   { href: "/dashboard/admin/service-types", label: "Service Types", actions: ["instructor.hub.manage"] },
   { href: "/dashboard/admin/service-requests", label: "Service Requests", actions: ["instructor.hub.manage"] },
+  { href: "/dashboard/admin/resource-library", label: "Resource Library", actions: ["instructor.hub.manage"] },
   { href: "/dashboard/admin/payouts", label: "Payouts", actions: ["payout.approve"] },
   { href: "/dashboard/admin/certificates", label: "Certificates", actions: ["admin.users.manage"] },
   { href: "/dashboard/admin/affiliates", label: "Affiliates", actions: ["admin.users.manage"] },

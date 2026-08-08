@@ -211,6 +211,8 @@ enum ResourceLibraryItemType {
   LINK
   TEMPLATE
   TOOL
+  ARCHIVE
+  AUDIO
 }
 
 enum CommissionScope {
@@ -1636,11 +1638,13 @@ model ResourceLibraryItem {
   description String?
   categoryId  String?
   category    ResourceLibraryCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  itemType    ResourceLibraryItemType  @default(DOCUMENT)
-  fileUrl     String?
-  externalUrl String?
-  tags        String[]                 @default([])
-  isActive    Boolean                  @default(true)
+  itemType      ResourceLibraryItemType  @default(DOCUMENT)
+  fileKey       String?
+  fileUrl       String?
+  externalUrl   String?
+  tags          String[]                 @default([])
+  isActive      Boolean                  @default(true)
+  downloadCount Int                      @default(0)
   createdAt   DateTime                 @default(now())
   updatedAt   DateTime                 @updatedAt
 
