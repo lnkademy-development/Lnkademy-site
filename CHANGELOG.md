@@ -2,6 +2,30 @@
 
 ---
 
+## 2026-08-09 (Instructor Dashboard navigation/structure parity — persistent sidebar + mobile nav + at-a-glance overview)
+
+### Phase
+Instructor Dashboard shell parity. The instructor layout was rendering BARE (children + floating HubAssistant, no sidebar), unlike Admin/Volunteer/Student. Now: persistent role-aware sidebar on desktop, a horizontal pill mobile nav below lg, the overview reorganized into a genuine at-a-glance summary, and a new Referral Link page so every instructor feature is reachable from nav. Statement scope: no data/business-logic changes — reused existing pages/features/actions throughout.
+
+### Type
+Structural/UX parity + feature reachability. Referral stats existed server-side (`getMyReferralLink`/`getInstructorReferralStats`) with no UI anywhere; the overview duplicated the sidebar's link list (Quick Actions) and carried 3 hero CTAs.
+
+### Changes
+- `src/app/[locale]/(dashboard)/dashboard/instructor/layout.tsx` — sidebar shell matching admin/volunteer/student (`aside w-64 hidden lg:block` + `Sidebar`, mobile nav, `main`, floating HubAssistant preserved).
+- `src/components/layout/instructor-mobile-nav.tsx` (new) — `lg:hidden sticky top-16` horizontal-scroll pill nav (11 items, icon + label, prefix-aware active state).
+- `src/components/layout/sidebar.tsx` — `INSTRUCTOR_NAV` += `newCourse` (FilePlus) + `referral` (Share2); sub-route active highlighting; new optional `highlight` flag elevates the Instructor Success Hub item (primary-tinted row) so it remains the visual anchor.
+- `src/app/[locale]/(dashboard)/dashboard/instructor/referral/page.tsx` (new) — copyable referral link + referral stats + referred-enrollments list, reusing the two existing actions.
+- `src/app/[locale]/(dashboard)/dashboard/instructor/page.tsx` — removed Quick Actions panel (sidebar duplicate) → referral promo card; hero trimmed to a single primary CTA; HubEntryCard stays the flagship card.
+- `messages/{en,ar}/common.json` — `nav.newCourse` + `nav.referral` + 15 `dashboard.instructor.referral*` keys. Parity 1998 = 1998, 0 missing.
+
+### Verified
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN.
+- Live CDP real-UI (`cdp-instructor-nav.mjs`, kept in `/tmp/opencode/`) as `instructor@lnkademy.com` — **34/34 PASS**: desktop sidebar visible with Referral + New Course; Hub item highlighted; active states correct on home + `/hub`; "Quick Actions" gone; hero = 1 CTA; HubEntryCard present; referral page shows the real link `/r/47e19f01195d4699` + Copy button; mobile (390px) sidebar hidden + 11-pill nav; RTL `/ar` dir=rtl with Arabic labels; all 14 instructor routes reachable.
+- Admin regression (admin@ sign-in): sidebar block + admin items present; Instructor section correctly hidden for non-instructor roles.
+- Note: headless Chrome's default viewport (800px) is below the lg breakpoint — CDP must set a desktop override or the sidebar is legitimately `display:none`.
+
+---
+
 ## 2026-08-09 (Course-completion review prompt — fires in-session, reuses the existing CourseReview system)
 
 ### Phase

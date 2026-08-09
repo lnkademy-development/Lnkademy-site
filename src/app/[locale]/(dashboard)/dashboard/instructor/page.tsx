@@ -7,24 +7,18 @@ import {
   BookOpen,
   Users,
   DollarSign,
-  ClipboardList,
   Loader2,
   ArrowRight,
   FileText,
   Star,
-  TrendingUp,
-  Clock,
   AlertCircle,
   BarChart3,
-  Palette,
-  Tag,
-  Compass,
   Settings,
   Award,
   CheckCircle2,
   Megaphone,
-  Bot,
   Route,
+  Share2,
 } from "lucide-react";
 import { getInstructorDashboardSummary, getInstructorAnalytics, getInstructorEarnings, getMyBadgeStanding, type MyBadgeStanding } from "@/actions/instructor";
 import { formatPrice } from "@/lib/format";
@@ -180,20 +174,6 @@ export default function InstructorDashboardPage() {
           >
             <BookOpen className="w-4 h-4" />
             {t("manageCourses")}
-          </Link>
-          <Link
-            href="/dashboard/instructor/promo-codes"
-            className="flex items-center gap-2 px-4 py-2 bg-primary/15 text-primary rounded-xl text-sm font-medium hover:bg-primary/25 transition-colors"
-          >
-            <Tag className="w-4 h-4" />
-            {t("promoCodeNav")}
-          </Link>
-          <Link
-            href="/dashboard/instructor/profile-customize"
-            className="flex items-center gap-2 px-4 py-2 bg-primary/15 text-primary rounded-xl text-sm font-medium hover:bg-primary/25 transition-colors"
-          >
-            <Palette className="w-4 h-4" />
-            {t("customizeProfile")}
           </Link>
         </div>
       </div>
@@ -600,75 +580,24 @@ export default function InstructorDashboardPage() {
             )}
           </div>
 
-          {/* Quick Actions */}
-          <div className="bg-surface border border-border rounded-2xl p-6">
-            <h2 className="text-lg font-bold text-text mb-4">{t("quickActions")}</h2>
-            <div className="space-y-2">
-              <Link
-                href="/dashboard/instructor/courses"
-                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
-              >
-                <BookOpen className="w-5 h-5 text-primary" />
-                <span className="text-sm font-medium text-text">{t("manageCourses")}</span>
-                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
-              </Link>
-              <Link
-                href="/dashboard/instructor/courses/new"
-                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
-              >
-                <ClipboardList className="w-5 h-5 text-primary" />
-                <span className="text-sm font-medium text-text">{t("createNewCourse")}</span>
-                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
-              </Link>
-              <Link
-                href="/dashboard/instructor/hub"
-                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
-              >
-                <Compass className="w-5 h-5 text-primary" />
-                <span className="text-sm font-medium text-text">{t("instructorHub")}</span>
-                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
-              </Link>
-              <Link
-                href="/dashboard/instructor/hub/assistant"
-                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
-              >
-                <Bot className="w-5 h-5 text-hot" />
-                <span className="text-sm font-medium text-text">{t("askAssistant")}</span>
-                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
-              </Link>
-              <Link
-                href="/dashboard/instructor/earnings"
-                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
-              >
-                <DollarSign className="w-5 h-5 text-primary" />
-                <span className="text-sm font-medium text-text">{t("earningsAndPayouts")}</span>
-                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
-              </Link>
-              <Link
-                href="/dashboard/instructor/analytics"
-                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
-              >
-                <TrendingUp className="w-5 h-5 text-primary" />
-                <span className="text-sm font-medium text-text">{t("viewAnalytics")}</span>
-                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
-              </Link>
-              <Link
-                href="/dashboard/instructor/profile-customize"
-                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
-              >
-                <Palette className="w-5 h-5 text-primary" />
-                <span className="text-sm font-medium text-text">{t("customizeProfile")}</span>
-                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
-              </Link>
-              <Link
-                href="/dashboard/instructor/promo-codes/new"
-                className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
-              >
-                <Tag className="w-5 h-5 text-primary" />
-                <span className="text-sm font-medium text-text">{t("createPromoCode")}</span>
-                <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
-              </Link>
+          {/* Referral promo */}
+          <div className="bg-gradient-to-br from-accent/10 via-primary/5 to-primary/10 border border-accent/20 rounded-2xl p-6">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-accent/15 flex items-center justify-center shrink-0">
+                <Share2 className="w-5 h-5 text-accent" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-text">{t("referralPromoTitle")}</h2>
+                <p className="text-xs text-text-muted mt-0.5">{t("referralPromoDesc")}</p>
+              </div>
             </div>
+            <Link
+              href="/dashboard/instructor/referral"
+              className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary/90 transition-colors"
+            >
+              {t("getYourLink")}
+              <ArrowRight className="w-4 h-4" />
+            </Link>
           </div>
         </div>
       </div>

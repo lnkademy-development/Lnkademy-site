@@ -39,6 +39,8 @@ import {
   Puzzle,
   Tags,
   Bot,
+  FilePlus,
+  Share2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -52,6 +54,7 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
   roles?: string[];
   actions?: Action[];
+  highlight?: boolean;
 }
 
 const STUDENT_NAV: NavItem[] = [
@@ -66,15 +69,17 @@ const STUDENT_NAV: NavItem[] = [
 
 const INSTRUCTOR_NAV: NavItem[] = [
   { labelKey: "instructorHome", href: "/dashboard/instructor", icon: GraduationCap, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
-  { labelKey: "instructorHub", href: "/dashboard/instructor/hub", icon: Compass, roles: ["INSTRUCTOR"] },
+  { labelKey: "instructorHub", href: "/dashboard/instructor/hub", icon: Compass, roles: ["INSTRUCTOR"], highlight: true },
   { labelKey: "partnerServices", href: "/dashboard/instructor/hub/services", icon: Puzzle, roles: ["INSTRUCTOR"] },
   { labelKey: "resourceLibrary", href: "/dashboard/instructor/hub/resources", icon: Library, roles: ["INSTRUCTOR"] },
   { labelKey: "myServiceRequests", href: "/dashboard/instructor/hub/requests", icon: Inbox, roles: ["INSTRUCTOR"] },
   { labelKey: "myCourses", href: "/dashboard/instructor/courses", icon: BookOpen, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
+  { labelKey: "newCourse", href: "/dashboard/instructor/courses/new", icon: FilePlus, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
   { labelKey: "analytics", href: "/dashboard/instructor/analytics", icon: BarChart3, roles: ["INSTRUCTOR"] },
   { labelKey: "earnings", href: "/dashboard/instructor/earnings", icon: DollarSign, roles: ["INSTRUCTOR"] },
   { labelKey: "assistants", href: "/dashboard/instructor/assistants", icon: Users, roles: ["INSTRUCTOR"] },
   { labelKey: "promoCodes", href: "/dashboard/instructor/promo-codes", icon: Tag, roles: ["INSTRUCTOR"] },
+  { labelKey: "referral", href: "/dashboard/instructor/referral", icon: Share2, roles: ["INSTRUCTOR"] },
   { labelKey: "advertising", href: "/dashboard/instructor/advertising", icon: Megaphone, roles: ["INSTRUCTOR"] },
   { labelKey: "customizeProfile", href: "/dashboard/instructor/profile-customize", icon: Palette, roles: ["INSTRUCTOR"] },
 ];
@@ -200,21 +205,29 @@ export function Sidebar() {
               {t("instructor")}
             </h3>
             <div className="space-y-1">
-              {INSTRUCTOR_NAV.filter((item) => !item.roles || item.roles.some(hasRole)).map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
-                    pathname === item.href
-                      ? "bg-primary text-white"
-                      : "text-text-muted hover:bg-surface-muted hover:text-text"
-                  )}
-                >
-                  <item.icon className="w-5 h-5" />
-                  {t(item.labelKey)}
-                </Link>
-              ))}
+              {INSTRUCTOR_NAV.filter((item) => !item.roles || item.roles.some(hasRole)).map((item) => {
+                const active =
+                  item.href === "/dashboard/instructor"
+                    ? pathname === item.href
+                    : pathname === item.href || pathname.startsWith(item.href + "/");
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={cn(
+                      "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
+                      active
+                        ? "bg-primary text-white"
+                        : item.highlight
+                          ? "bg-primary/10 text-primary border border-primary/20 hover:bg-primary/15"
+                          : "text-text-muted hover:bg-surface-muted hover:text-text"
+                    )}
+                  >
+                    <item.icon className="w-5 h-5" />
+                    {t(item.labelKey)}
+                  </Link>
+                );
+              })}
             </div>
           </div>
         )}
