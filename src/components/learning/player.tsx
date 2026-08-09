@@ -11,6 +11,7 @@ import {
 import { recordWatchPing, markLessonComplete } from "@/actions/learning";
 import { DiscussionThread } from "@/components/community/discussion-thread";
 import { AiAssistantPanel } from "@/components/learning/ai-assistant-panel";
+import { CourseCompletionPrompt } from "@/components/learning/course-completion-prompt";
 import { sanitize } from "@/lib/sanitize";
 import Link from "next/link";
 
@@ -60,6 +61,7 @@ interface PlayerProps {
   activeLessonId: string;
   isOwner: boolean;
   userId: string;
+  hasReviewed?: boolean;
 }
 
 // ─── Ping Interval ─────────────────────────────────────
@@ -69,7 +71,7 @@ const NOTES_STORAGE_KEY_PREFIX = "lnkademy-notes-";
 
 // ─── Player Component ──────────────────────────────────
 
-export function Player({ course, modules, activeLessonId: initialLessonId, isOwner, userId }: PlayerProps) {
+export function Player({ course, modules, activeLessonId: initialLessonId, isOwner, userId, hasReviewed }: PlayerProps) {
   const t = useTranslations();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -100,11 +102,13 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
   const [isPlaying, setIsPlaying] = useState(false);
   const [activeTab, setActiveTab] = useState<"attachments" | "discussion" | "notes">("discussion");
   const [notes, setNotes] = useState("");
+  const [showCompletionPrompt, setShowCompletionPrompt] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const pingTimerRef = useRef<NodeJS.Timeout | null>(null);
   const currentStateRef = useRef(lessonStates);
   currentStateRef.current = lessonStates;
+  const completionPromptFiredRef = useRef(false);
 
   const currentLesson = useMemo(
     () => allLessons.find((l) => l.id === currentLessonId),
@@ -233,6 +237,15 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
   const completedCount = Object.values(lessonStates).filter((s) => s.completed).length;
   const progressPercent = totalLessons > 0 ? Math.round((completedCount / totalLessons) * 100) : 0;
 
+  // ─── Completion Review Prompt (fires in-session at 100%) ──
+
+  useEffect(() => {
+    if (!isOwner && progressPercent >= 100 && !completionPromptFiredRef.current) {
+      completionPromptFiredRef.current = true;
+      setShowCompletionPrompt(true);
+    }
+  }, [progressPercent, isOwner]);
+
   const hasAttachments = currentLesson && currentLesson.attachments.length > 0;
 
   // ─── Tab Config ──────────────────────────────────────
@@ -325,7 +338,7 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
                       </div>
                     )}
                   </div>
-                  {!lessonStates[currentLesson.id]?.completed && currentLesson.type === "VIDEO" && (
+                  {!lessonStates[currentLesson.id]?.completed && (
                     <button
                       onClick={handleMarkComplete}
                       className="flex items-center gap-2 px-4 py-2 bg-success text-white rounded-lg text-sm font-medium hover:bg-success/90 transition-colors"
@@ -513,6 +526,15 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
 
       {/* ─── AI Assistant Panel (ONE instance, floating) ── */}
       {course.aiAssistantEnabled !== false && <AiAssistantPanel courseId={course.id} />}
+
+      {/* ─── Completion Review Prompt ── */}
+      <CourseCompletionPrompt
+        open={showCompletionPrompt}
+        onClose={() => setShowCompletionPrompt(false)}
+        courseId={course.id}
+        courseSlug={course.slug}
+        alreadyReviewed={hasReviewed ?? false}
+      />
     </div>
   );
 }

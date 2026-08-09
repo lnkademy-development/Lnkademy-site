@@ -100,7 +100,7 @@ export default function ReportsPage() {
 
     try {
       const result = await report.generator();
-      const dataUrl = `application/pdf;base64,${result.pdf}`;
+      const dataUrl = `data:application/pdf;base64,${result.pdf}`;
       setPreviewUrl(dataUrl);
       setLastFilename(result.filename);
     } catch (e) {

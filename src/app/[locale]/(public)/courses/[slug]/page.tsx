@@ -1,11 +1,15 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { Star, Users, Clock, BarChart3, Globe, PlayCircle, ChevronDown, ChevronRight, Lock, CheckCircle, BadgeCheck, Award, Tags, HelpCircle, Target, GraduationCap, Share2 } from "lucide-react";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { getCourseBySlug, getReviewStats, getRelatedCourses } from "@/actions/course";
 import { formatPrice } from "@/lib/format";
+import { db } from "@/lib/db";
+import { auth } from "@/lib/auth";
 import { EnrollButtonClient } from "@/components/courses/enroll-button-client";
+import { CourseReviewForm } from "@/components/courses/course-review-form";
 import { CourseCard } from "@/components/homepage/course-card";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
@@ -86,6 +90,22 @@ export default async function CourseDetailPage(props: CourseDetailPageProps) {
 
   const reviewStats = await getReviewStats(course.id);
   const priceNum = course.price != null ? Number(course.price) : 0;
+
+  const session = await auth.api.getSession({ headers: await headers() });
+  let viewerCanReview = false;
+  if (session?.user?.id && session.user.id !== course.instructorId) {
+    const [enrollment, existingReview] = await Promise.all([
+      db.enrollment.findUnique({
+        where: { userId_courseId: { userId: session.user.id, courseId: course.id } },
+        select: { id: true },
+      }),
+      db.courseReview.findUnique({
+        where: { courseId_userId: { courseId: course.id, userId: session.user.id } },
+        select: { id: true },
+      }),
+    ]);
+    viewerCanReview = !!enrollment && !existingReview;
+  }
 
   const totalLessons = course.modules.reduce((sum, m) => sum + m.lessons.length, 0);
   const totalDurationMin = course.modules.reduce(
@@ -473,6 +493,14 @@ export default async function CourseDetailPage(props: CourseDetailPageProps) {
                       )}
                     </div>
                   ))}
+                </div>
+              )}
+
+              {/* Write a review (enrolled learners only) */}
+              {viewerCanReview && (
+                <div className="mt-8 border-t border-border pt-6">
+                  <h3 className="font-semibold text-text text-sm mb-4">{t('course.writeReview')}</h3>
+                  <CourseReviewForm courseId={course.id} />
                 </div>
               )}
             </section>

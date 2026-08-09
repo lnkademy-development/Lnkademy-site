@@ -31,6 +31,19 @@ export async function getUserRoles(): Promise<UserRole[]> {
     },
   });
 
+  if (roleAssignments.length === 0) return [];
+
+  // STUDENT is the implicit baseline (every account is a Student first), so
+  // the effective role feed always includes it even when no STUDENT
+  // RoleAssignment row exists (e.g. admin/volunteer staff accounts).
+  const hasExplicitStudent = roleAssignments.some((r) => r.role === "STUDENT");
+  if (!hasExplicitStudent) {
+    return [
+      ...roleAssignments,
+      { role: "STUDENT", scopeType: "GLOBAL", scopeId: null },
+    ];
+  }
+
   return roleAssignments;
 }
 

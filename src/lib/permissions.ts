@@ -126,6 +126,14 @@ export interface UserWithRoles {
   }[];
 }
 
+/**
+ * The platform rule "every account is a Student first" makes STUDENT an
+ * implicit baseline for every active account rather than a grantable role.
+ * Helpers below treat STUDENT as always-present so student-scoped actions
+ * and routes work for instructors, admins, volunteers, etc.
+ */
+export const IMPLICIT_BASELINE_ROLES: readonly Role[] = ["STUDENT"];
+
 const ROLE_HIERARCHY: Record<Role, number> = {
   STUDENT: 0,
   INSTRUCTOR: 1,
@@ -342,9 +350,14 @@ export function can(
   const actionConfig = ACTION_ROLE_MAP[action];
   if (!actionConfig) return false;
 
-  const hasMatchingRole = activeRoles.some((ra) =>
-    actionConfig.roles.includes(ra.role)
-  );
+  // STUDENT is an implicit baseline: every active account may act as a
+  // student (enroll, complete lessons, submit, earn certificates, apply).
+  const effectiveRoles = new Set([
+    ...activeRoles.map((ra) => ra.role),
+    ...IMPLICIT_BASELINE_ROLES,
+  ]);
+
+  const hasMatchingRole = actionConfig.roles.some((r) => effectiveRoles.has(r));
 
   if (!hasMatchingRole) return false;
 
@@ -399,6 +412,10 @@ export function getUserRoles(user: UserWithRoles): Role[] {
 }
 
 export function hasRole(user: UserWithRoles, role: Role): boolean {
+  // STUDENT is the implicit baseline for every active account.
+  if (role === "STUDENT") {
+    return user.roleAssignments.some((ra) => ra.revokedAt === null);
+  }
   return user.roleAssignments.some(
     (ra) => ra.role === role && ra.revokedAt === null
   );

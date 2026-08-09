@@ -2,6 +2,115 @@
 
 ---
 
+## 2026-08-09 (Course-completion review prompt — fires in-session, reuses the existing CourseReview system)
+
+### Phase
+Student course-review UX completion: the review prompt at 100% now fires in the SAME session (no manual refresh) and submits into the existing `CourseReview` / `submitCourseReview` pipeline with the instructor badge auto-award intact. Also built the previously-missing direct "Write a Review" form on the course page and fixed two latent in-session completion blockers.
+
+### Type
+Feature-completion / bug fix. `submitCourseReview` existed and was fully wired server-side, but no UI called it; the player also couldn't reflect DB progress on mount and couldn't complete non-video lessons in-session — so "reach 100% → prompt" never happened.
+
+### Changes
+- `src/components/courses/course-review-form.tsx` (new) — reusable client form: star picker (hover + click), optional comment (maxLength 1000), calls `submitCourseReview`; idle/submitting/submitted states; CONFLICT → already-reviewed thanks note; `alreadyReviewed` prop renders the thanks note instead of the form.
+- `src/components/learning/course-completion-prompt.tsx` (new) — `role=dialog` modal (icon, `course.completionTitle`, `course.completionBody`, the form, "Maybe later" dismiss).
+- `src/components/learning/player.tsx` — `hasReviewed` prop; `useEffect(progressPercent >= 100 && !isOwner)` once-per-mount → opens the modal in-session; "Mark Complete & Next" now shows for ALL lesson types (was VIDEO-only, blocking TEXT-lesson completion in-session).
+- `src/app/[locale]/(public)/courses/[slug]/learn/page.tsx` — restructured: quick course lookup → `requireEnrollment` (resolves `userId` first) → full query selects per-user `progress` mapped to `completed`/`watchedDurationSec`, so the Player reflects real DB progress on mount (previously always 0/… → prompt could never fire on revisit).
+- `src/app/[locale]/(public)/courses/[slug]/page.tsx` — enrolled, non-owner, not-yet-reviewed viewers get the "Write a Review" form under the review list (`viewerCanReview` computed server-side).
+- `messages/{en,ar}/common.json` — 6 new `course.*` keys: `completionTitle`, `completionBody`, `alreadyReviewed`, `skipForNow`, `ratingRequired`, `reviewFailed`. Parity 1982 = 1982.
+
+### Verified
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN; prod server restarted.
+- Live CDP real-UI 5/5: direct form submit (4★ + comment → "Review submitted successfully!"); reload shows the review in the course page list + form hidden; player shows real DB progress `1/2`; completion modal fires in-session with NO navigation/refresh (still on `/learn`); modal submit (5★ + comment) dismisses it.
+- DB: 2 `CourseReview` rows, `course.averageRating` 0 → 4.5, `Certificate` auto-issued to dod-new on 100% (code `0CD228F7856C`), `LessonProgress` completed, badge recompute zero errors (no threshold crossed).
+- Anonymous: reviews visible, no form; `/ar` renders RTL with the new rating.
+
+---
+
+## 2026-08-09 (Admin PDF Reports — two bugs found via live repro & fixed; 5/5 live E2E)
+
+### Phase
+Admin reports PDF generation hardening — the preview/download iframe 404'd on every report and the Platform Overview report crashed Prisma whenever a date range was set. Both root-caused via live CDP repro, fixed with the smallest possible change, and re-verified end-to-end.
+
+### Type
+Bug fix. Two independent defects, both verified by live reproduction (not guesswork):
+1. Missing `data:` prefix on the PDF data-URL (broken preview + download).
+2. Prisma filter on a non-existent `Enrollment.createdAt` column (platform-overview date-range crash).
+
+### Changes
+- **Bug 1 — data-URL prefix** (`src/app/[locale]/(dashboard)/dashboard/admin/reports/page.tsx`): `dataUrl` was built as `application/pdf;base64,${result.pdf}` without the `data:` scheme, so the browser treated it as a relative URL. Proof: Network capture showed `GET /dashboard/admin/application/pdf;base64,…` → 404 while the server action returned a valid base64 PDF (RSC 200). Fixed to `data:application/pdf;base64,${result.pdf}`. Latent since the original reports commit (`329a9fd`); server actions and jsPDF output were always correct.
+- **Bug 2 — `Enrollment.createdAt`** (`src/actions/reports.ts`): `db.enrollment.count({ where: { ...whereDate, enrolledAt: ... } })` built a `createdAt` range, but `Enrollment` has no `createdAt` (the field is `enrolledAt`) → `PrismaClientValidationError` on `prisma.enrollment.count()` whenever a date range was supplied. Fixed to `{ where: dateRange ? { enrolledAt: whereDate.createdAt } : {} }`.
+- **Regression-class audit**: all models touched by the 5 report actions checked for `createdAt` — only `Enrollment` lacked it (`Certificate` has only `issuedAt` but is never date-filtered). No other offenders.
+- **i18n**: `pdfPreview` key was missing → added to `messages/{en,ar}/common.json` ("PDF Preview" / "معاينة PDF") after `download`.
+
+### Verified
+- `npx tsc --noEmit` exit 0; `npm run build` GREEN (build7); prod server restarted onto build7.
+- Live CDP real-UI E2E (prod `next start`): **5/5 PASS** — Platform Overview (with date range), Per-Instructor, Per-Course, Financial (with date range), Community (with date range). Each verified: preview iframe `src` is a `data:application/pdf;base64,JV…` URL, decoded bytes start with `%PDF-`, the `LNKADEMY` header renders, and the Download button issues a working `data:application/pdf` URL. Test IDs: instructor `cms8zqyyr0004lsdcq9xsq2xd` (Demo Instructor), course `cms913ryt0000omdcphfv1ecb` (java course).
+- Stable across repeated runs (2 consecutive 5/5). The course report's earlier "Please enter a Course ID" was a harness defect (value filled into the wrong input + a pre-commit navigation race), fixed in `cdp-reports-verify.mjs`; not an app bug.
+- Residual log noise: `UNAUTHORIZED: No session` from pre-session server-action probes during the harness's first navigation (client-swallowed).
+
+---
+
+## 2026-08-09 (Dashboard Bounce — root cause found & fixed; live E2E)
+
+### Phase
+Sign-in/sign-up landing-path hardening — eliminates the intermittent post-sign-in "dashboard bounce" (router lands back on `/sign-in`) and a sign-up blocker; full live E2E verification of the auth flows.
+
+### Type
+Bug fix. The dashboard bounce was a soft-navigation race, not a server/gate issue.
+
+### Changes
+- **Root cause**: after `signIn.email`/`signUp.email` succeeds, the soft `router.push(landing)` raced with the session-change server actions fired by the header/sidebar (`getUserRoles` etc.). Those server-action responses re-render the current `/sign-in` tree, cancelling the in-flight push before the URL commits. Proof: CDP history-patch probe showed **pushState to `/dashboard` never fired**; dashboard RSC returned 200 clean; dashboard components then fired their server actions against the still-current `/sign-in`, where Next 16.2 per-route workers don't register them → `Failed to find Server Action` 500s (failing IDs = `getMyVolunteerProfile`/`getMyTasks`/`getMyCommitteeInfo`/`getVolunteerCommitteeActivity`, all scoped to `/dashboard/volunteer/*` workers); a hard `Page.navigate` to `/dashboard` right after sign-in landed fine.
+- **Fix — hard navigation** (`src/app/[locale]/(auth)/sign-in/page.tsx` + `sign-up/page.tsx`): `router.push(landing)` → `window.location.assign(landing)`. Session cookie is already set (HttpOnly) before redirect, so SSR renders the landing directly; full-document navigation has no router race. (`await router.push` + `router.refresh()` and refresh-removal-only both failed to fully fix it.)
+- **Sign-up blocker** (`sign-up/page.tsx`): `username` was collected in the form but never passed to `authClient.signUp.email()` → better-auth 400 "username is required" (username is a required `additionalField` in `src/lib/auth.ts`). Added `username`.
+- **Server log cleanup**: dashboard server actions no longer POST to `/sign-in`; zero `Failed to find Server Action` errors during the verified runs (build 5).
+
+### Verified
+- `npx tsc --noEmit` exit 0; `npm run build` GREEN.
+- Live CDP real-UI E2E (prod `next start`): **sign-in matrix 9/9 PASS** — admin `/dashboard/admin`, instructor `/dashboard/instructor`, student `/dashboard`, hov/chead/vicehead `/dashboard/volunteer/leadership`, volunteer/vol2/test3 `/dashboard/volunteer`; session cookies set; no server-action errors.
+- **Sign-up E2E**: new user lands `/dashboard`, session persists across reload, sign-out → `/`, DB shows implicit STUDENT + Wallet 0.00 EGP + PublicProfile visible.
+- **Failure paths**: wrong password 401 stays `/sign-in`; duplicate email 422 stays `/sign-up`; password mismatch client-side.
+- **Safeguard**: `/dev/demo-accounts-verify` live 9/9 (all rows green).
+- Residual noise: 6 startup `UNAUTHORIZED: No session` from the notifications bell's `getUnreadCount` on stale tabs after restart (client-swallowed); `GET /sign-in`+cookie→200 proxy anomaly still open (non-blocking).
+
+---
+
+## 2026-08-09 (Role Dashboard Flash Fix)
+
+### Phase
+Role-dashboard render-path hardening — eliminates the visible student→instructor dashboard flash-then-switch and the sign-in landing race
+
+### Type
+Bug fix. The Instructor Dashboard briefly showed the Student/default view before flipping to the real instructor view. Two independent mechanisms found: (1) no Suspense boundary in the dashboard tree, so on soft navigation from `/dashboard` the outgoing StudentDashboard stayed rendered until the instructor segment finished streaming; (2) a sign-in landing race where `getUserRoles()` could return `[]`, routing every role to the universal student `/dashboard`.
+
+### Changes
+- **Suspense loading boundaries** (new `src/components/dashboard/dashboard-loading.tsx`, shared dashboard-shaped pulsing skeleton; mounted as `loading.tsx` in the `instructor`, `admin`, and `volunteer` dashboard segments). Previously no `loading.tsx` existed anywhere in the dashboard tree, so a soft navigation from `/dashboard` (StudentDashboard) to `/dashboard/instructor` kept the outgoing student dashboard rendered until the instructor segment's server components (`auth.api.getSession` + `getUserWithRoles`, 2 DB round trips) streamed — a visible student→instructor flip "a moment later". The loading skeleton now renders immediately during the transition.
+- **Sign-in landing race** (`src/app/[locale]/(auth)/sign-in/page.tsx`): after `signIn.email` succeeds, the page now polls `authClient.getSession()` (up to 10 × 250 ms) until the session cookie is visible to server-side reads, then calls `getUserRoles()` and routes via `getDashboardRoute`. Previously `getUserRoles()` could run before the cookie propagated and return `[]` (the empty-array early return in `src/actions/auth.ts` precedes the implicit-STUDENT append), making `getDashboardRoute([])` → `null` → `?? "/dashboard"` — landing instructors (and admins/volunteers) on the universal student dashboard with nothing redirecting them out.
+- **Diagnosis notes (render-path classification)**: `/dashboard/instructor` is correctly server-gated (`instructor/layout.tsx` → `hasRole(user,"INSTRUCTOR")` else `redirect("/dashboard")`) and is NOT inside the `(student)` route group — there is no shared student shell wrapping it. The instructor overview page is a client spinner→data view with no role-swap logic, and no client role-redirect component exists anywhere in the dashboard tree. The header's "Dashboard" menu item hardcodes `/dashboard` (universal student workspace by design).
+
+### Verified
+`npx tsc --noEmit` exit 0; `npm run build` GREEN (219 pages, exit 0). Live CDP E2E deferred — dev server + CDP browsers were not running this session (static verification used).
+
+---
+
+## 2026-08-09 (Implicit Student Access — bug fix)
+
+### Phase
+Platform-rule alignment — "every account is a Student first" made structural (Student = implicit baseline, not a grantable role)
+
+### Type
+Bug fix + permission-model refactor. Fixes two observed inconsistencies: (a) Instructor accounts had no way to reach the Student workspace; (b) Admin saw the Student nav option but student-scoped destinations/actions rejected non-STUDENT sessions.
+
+### Changes
+- **Implicit Student baseline** (`src/lib/permissions.ts`): added `IMPLICIT_BASELINE_ROLES = ["STUDENT"]`. `can()` unions the baseline into the effective role set for every active account, so STUDENT-only actions (`enrollment.create`, `lesson.complete`, `submission.create`, `certificate.issue`, `instructor.apply`) now pass for instructors, admins, volunteers, leadership, etc. `hasRole(user, "STUDENT")` returns true for any active account. Higher-role gates (instructor/admin/volunteer) are unchanged.
+- **Universal student landing** (`src/app/[locale]/(dashboard)/dashboard/(student)/page.tsx`): removed the `getDashboardRoute` hard-redirect. `/dashboard` now renders the StudentDashboard for every authenticated user. Privileged login landings are preserved by resolving the landing in the sign-in flow instead: `(auth)/sign-in/page.tsx` now fetches roles after sign-in and routes via `getDashboardRoute` (admin → `/dashboard/admin`, instructor → `/dashboard/instructor`, etc.).
+- **Client role feed** (`src/actions/auth.ts` `getUserRoles`): returns an implicit `STUDENT/GLOBAL` entry when no active STUDENT RoleAssignment row exists, so `useUserRoles`/`usePermission`/workspace-switcher consistently see the student baseline for staff accounts.
+- **Pre-existing build fix** (`src/actions/hub-overview.ts`): cleared leftover tsc errors from the Hub-prominence work — `requestNumber` is a computed `id.slice(0, 8).toUpperCase()` (not a DB column; removed from the Prisma `select`), lessons `select` now includes `type` (required by `summarizeProgramCompletion`'s `HubProgramShape`), and the progress map is built as `Map<string, HubLessonProgressView>`.
+
+### Verified
+`npx tsc --noEmit` exit 0; `npm run build` GREEN. Runtime permission harness (tsx, pure functions): 11/11 PASS — SUPER_ADMIN-only, VOLUNTEER-only, and HEAD_OF_VOLUNTEERS-only accounts now pass every student-gated action while instructor/admin/volunteer gates stay correctly denied; `hasRole(...,"STUDENT")` true for all active accounts. Live DB audit: `instructor@` = {STUDENT, INSTRUCTOR}; `student@` active roles = {STUDENT} only (ADMIN/INSTRUCTOR grants were already revoked — matches docs; earlier apparent contradiction was an unfiltered `revokedAt` in the query); staff demo accounts carry no STUDENT row, which is exactly the case the implicit baseline covers. Live CDP E2E deferred — dev server + CDP browsers were not running this session (static + runtime + DB verification used).
+
+---
+
 ## 2026-08-08 (Hub Administration — H8)
 
 ### Phase

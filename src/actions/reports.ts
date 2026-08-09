@@ -57,7 +57,7 @@ export async function generatePlatformOverviewReport(dateRange?: {
     db.user.count(),
     db.user.count({ where: whereDate }),
     db.enrollment.count(),
-    db.enrollment.count({ where: { ...whereDate, enrolledAt: whereDate.createdAt ? undefined : undefined } }),
+    db.enrollment.count({ where: dateRange ? { enrolledAt: whereDate.createdAt } : {} }),
     db.course.count(),
     db.course.count({ where: { status: "PUBLISHED" } }),
     db.certificate.count(),

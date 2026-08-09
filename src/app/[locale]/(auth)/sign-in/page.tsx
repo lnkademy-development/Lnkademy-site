@@ -1,14 +1,25 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { signIn } from "@/lib/auth-client";
+import { authClient, signIn } from "@/lib/auth-client";
+import { getUserRoles } from "@/actions/auth";
+import { getDashboardRoute } from "@/lib/routes";
 import { useTranslations } from "next-intl";
+
+const SESSION_POLL_ATTEMPTS = 10;
+const SESSION_POLL_DELAY_MS = 250;
+
+async function waitForSession(): Promise<void> {
+  for (let i = 0; i < SESSION_POLL_ATTEMPTS; i++) {
+    const { data } = await authClient.getSession();
+    if (data) return;
+    await new Promise((resolve) => setTimeout(resolve, SESSION_POLL_DELAY_MS));
+  }
+}
 
 export default function SignInPage() {
   const t = useTranslations('auth');
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -28,8 +39,23 @@ export default function SignInPage() {
       if (result.error) {
         setError(result.error.message ?? t('errorInvalidCredentials'));
       } else {
-        router.push("/dashboard");
-        router.refresh();
+        // Route to the highest-priority dashboard landing. /dashboard itself
+        // is the universal student workspace and no longer redirects, so the
+        // role-aware landing is decided here (admin → /dashboard/admin, etc.).
+        //
+        // Wait until the session cookie set by signIn.email is visible before
+        // computing the landing: getUserRoles() relies on it, and if it runs
+        // too early it returns [] and the user lands on the student /dashboard
+        // instead of their role dashboard.
+        await waitForSession();
+        const roles = await getUserRoles();
+        const landing = getDashboardRoute(roles.map((r) => r.role)) ?? "/dashboard";
+        // Hard navigation: the session cookie is already set (HttpOnly) and the
+        // server renders the landing directly. A soft router.push() here races
+        // with the header/sidebar server actions fired by the session change
+        // (getUserRoles etc.), which re-render /sign-in and cancel the in-flight
+        // push -- the "dashboard bounce". Full navigation is deterministic.
+        window.location.assign(landing);
       }
     } catch {
       setError(t('errorGeneric'));

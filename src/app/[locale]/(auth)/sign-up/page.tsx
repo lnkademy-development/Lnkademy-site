@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
 import { completeSignUp } from "@/actions/auth";
@@ -9,7 +8,6 @@ import { useTranslations } from "next-intl";
 
 export default function SignUpPage() {
   const t = useTranslations('auth');
-  const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
@@ -39,6 +37,7 @@ export default function SignUpPage() {
         name,
         email,
         password,
+        username,
         callbackURL: "/dashboard",
       } as Parameters<typeof authClient.signUp.email>[0] & { username?: string });
 
@@ -48,8 +47,10 @@ export default function SignUpPage() {
         if (result.data?.user?.id) {
           await completeSignUp(result.data.user.id);
         }
-        router.push("/dashboard");
-        router.refresh();
+        // Hard navigation (see sign-in for rationale): the session cookie is
+        // set, so the server renders /dashboard directly without racing server
+        // actions on /sign-up.
+        window.location.assign("/dashboard");
       }
     } catch {
       setError(t('errorGeneric'));

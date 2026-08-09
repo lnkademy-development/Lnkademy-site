@@ -1,8 +1,6 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
-import { db } from "@/lib/db";
-import { getDashboardRoute } from "@/lib/routes";
 import { StudentDashboard } from "@/components/dashboard/student-dashboard";
 
 export default async function DashboardPage() {
@@ -14,22 +12,9 @@ export default async function DashboardPage() {
     redirect("/sign-in");
   }
 
-  const roleAssignments = await db.roleAssignment.findMany({
-    where: {
-      userId: session.user.id,
-      revokedAt: null,
-    },
-    select: {
-      role: true,
-    },
-  });
-
-  const roles = roleAssignments.map((r) => r.role);
-  const target = getDashboardRoute(roles);
-
-  if (target && target !== "/dashboard") {
-    redirect(target);
-  }
-
+  // Every account is a Student first: /dashboard is the universal student
+  // workspace and is reachable by any authenticated user (instructors,
+  // admins, volunteers, etc.). Login landings for higher-privilege roles are
+  // decided by getDashboardRoute at the sign-in flow, not here.
   return <StudentDashboard />;
 }

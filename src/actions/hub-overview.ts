@@ -8,10 +8,10 @@ import {
   computeUnlockedTracks,
   summarizeProgramCompletion,
   isLessonDone,
+  type HubLessonProgressView,
 } from "@/lib/services/learning-center";
 import { SERVICE_REQUEST_TERMINAL_STATUSES } from "@/lib/services/service-request-state";
 import type {
-  HubProgressState,
   InstructorHubTrack,
   ServiceRequestStatus,
 } from "@prisma/client";
@@ -98,7 +98,7 @@ export async function getInstructorHubSnapshot(): Promise<InstructorHubSnapshot>
             isExemptSkippable: true,
             lessons: {
               orderBy: { sortOrder: "asc" },
-              select: { id: true, title: true, isRequired: true },
+              select: { id: true, title: true, type: true, isRequired: true },
             },
           },
         },
@@ -106,7 +106,7 @@ export async function getInstructorHubSnapshot(): Promise<InstructorHubSnapshot>
     }),
     db.instructorHubProgress.findMany({
       where: { userId },
-      select: { lessonId: true, state: true },
+      select: { lessonId: true, state: true, watchedDurationSec: true },
     }),
     db.serviceRequest.findMany({
       where: {
@@ -117,7 +117,6 @@ export async function getInstructorHubSnapshot(): Promise<InstructorHubSnapshot>
       take: 3,
       select: {
         id: true,
-        requestNumber: true,
         status: true,
         updatedAt: true,
         serviceType: { select: { name: true } },
@@ -136,8 +135,14 @@ export async function getInstructorHubSnapshot(): Promise<InstructorHubSnapshot>
     }),
   ]);
 
-  const progressMap = new Map<string, HubProgressState>();
-  for (const r of progressRows) progressMap.set(r.lessonId, r.state);
+  const progressMap = new Map<string, HubLessonProgressView>();
+  for (const r of progressRows) {
+    progressMap.set(r.lessonId, {
+      lessonId: r.lessonId,
+      state: r.state,
+      watchedDurationSec: r.watchedDurationSec,
+    });
+  }
 
   const completionBySlug: Record<string, boolean> = {};
   const summaries = new Map<string, ReturnType<typeof summarizeProgramCompletion>>();
@@ -199,7 +204,7 @@ export async function getInstructorHubSnapshot(): Promise<InstructorHubSnapshot>
       if (exempt) continue;
       for (const lesson of module.lessons) {
         if (!lesson.isRequired) continue;
-        if (!isLessonDone(progressMap.get(lesson.id))) {
+        if (!isLessonDone(progressMap.get(lesson.id)?.state)) {
           nextLessonTitle = lesson.title;
           break;
         }
@@ -226,7 +231,7 @@ export async function getInstructorHubSnapshot(): Promise<InstructorHubSnapshot>
     nextProgram,
     activeRequests: activeRequests.map((r) => ({
       id: r.id,
-      requestNumber: r.requestNumber,
+      requestNumber: r.id.slice(0, 8).toUpperCase(),
       serviceName: r.serviceType.name,
       partnerName: r.partner.name,
       status: r.status,
