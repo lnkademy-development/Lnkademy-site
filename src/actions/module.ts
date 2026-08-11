@@ -349,8 +349,20 @@ export async function getModulesForCourse(courseId: string) {
     include: {
       lessons: {
         orderBy: { sortOrder: "asc" },
-        include: {
-          attachments: true,
+        select: {
+          id: true,
+          moduleId: true,
+          title: true,
+          type: true,
+          content: true,
+          videoUrl: true,
+          videoDurationSec: true,
+          sortOrder: true,
+          isPreview: true,
+          quiz: true,
+          attachments: {
+            select: { id: true, fileName: true, fileUrl: true, fileSize: true },
+          },
         },
       },
     },
@@ -369,4 +381,46 @@ export async function getLessonForEdit(lessonId: string) {
       module: { select: { id: true, title: true, courseId: true } },
     },
   });
+}
+
+// ─── Quiz Definition Save (authoring) ──────────────────
+
+import { quizDefinitionSchema } from "@/lib/validations/quiz";
+
+export async function saveQuizDefinition(input: { lessonId: string; quiz: unknown }) {
+  const { userId, user } = await requireInstructorSession();
+  if (!input.lessonId) throw new Error("VALIDATION: lessonId required");
+
+  const definition = quizDefinitionSchema.parse(input.quiz);
+
+  await assertLessonOwner(input.lessonId, user);
+
+  const lesson = await db.lesson.findUnique({
+    where: { id: input.lessonId },
+    select: { type: true, moduleId: true },
+  });
+  if (!lesson) throw new Error("NOT_FOUND: Lesson not found");
+  if (lesson.type !== "QUIZ") {
+    throw new Error("CONFLICT: Only quiz lessons can hold a quiz definition");
+  }
+
+  await db.lesson.update({
+    where: { id: input.lessonId },
+    data: { quiz: definition as unknown as object },
+  });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "quiz.definition.save",
+    targetType: "Lesson",
+    targetId: input.lessonId,
+    details: {
+      moduleId: lesson.moduleId,
+      questions: definition.questions.length,
+      passPercent: definition.passPercent,
+      maxAttempts: definition.maxAttempts,
+    },
+  });
+
+  return { saved: true };
 }

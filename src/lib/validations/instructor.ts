@@ -80,7 +80,7 @@ export const deleteModuleSchema = z.object({
 export const createLessonSchema = z.object({
   moduleId: z.string().min(1),
   title: z.string().min(1).max(200),
-  type: z.enum(["VIDEO", "TEXT", "ATTACHMENT", "ASSIGNMENT"]).default("VIDEO"),
+  type: z.enum(["VIDEO", "TEXT", "ATTACHMENT", "ASSIGNMENT", "QUIZ"]).default("VIDEO"),
   content: z.string().max(50000).optional(),
   videoUrl: z.string().url().optional(),
   videoDurationSec: z.number().int().min(0).optional(),
@@ -91,7 +91,7 @@ export const createLessonSchema = z.object({
 export const updateLessonSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1).max(200).optional(),
-  type: z.enum(["VIDEO", "TEXT", "ATTACHMENT", "ASSIGNMENT"]).optional(),
+  type: z.enum(["VIDEO", "TEXT", "ATTACHMENT", "ASSIGNMENT", "QUIZ"]).optional(),
   content: z.string().max(50000).optional(),
   videoUrl: z.string().url().optional(),
   videoDurationSec: z.number().int().min(0).optional(),

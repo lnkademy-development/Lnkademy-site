@@ -5,13 +5,14 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
   Play, CheckCircle, ChevronDown, ChevronRight,
-  FileText, Paperclip, ArrowLeft, BookOpen, Clock,
+  FileText, Paperclip, ArrowLeft, BookOpen, Clock, HelpCircle,
   MessageSquare, StickyNote, PanelRightOpen, PanelRightClose,
 } from "lucide-react";
 import { recordWatchPing, markLessonComplete } from "@/actions/learning";
 import { DiscussionThread } from "@/components/community/discussion-thread";
 import { AiAssistantPanel } from "@/components/learning/ai-assistant-panel";
 import { CourseCompletionPrompt } from "@/components/learning/course-completion-prompt";
+import { QuizPlayer } from "@/components/learning/quiz-player";
 import { sanitize } from "@/lib/sanitize";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
@@ -34,6 +35,19 @@ interface Lesson {
   videoDurationSec: number | null;
   isPreview: boolean;
   sortOrder: number;
+  quiz?: unknown | null;
+  quizAttempt?: {
+    id: string;
+    attemptNumber: number;
+    status: string;
+    autoScore: number;
+    manualScore: number;
+    totalScore: number;
+    totalPoints: number;
+    gradePercent: number;
+    passed: boolean;
+    reviewedAt: string | Date | null;
+  } | null;
   attachments: Attachment[];
   completed?: boolean;
   watchedDurationSec?: number;
@@ -219,6 +233,7 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
 
   const handleMarkComplete = useCallback(async () => {
     if (!currentLesson) return;
+    if (currentLesson.type === "QUIZ") return;
     try {
       await markLessonComplete({ lessonId: currentLesson.id });
       setLessonStates((prev) => ({
@@ -233,6 +248,14 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
       // Error handling
     }
   }, [currentLesson, allLessons, navigateToLesson]);
+
+  const handleQuizPassed = useCallback(() => {
+    if (!currentLesson) return;
+    setLessonStates((prev) => ({
+      ...prev,
+      [currentLesson.id]: { completed: true, watchedSec: prev[currentLesson.id]?.watchedSec ?? 0 },
+    }));
+  }, [currentLesson]);
 
   // ─── Progress Bar ────────────────────────────────────
 
@@ -316,6 +339,15 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
                 dangerouslySetInnerHTML={{ __html: sanitize(currentLesson.content ?? "") }}
               />
             </div>
+          ) : currentLesson && currentLesson.type === "QUIZ" ? (
+            <QuizPlayer
+              lessonId={currentLesson.id}
+              lessonTitle={currentLesson.title}
+              rawDefinition={currentLesson.quiz}
+              attempt={currentLesson.quizAttempt}
+              completed={lessonStates[currentLesson.id]?.completed ?? false}
+              onPassed={handleQuizPassed}
+            />
           ) : currentLesson ? (
             <div className="flex items-center justify-center h-64">
               <div className="text-center">
@@ -343,7 +375,7 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
                       </div>
                     )}
                   </div>
-                  {!lessonStates[currentLesson.id]?.completed && (
+                  {currentLesson.type !== "QUIZ" && !lessonStates[currentLesson.id]?.completed && (
                     <button
                       onClick={handleMarkComplete}
                       className="flex items-center gap-2 px-4 py-2 bg-success text-white rounded-lg text-sm font-medium hover:bg-success/90 transition-colors"
@@ -503,6 +535,8 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
                                 <CheckCircle className="w-4 h-4 text-accent" />
                               ) : lesson.type === "VIDEO" ? (
                                 <Play className="w-4 h-4 text-text-muted" />
+                              ) : lesson.type === "QUIZ" ? (
+                                <HelpCircle className="w-4 h-4 text-text-muted" />
                               ) : (
                                 <FileText className="w-4 h-4 text-text-muted" />
                               )}

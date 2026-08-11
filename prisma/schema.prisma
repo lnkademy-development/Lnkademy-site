@@ -62,6 +62,13 @@ enum LessonType {
   TEXT
   ATTACHMENT
   ASSIGNMENT
+  QUIZ
+}
+
+enum QuizAttemptStatus {
+  PASSED
+  FAILED
+  PENDING_REVIEW
 }
 
 enum WalletLedgerType {
@@ -370,6 +377,8 @@ model User {
   sponsoredUpdated             SponsoredPlacementRate[]
   ledgerEntriesCreated         WalletLedgerEntry[]
   lessonProgress               LessonProgress[]
+  quizAttempts                 QuizAttempt[]               @relation("QuizAttemptUser")
+  quizReviewed                 QuizAttempt[]               @relation("QuizReviewer")
   recommendationScores         RecommendationScore[]
   referralEnrollments          Enrollment[]              @relation("ReferralEnrollments")
   referralsReceived            ReferralTracking[]        @relation("ReferredUser")
@@ -641,9 +650,11 @@ model Lesson {
   videoDurationSec Int?
   sortOrder        Int        @default(0)
   isPreview        Boolean    @default(false)
+  quiz             Json?
 
   attachments LessonAttachment[]
   progress    LessonProgress[]
+  quizAttempts QuizAttempt[]
 
   @@index([moduleId])
 }
@@ -808,6 +819,31 @@ model LessonProgress {
   @@unique([userId, lessonId])
   @@index([userId])
   @@index([lessonId])
+}
+
+model QuizAttempt {
+  id           String           @id @default(cuid())
+  userId       String
+  user         User             @relation("QuizAttemptUser", fields: [userId], references: [id], onDelete: Cascade)
+  lessonId     String
+  lesson       Lesson           @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  answers      Json
+  autoScore    Int              @default(0)
+  manualScore  Int              @default(0)
+  totalScore   Int              @default(0)
+  totalPoints  Int              @default(0)
+  gradePercent Int              @default(0)
+  passed       Boolean          @default(false)
+  status       QuizAttemptStatus @default(PENDING_REVIEW)
+  attemptNumber Int             @default(1)
+  reviewedByUserId String?
+  reviewedBy    User?           @relation("QuizReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  reviewedAt    DateTime?
+  createdAt     DateTime        @default(now())
+
+  @@unique([userId, lessonId, attemptNumber])
+  @@index([lessonId, status])
+  @@index([userId])
 }
 
 model CourseNote {

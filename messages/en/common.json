@@ -700,7 +700,9 @@
     "minutes": "{count} min",
     "aiAssistant": "AI Assistant",
     "comingSoon": "Coming soon",
-    "askQuestion": "Ask a question..."
+    "askQuestion": "Ask a question...",
+    "quizAnswerRequired": "Please answer every question before submitting.",
+    "quizResult": "Score: {score}%"
   },
   "dashboard": {
     "common": {

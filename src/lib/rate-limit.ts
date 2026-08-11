@@ -86,4 +86,6 @@ export const RATE_LIMITS = {
   NEWSLETTER_SUBSCRIBE: { points: 5, duration: 60 } as RateLimitConfig,
   HUB_ASSISTANT: { points: 12, duration: 60 } as RateLimitConfig,
   FORM_SUBMIT: { points: 10, duration: 60 } as RateLimitConfig,
+  QUIZ_SUBMIT: { points: 10, duration: 60 } as RateLimitConfig,
+  QUIZ_REVIEW: { points: 20, duration: 60 } as RateLimitConfig,
 } as const;

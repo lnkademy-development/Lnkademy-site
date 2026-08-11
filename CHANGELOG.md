@@ -2,6 +2,40 @@
 
 ---
 
+## 2026-08-11 (Quiz lessons — authoring, auto + manual grading, pass-grade completion gate)
+
+### Phase
+Added first-class lesson quizzes on top of the existing VIDEO/TEXT/ATTACHMENT/ASSIGNMENT lesson types: instructors author a quiz (multiple-choice auto-graded, true/false, open-ended short-answer reviewed manually) from the course builder; students take it inside the learning player with attempt tracking and retakes; passing the quiz is the only way to complete a quiz lesson (`markLessonComplete` rejects QUIZ lessons), and passing hooks into the existing certificate issuance + recommendation/badge recompute pipeline.
+
+### Type
+New feature + Prisma migration `20260811190246_add_lesson_quizzes` (`LessonType.QUIZ`, `Lesson.quiz` Json, `QuizAttempt` model, `QuizAttemptStatus` enum, User relations). New actions, grading service, validation, editor/player/grading-queue components, i18n.
+
+### Changes
+- **Schema** — `LessonType` += `QUIZ`; new enum `QuizAttemptStatus` (`PASSED`/`FAILED`/`PENDING_REVIEW`); `Lesson.quiz Json?` (the author's definition snapshot); `QuizAttempt` (`answers Json`, `autoScore`/`manualScore`/`totalScore`/`totalPoints`/`gradePercent`, `passed`, `status` default PENDING_REVIEW, `attemptNumber`, `reviewedByUserId`/`reviewedAt`; `@@unique([userId, lessonId, attemptNumber])` prevents duplicate same-number attempts; indexes `[lessonId, status]` + `[userId]`). Cascade delete with the lesson/user.
+- **Validation** `src/lib/validations/quiz.ts` (new) — `quizOptionSchema`, `quizQuestionSchema` (MULTIPLE_CHOICE options 2–10 with `correctIndices`, TRUE_FALSE 2 options 1 correct, SHORT_ANSWER with `maxLength` 1–5000; correct-indices bounds-refined; points 0–1000 default 1), `quizDefinitionSchema` (`passPercent` default 60, `maxAttempts` null = unlimited, 1–100 questions), `submitQuizSchema` (1 answer/question) + `quizReviewSchema` (per-question manual scores). The question schema was iterated from a zod `discriminatedUnion` to a single object + `.refine` because the union's TS inference fought the editor's partial updates.
+- **Grading service** `src/lib/services/quiz-grading.ts` (new) — pure functions: `parseQuizDefinition`, `isAutoGraded`, `gradeAutoQuestion` (exact sorted `selectedIndices` match → points), `gradeQuizSubmission`, `computeGradePercent`, `decideFinalStatus(grade, pass, manualRequired, manualPending)` → PENDING_REVIEW while a manual question is ungrated, else PASSED/FAILED by `>= passPercent`.
+- **Actions** `src/actions/quiz.ts` (new) — `submitQuizAttempt` (server: session, lesson must be QUIZ, ACTIVE enrollment, rate-limit `quizSubmit` 10/60s, `maxAttempts` enforcement, per-question type snapshot, `quiz.attempt` audit; open-ended questions present → always PENDING_REVIEW on submit, else immediate PASSED/FAILED; PASSED → `markQuizLessonComplete` → `tryIssueCertificate` + recommendation/instructor-badge recompute). `getMyLatestQuizAttempt` (student). `getQuizReviewQueue` (instructor/admin owner check; PENDING_REVIEW attempts grouped per quiz lesson with definition). `reviewQuizAttempt` (owner check, rate-limit `quizReview` 20/60s, manual score per question capped at its points, final status recomputed, `quiz.review` audit, `quiz_graded` notification, PASSED → complete + certificate).
+- **Supporting edits** — `src/actions/module.ts`: lesson select now includes `quiz`; new `saveQuizDefinition` action (auth + `assertLessonOwner`, `quiz.definition.save` audit) writes the definition JSON. `src/actions/learning.ts`: `markLessonComplete` now rejects QUIZ lessons (`CONFLICT: Quiz lessons can only be completed by passing the quiz`). `src/lib/rate-limit.ts`: `QUIZ_SUBMIT` 10/60s, `QUIZ_REVIEW` 20/60s. `src/lib/services/notification.ts`: `NotificationType` += `"quiz_graded"`. `src/lib/learn-course.ts` + learn page + player: lessons carry `quiz` + the student's latest `quizAttempt`.
+- **Authoring UI** — course builder (`edit/page.tsx`): QUIZ in the new-lesson type dropdown (HelpCircle icon); quiz lessons show "Add quiz"/"Edit quiz". `src/components/instructor/quiz-editor.tsx` (new modal): pass mark %, max attempts (blank = unlimited), add MCQ/TF/short-answer questions, per-question points, option add/remove, correct-answer toggles (checkbox multi-select MCQ, radio TF), client-side required-field checks, Save → `saveQuizDefinition`.
+- **Student player** `src/components/learning/quiz-player.tsx` (new) — states: passed card (with `learning.quizResult` score %), awaiting-instructor-review (hourglass), failed card + Retake (clears answers; unlimited unless `maxAttempts` set; attempts-left shown), previous-failed banner + fresh form; "answer every question" validation; QUIZ lessons hide the manual "Mark Complete & Next" button and completion only flips on PASSED.
+- **Instructor grading** — `/dashboard/instructor/courses/[id]/quiz-reviews` (new client page): pending queue per quiz lesson (student, attempt #, auto score, answer display incl. correct-answer reveal + open-ended text), per-question Score inputs capped at points, Submit grades → PASSED/FAILED feedback + queue refresh; control-center "Quiz Grading" quick action added.
+- **i18n** — `learning.quizAnswerRequired` + `learning.quizResult` (en + ar). Parity re-verified **2315 = 2315**, 0 missing.
+
+### Verification (live dev server, CDP real-UI, real DB)
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (240/240 static).
+- **Author**: instructor adds QUIZ lesson "Quiz Check" (ch1 of java-course) via the builder; quiz definition persisted (`passPercent 60`, `maxAttempts null`, MCQ "What is 2+2?" correct `4` + one short-answer).
+- **Student attempt 1** (wrong MCQ + short-answer text): `submitQuizAttempt` → **PENDING_REVIEW** shown immediately; DB row status PENDING_REVIEW, `autoScore 0`, `totalPoints 2`, `attemptNumber 1`.
+- **Instructor grading 1**: `/quiz-reviews` shows 1 pending with the answer + correct reveal; short answer scored 1/1 → `autoScore 0 + manual 1 = 50% < 60%` → **FAILED** (DB status FAILED, `gradePercent 50`); queue clears.
+- **Student retake** (unlimited attempts): sees "Previous attempt: 50% — not passed" + fresh form; **attempt 2** correct MCQ + text → PENDING_REVIEW (`autoScore 1`).
+- **Instructor grading 2**: short answer 1/1 → `100% ≥ 60%` → **PASSED**; DB `passed=true`, `LessonProgress.completed=true` for the quiz lesson, audit trail `quiz.attempt` ×2 + `quiz.passed`, `tryIssueCertificate` ran (cert already existed from the earlier diploma flow → idempotent, no duplicate). Student reload shows "Quiz passed" + "Score: 100%", form gone.
+- **Bugs found and fixed during E2E**: (1) `getModulesForCourse` broke the builder — Prisma `include` + `select` on the same `lessons` relation is invalid; nested the attachments `select`. (2) `reviewQuizAttempt` passed `manualPending=true` after grading so the attempt stayed PENDING_REVIEW forever — post-grade it is `false`. (3) quiz-player only read the server `attempt` prop for pending/passed, so a just-submitted PENDING_REVIEW rendered blank until reload — `isPassed`/`isPending` now also read the fresh `result`.
+- Test data (Quiz Check lesson + 2 attempts + completed progress) left in java-course as a working demo. Dev server restarted on the clean build.
+
+### Status
+**✅ COMPLETE** — full quiz lifecycle verified end-to-end in the real UI: author → auto-grade + manual-review → FAILED → retake → PASSED → lesson completion + certificate hook, with rate limits, ownership checks, and audit trail throughout.
+
+---
+
 ## 2026-08-11 (Homepage + `/apply/instructor` "replaced with much smaller version" / "deleted" — BUG FIX POLICY diagnosis + repair)
 
 ### Phase

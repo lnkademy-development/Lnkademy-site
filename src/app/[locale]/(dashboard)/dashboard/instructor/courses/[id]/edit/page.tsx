@@ -17,9 +17,12 @@ import {
   Video,
   Paperclip,
   CheckCircle,
+  HelpCircle,
+  ListChecks,
 } from "lucide-react";
 import { getModulesForCourse, createModule, updateModule, deleteModule, createLesson, updateLesson, deleteLesson } from "@/actions/module";
 import { submitForReview } from "@/actions/course";
+import { QuizEditor } from "@/components/instructor/quiz-editor";
 
 interface Attachment {
   id: string;
@@ -37,6 +40,7 @@ interface Lesson {
   videoDurationSec: number | null;
   sortOrder: number;
   isPreview: boolean;
+  quiz: unknown | null;
   attachments: Attachment[];
 }
 
@@ -70,7 +74,8 @@ export default function CourseBuilderPage() {
   const [editingModuleTitle, setEditingModuleTitle] = useState("");
   const [addingLessonToModule, setAddingLessonToModule] = useState<string | null>(null);
   const [newLessonTitle, setNewLessonTitle] = useState("");
-  const [newLessonType, setNewLessonType] = useState<"VIDEO" | "TEXT" | "ATTACHMENT" | "ASSIGNMENT">("VIDEO");
+  const [newLessonType, setNewLessonType] = useState<"VIDEO" | "TEXT" | "ATTACHMENT" | "ASSIGNMENT" | "QUIZ">("VIDEO");
+  const [quizEditingLesson, setQuizEditingLesson] = useState<Lesson | null>(null);
 
   const loadData = async () => {
     try {
@@ -186,6 +191,8 @@ export default function CourseBuilderPage() {
         return <FileText className="w-4 h-4" />;
       case "ATTACHMENT":
         return <Paperclip className="w-4 h-4" />;
+      case "QUIZ":
+        return <HelpCircle className="w-4 h-4" />;
       default:
         return <FileText className="w-4 h-4" />;
     }
@@ -313,6 +320,16 @@ export default function CourseBuilderPage() {
                     <span className="text-xs text-text-muted bg-surface px-2 py-0.5 rounded">
                       {lesson.type}
                     </span>
+                    {lesson.type === "QUIZ" && (
+                      <button
+                        onClick={() => setQuizEditingLesson(lesson)}
+                        className="flex items-center gap-1 text-xs text-primary hover:underline"
+                        title="Edit quiz"
+                      >
+                        <ListChecks className="w-3.5 h-3.5" />
+                        {lesson.quiz ? "Edit quiz" : "Add quiz"}
+                      </button>
+                    )}
                     {lesson.isPreview && (
                       <span className="text-xs text-green-600 bg-green-50 px-2 py-0.5 rounded">
                         Preview
@@ -347,6 +364,7 @@ export default function CourseBuilderPage() {
                       <option value="TEXT">Text</option>
                       <option value="ATTACHMENT">Attachment</option>
                       <option value="ASSIGNMENT">Assignment</option>
+                      <option value="QUIZ">Quiz</option>
                     </select>
                     <button
                       onClick={() => handleCreateLesson(mod.id)}
@@ -397,6 +415,15 @@ export default function CourseBuilderPage() {
           Add Module
         </button>
       </div>
+
+      {quizEditingLesson && (
+        <QuizEditor
+          lesson={quizEditingLesson}
+          open
+          onClose={() => setQuizEditingLesson(null)}
+          onSaved={loadData}
+        />
+      )}
     </div>
   );
 }

@@ -700,7 +700,9 @@
     "minutes": "{count} د",
     "aiAssistant": "المساعد الذكي",
     "comingSoon": "قريباً",
-    "askQuestion": "اطرح سؤالاً..."
+    "askQuestion": "اطرح سؤالاً...",
+    "quizAnswerRequired": "يرجى الإجابة على جميع الأسئلة قبل الإرسال.",
+    "quizResult": "النتيجة: {score}%"
   },
   "dashboard": {
     "common": {

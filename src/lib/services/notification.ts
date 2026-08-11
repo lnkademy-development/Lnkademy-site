@@ -80,6 +80,7 @@ export type NotificationType =
   | "affiliate_commission"
   | "badge_earned"
   | "study_reminder"
+  | "quiz_graded"
   | "service_request_submitted"
   | "service_request_under_review"
   | "service_request_sent_to_partner"

@@ -10,6 +10,22 @@ export interface LearnCourseLesson {
   videoDurationSec: number | null;
   isPreview: boolean;
   sortOrder: number;
+  quiz: unknown | null;
+  quizAttempt:
+    | {
+        id: string;
+        attemptNumber: number;
+        status: string;
+        autoScore: number;
+        manualScore: number;
+        totalScore: number;
+        totalPoints: number;
+        gradePercent: number;
+        passed: boolean;
+        reviewedAt: Date | null;
+      }
+    | null
+    | undefined;
   attachments: { id: string; fileName: string; fileUrl: string; fileSize: number | null }[];
   completed: boolean;
   watchedDurationSec: number;
@@ -118,6 +134,23 @@ export async function loadLearnCourse(slug: string): Promise<LearnCourseData> {
               videoDurationSec: true,
               isPreview: true,
               sortOrder: true,
+              quiz: true,
+              quizAttempts: {
+                orderBy: { attemptNumber: "desc" },
+                take: 1,
+                select: {
+                  id: true,
+                  attemptNumber: true,
+                  status: true,
+                  autoScore: true,
+                  manualScore: true,
+                  totalScore: true,
+                  totalPoints: true,
+                  gradePercent: true,
+                  passed: true,
+                  reviewedAt: true,
+                },
+              },
               attachments: { select: { id: true, fileName: true, fileUrl: true, fileSize: true } },
               progress: {
                 where: { userId },
@@ -172,6 +205,8 @@ export async function loadLearnCourse(slug: string): Promise<LearnCourseData> {
         videoDurationSec: l.videoDurationSec,
         isPreview: l.isPreview,
         sortOrder: l.sortOrder,
+        quiz: l.quiz,
+        quizAttempt: l.quizAttempts[0],
         attachments: l.attachments,
         completed: l.progress[0]?.completed ?? false,
         watchedDurationSec: l.progress[0]?.watchedDurationSec ?? 0,

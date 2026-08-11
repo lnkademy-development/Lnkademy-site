@@ -191,9 +191,12 @@ export async function markLessonComplete(input: { lessonId: string }) {
 
   const lesson = await db.lesson.findUnique({
     where: { id: parsed.lessonId },
-    select: { id: true, moduleId: true, videoDurationSec: true },
+    select: { id: true, moduleId: true, videoDurationSec: true, type: true },
   });
   if (!lesson) throw new Error("NOT_FOUND: Lesson not found");
+  if (lesson.type === "QUIZ") {
+    throw new Error("CONFLICT: Quiz lessons can only be completed by passing the quiz");
+  }
 
   const module = await db.module.findUnique({
     where: { id: lesson.moduleId },

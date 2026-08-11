@@ -19,6 +19,7 @@ import {
   Archive,
   Eye,
   ClipboardList,
+  HelpCircle,
 } from "lucide-react";
 import { getCourseForInstructor, toggleCourseAiAssistant, toggleCourseCommunity, submitForReview } from "@/actions/course";
 
@@ -311,6 +312,19 @@ export default function CourseControlCenter({
             <div>
               <p className="font-medium text-text">Peer Reviews & Rubric</p>
               <p className="text-xs text-text-muted">Review submissions, assign reviewers, edit rubric</p>
+            </div>
+          </Link>
+
+          <Link
+            href={`/dashboard/instructor/courses/${course.id}/quiz-reviews`}
+            className="flex items-center gap-3 p-4 border border-border rounded-lg hover:bg-surface-muted transition-colors"
+          >
+            <div className="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center">
+              <HelpCircle className="w-5 h-5 text-amber-600" />
+            </div>
+            <div>
+              <p className="font-medium text-text">Quiz Grading</p>
+              <p className="text-xs text-text-muted">Review short-answer quiz submissions</p>
             </div>
           </Link>
 
