@@ -1,16 +1,41 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { headers } from "next/headers";
-import { Star, Users, Clock, BarChart3, Globe, PlayCircle, ChevronDown, ChevronRight, Lock, CheckCircle, BadgeCheck, Award, Tags, HelpCircle, Target, GraduationCap, Share2 } from "lucide-react";
+import {
+  Star,
+  Users,
+  Clock,
+  BarChart3,
+  Globe,
+  PlayCircle,
+  ChevronDown,
+  ChevronRight,
+  Lock,
+  CheckCircle,
+  BadgeCheck,
+  Award,
+  Tags,
+  HelpCircle,
+  Target,
+  GraduationCap,
+  Infinity as InfinityIcon,
+  Smartphone,
+  Quote,
+} from "lucide-react";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
+import type { ReactNode } from "react";
+import { Fragment } from "react";
 import { getCourseBySlug, getReviewStats, getRelatedCourses } from "@/actions/course";
+import { getCourseDiplomas } from "@/actions/diploma";
 import { formatPrice } from "@/lib/format";
 import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { EnrollButtonClient } from "@/components/courses/enroll-button-client";
 import { CourseReviewForm } from "@/components/courses/course-review-form";
 import { CourseCard } from "@/components/homepage/course-card";
+import { CourseDetailTabs } from "@/components/courses/course-detail-tabs";
+import { CourseDiplomaBanner } from "@/components/diplomas/course-diploma-banner";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
 
@@ -88,10 +113,17 @@ export default async function CourseDetailPage(props: CourseDetailPageProps) {
     notFound();
   }
 
-  const reviewStats = await getReviewStats(course.id);
-  const priceNum = course.price != null ? Number(course.price) : 0;
+  const [reviewStats, related, session, courseDiplomas] = await Promise.all([
+    getReviewStats(course.id),
+    getRelatedCourses(course.id, 4),
+    auth.api.getSession({ headers: await headers() }),
+    getCourseDiplomas(course.id),
+  ]);
 
-  const session = await auth.api.getSession({ headers: await headers() });
+  const hasBundleOnlyDiploma = courseDiplomas.some(
+    (d) => d.pricingPolicy === "BUNDLE_ONLY"
+  );
+
   let viewerCanReview = false;
   if (session?.user?.id && session.user.id !== course.instructorId) {
     const [enrollment, existingReview] = await Promise.all([
@@ -108,12 +140,12 @@ export default async function CourseDetailPage(props: CourseDetailPageProps) {
   }
 
   const totalLessons = course.modules.reduce((sum, m) => sum + m.lessons.length, 0);
-  const totalDurationMin = course.modules.reduce(
+  const totalDurationSec = course.modules.reduce(
     (sum, m) => sum + m.lessons.reduce((ls, l) => ls + (l.videoDurationSec ?? 0), 0),
     0
   );
-  const totalDurationHrs = Math.floor(totalDurationMin / 60);
-  const totalDurationMins = totalDurationMin % 60;
+  const totalDurationHrs = Math.floor(totalDurationSec / 3600);
+  const totalDurationMin = Math.floor((totalDurationSec % 3600) / 60);
 
   const langLabel = course.language === "EN" ? t('course.languageEnglish') : t('course.languageArabic');
   const levelLabel =
@@ -123,6 +155,68 @@ export default async function CourseDetailPage(props: CourseDetailPageProps) {
   const lastUpdatedDate = course.publishedAt
     ? new Date(course.publishedAt).toLocaleDateString("en-US", { year: "numeric", month: "long" })
     : null;
+
+  const priceNum = course.price != null ? Number(course.price) : 0;
+
+  // ── Tab configuration (server-rendered panels passed as children) ──
+  const tabs: { id: string; label: string; panel: ReactNode }[] = [
+    {
+      id: "about",
+      label: t('course.detail.tabs.about'),
+      panel: (
+        <AboutPanel
+          description={course.description}
+          prerequisites={course.prerequisites}
+          targetAudience={course.targetAudience}
+          faqs={course.faqs}
+          instructor={course.instructor}
+          instructorUrl={`/instructors/${course.instructor.id}`}
+        />
+      ),
+    },
+  ];
+
+  if (course.learningOutcomes.length > 0) {
+    tabs.push({
+      id: "outcomes",
+      label: t('course.detail.tabs.outcomes'),
+      panel: (
+        <OutcomesPanel
+          outcomes={course.learningOutcomes}
+          estimatedHours={course.estimatedHours}
+          certificateAvailable={course.certificateAvailable}
+        />
+      ),
+    });
+  }
+
+  tabs.push({
+    id: "modules",
+    label: t('course.detail.tabs.modules'),
+    panel: <ModulesPanel modules={course.modules} />,
+  });
+
+  tabs.push({
+    id: "testimonials",
+    label: t('course.detail.tabs.testimonials'),
+    panel: (
+      <TestimonialsPanel
+        averageRating={course.averageRating}
+        reviewStats={reviewStats}
+        reviews={course.reviews}
+        viewerCanReview={viewerCanReview}
+        courseId={course.id}
+      />
+    ),
+  });
+
+  if (related.length > 0) {
+    tabs.push({
+      id: "recommendations",
+      label: t('course.detail.tabs.recommendations'),
+      panel: <RecommendationsPanel courses={related} />,
+    });
+  }
 
   return (
     <div className="min-h-screen bg-surface-alt">
@@ -149,7 +243,7 @@ export default async function CourseDetailPage(props: CourseDetailPageProps) {
             courseLevel: course.level,
             inLanguage: course.language === "EN" ? "en" : "ar",
             numberOfLessons: totalLessons,
-            duration: totalDurationMin > 0 ? `PT${totalDurationMin}M` : undefined,
+            duration: totalDurationSec > 0 ? `PT${Math.floor(totalDurationSec / 60)}M` : undefined,
             aggregateRating: reviewStats.total > 0 ? {
               "@type": "AggregateRating",
               ratingValue: course.averageRating,
@@ -171,19 +265,54 @@ export default async function CourseDetailPage(props: CourseDetailPageProps) {
       />
 
       {/* Hero */}
-      <div className="bg-gradient-to-br from-primary-dark to-primary text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+      <section className="bg-gradient-to-br from-primary-dark to-primary text-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-10 lg:pt-14 lg:pb-40">
           <div className="max-w-3xl">
-            <div className="flex items-center gap-2 mb-3 text-sm text-white/70">
+            <nav className="flex items-center gap-2 mb-4 text-sm text-white/70">
               <Link href="/courses" className="hover:text-white transition-colors">{t('nav.courses')}</Link>
-              <ChevronRight className="w-4 h-4" />
-              <span>{course.category.name}</span>
-            </div>
+              <ChevronRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
+              <Link href={`/courses?category=${course.category.slug}`} className="hover:text-white transition-colors">
+                {course.category.name}
+              </Link>
+              <ChevronRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
+              <span className="text-white/50">{course.title}</span>
+            </nav>
 
             <h1 className="text-3xl md:text-4xl font-bold mb-4">{course.title}</h1>
-            <p className="text-white/80 text-lg mb-6">{course.description}</p>
+            <p className="text-white/80 text-lg mb-6 line-clamp-3">{course.description}</p>
 
-            <div className="flex flex-wrap items-center gap-4 text-sm">
+            <Link
+              href={`/instructors/${course.instructor.id}`}
+              className="group inline-flex items-center gap-3 mb-6"
+            >
+              <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center text-white font-bold overflow-hidden">
+                {course.instructor.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={course.instructor.avatarUrl}
+                    alt={course.instructor.name}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  course.instructor.name.charAt(0)
+                )}
+              </div>
+              <div className="text-start">
+                <div className="flex items-center gap-1.5 font-semibold group-hover:text-white/80 transition-colors">
+                  {course.instructor.name}
+                  {course.instructor.verified && (
+                    <BadgeCheck className="w-4 h-4 text-secondary" aria-label={t('course.detail.verifiedInstructor')} />
+                  )}
+                </div>
+                <div className="text-xs text-white/60">
+                  {course.instructor.badgeTitleKey
+                    ? t(`badge.tiers.${course.instructor.badgeTitleKey}`)
+                    : `@${course.instructor.username}`}
+                </div>
+              </div>
+            </Link>
+
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
               {course.averageRating > 0 && (
                 <div className="flex items-center gap-1.5">
                   <Star className="w-4 h-4 fill-secondary text-secondary" />
@@ -203,6 +332,10 @@ export default async function CourseDetailPage(props: CourseDetailPageProps) {
                 <BarChart3 className="w-4 h-4" />
                 <span>{levelLabel}</span>
               </div>
+              <div className="flex items-center gap-1.5">
+                <Clock className="w-4 h-4" />
+                <span>{t('course.detail.selfPaced')}</span>
+              </div>
             </div>
 
             <div className="mt-4 text-sm text-white/60">
@@ -212,387 +345,429 @@ export default async function CourseDetailPage(props: CourseDetailPageProps) {
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Main content */}
-          <div className="lg:col-span-2 space-y-8">
-            {/* Preview video */}
-            {course.previewVideoUrl && (
-              <section className="bg-surface rounded-xl border border-border overflow-hidden">
-                <div className="aspect-video bg-neutral-900 flex items-center justify-center">
-                  <PlayCircle className="w-16 h-16 text-white/50" />
-                </div>
-              </section>
-            )}
+      {/* Content + sticky enroll card */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-8 lg:gap-12 items-start">
+          <main className="order-2 lg:order-1 min-w-0">
+            <CourseDetailTabs
+              tabs={tabs.map((tab) => ({ id: tab.id, label: tab.label }))}
+              ariaLabel={t('course.detail.sectionsAria')}
+            >
+              {tabs.map((tab) => (
+                <Fragment key={tab.id}>{tab.panel}</Fragment>
+              ))}
+            </CourseDetailTabs>
+          </main>
 
-            {/* Course stats */}
-            <section className="bg-surface rounded-xl border border-border p-6">
-              <h2 className="text-xl font-bold text-text mb-4">{t('course.includes')}</h2>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="flex items-center gap-3">
-                  <Clock className="w-5 h-5 text-primary" />
-                  <div>
-                    <div className="font-medium text-text">
-                      {totalDurationHrs > 0 ? `${totalDurationHrs}h ` : ""}
-                      {totalDurationMins}m
-                    </div>
-                    <div className="text-xs text-text-muted">{t('course.includesTotalVideo')}</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <PlayCircle className="w-5 h-5 text-primary" />
-                  <div>
-                    <div className="font-medium text-text">{totalLessons}</div>
-                    <div className="text-xs text-text-muted">{t('course.includesLessons')}</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <BarChart3 className="w-5 h-5 text-primary" />
-                  <div>
-                    <div className="font-medium text-text">{levelLabel}</div>
-                    <div className="text-xs text-text-muted">{t('course.includesLevel')}</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Globe className="w-5 h-5 text-primary" />
-                  <div>
-                    <div className="font-medium text-text">{langLabel}</div>
-                    <div className="text-xs text-text-muted">{t('course.includesLanguage')}</div>
-                  </div>
-                </div>
-                {course.estimatedHours && (
-                  <div className="flex items-center gap-3">
-                    <Clock className="w-5 h-5 text-primary" />
-                    <div>
-                      <div className="font-medium text-text">
-                        {t('course.estimatedHours', { count: course.estimatedHours })}
-                      </div>
-                      <div className="text-xs text-text-muted">{t('course.includesEstimatedHours')}</div>
-                    </div>
-                  </div>
-                )}
-                {course.certificateAvailable && (
-                  <div className="flex items-center gap-3">
-                    <GraduationCap className="w-5 h-5 text-primary" />
-                    <div>
-                      <div className="font-medium text-text">{t('course.certificate')}</div>
-                      <div className="text-xs text-text-muted">{t('course.includesCertificate')}</div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </section>
-
-            {/* What you'll learn */}
-            {course.learningOutcomes.length > 0 && (
-              <section className="bg-surface rounded-xl border border-border p-6">
-                <h2 className="text-xl font-bold text-text mb-4">{t('course.whatYouWillLearn')}</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {course.learningOutcomes.map((outcome, i) => (
-                    <div key={i} className="flex items-start gap-2.5">
-                      <CheckCircle className="w-5 h-5 text-success flex-shrink-0 mt-0.5" />
-                      <span className="text-sm text-text">{outcome}</span>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {/* Prerequisites */}
-            {course.prerequisites && (
-              <section className="bg-surface rounded-xl border border-border p-6">
-                <h2 className="text-xl font-bold text-text mb-4">{t('course.requirements')}</h2>
-                <p className="text-sm text-text-muted leading-relaxed whitespace-pre-line">{course.prerequisites}</p>
-              </section>
-            )}
-
-            {/* Target audience */}
-            {course.targetAudience && (
-              <section className="bg-surface rounded-xl border border-border p-6">
-                <h2 className="text-xl font-bold text-text mb-4">{t('course.audience')}</h2>
-                <p className="flex items-start gap-2.5 text-sm text-text-muted leading-relaxed whitespace-pre-line">
-                  <Target className="w-5 h-5 text-primary flex-shrink-0 mt-0.5" />
-                  {course.targetAudience}
-                </p>
-              </section>
-            )}
-
-            {/* Tags */}
-            {course.tags.length > 0 && (
-              <section className="bg-surface rounded-xl border border-border p-6">
-                <h2 className="text-xl font-bold text-text mb-4">{t('course.tags')}</h2>
-                <div className="flex flex-wrap gap-2">
-                  {course.tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="inline-flex items-center gap-1 px-3 py-1 text-xs font-medium bg-surface-muted text-text rounded-full"
-                    >
-                      <Tags className="w-3 h-3" />
-                      {tag}
-                    </span>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {/* FAQs */}
-            {course.faqs.length > 0 && (
-              <section className="bg-surface rounded-xl border border-border p-6">
-                <h2 className="text-xl font-bold text-text mb-4">{t('course.faqs')}</h2>
-                <div className="space-y-3">
-                  {course.faqs.map((faq, i) => (
-                    <details key={i} className="group border border-border rounded-lg">
-                      <summary className="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-surface-muted transition-colors">
-                        <div className="flex items-center gap-3">
-                          <HelpCircle className="w-4 h-4 text-text-muted flex-shrink-0" />
-                          <span className="font-medium text-text text-sm">{faq.question}</span>
-                        </div>
-                        <ChevronDown className="w-4 h-4 text-text-muted group-open:rotate-180 transition-transform" />
-                      </summary>
-                      <div className="px-4 py-3 border-t border-border text-sm text-text-muted whitespace-pre-line">
-                        {faq.answer}
-                      </div>
-                    </details>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {/* Syllabus */}
-            <section className="bg-surface rounded-xl border border-border p-6">
-              <h2 className="text-xl font-bold text-text mb-4">{t('course.syllabus')}</h2>
-              <div className="space-y-3">
-                {course.modules.map((mod, i) => (
-                  <details key={mod.id} className="group border border-border rounded-lg">
-                    <summary className="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-surface-muted transition-colors">
-                      <div className="flex items-center gap-3">
-                        <ChevronDown className="w-4 h-4 text-text-muted group-open:rotate-180 transition-transform" />
-                        <span className="font-medium text-text">
-                          {t('course.module', { number: i + 1 })}: {mod.title}
-                        </span>
-                      </div>
-                      <span className="text-xs text-text-muted">
-                        {t('course.lessonCount', { count: mod.lessons.length })}
-                      </span>
-                    </summary>
-                    <div className="border-t border-border">
-                      {mod.lessons.map((lesson) => (
-                        <div
-                          key={lesson.id}
-                          className="flex items-center justify-between px-4 py-2.5 border-b border-border last:border-b-0"
-                        >
-                          <div className="flex items-center gap-3">
-                            {lesson.isPreview ? (
-                              <CheckCircle className="w-4 h-4 text-success" />
-                            ) : (
-                              <Lock className="w-4 h-4 text-text-muted" />
-                            )}
-                            <span className="text-sm text-text">{lesson.title}</span>
-                            {lesson.isPreview && (
-                              <span className="text-xs bg-success/15 text-success px-1.5 py-0.5 rounded">
-                                {t('catalog.preview')}
-                              </span>
-                            )}
-                          </div>
-                          {lesson.videoDurationSec && (
-                            <span className="text-xs text-text-muted">
-                              {Math.floor(lesson.videoDurationSec / 60)}:{(lesson.videoDurationSec % 60).toString().padStart(2, "0")}
-                            </span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </details>
-                ))}
-              </div>
-            </section>
-
-            {/* Instructor */}
-            <section className="bg-surface rounded-xl border border-border p-6">
-              <h2 className="text-xl font-bold text-text mb-4">{t('course.instructor')}</h2>
-              <Link href={`/instructors/${course.instructor.id}`} className="group flex items-center gap-4">
-                <div className="w-14 h-14 rounded-full bg-primary flex items-center justify-center text-white text-xl font-bold overflow-hidden">
-                  {course.instructor.avatarUrl ? (
-                    <img src={course.instructor.avatarUrl} alt={course.instructor.name} className="w-full h-full object-cover" />
-                  ) : (
-                    course.instructor.name.charAt(0)
-                  )}
-                </div>
-                <div>
-                  <div className="flex items-center gap-1.5 font-semibold text-text group-hover:text-primary transition-colors">
-                    {course.instructor.name}
-                    {course.instructor.verified && (
-                      <BadgeCheck className="w-4 h-4 text-secondary" aria-label="Verified instructor" />
+          <aside className="order-1 lg:order-2 lg:-mt-56 lg:sticky lg:top-24 w-full">
+            <div className="bg-surface rounded-2xl border border-border p-6 shadow-lg">
+              {hasBundleOnlyDiploma ? (
+                <CourseDiplomaBanner diplomas={courseDiplomas} />
+              ) : (
+                <>
+                  <div className="mb-5">
+                    {priceNum === 0 ? (
+                      <div className="text-3xl font-bold text-success">{t('course.free')}</div>
+                    ) : (
+                      <div className="text-3xl font-bold text-text">{formatPrice(priceNum)}</div>
                     )}
                   </div>
-                  <div className="text-sm text-text-muted">@{course.instructor.username}</div>
-                  {course.instructor.badgeTitleKey && (
-                    <span className="inline-flex items-center gap-1 mt-1 text-[11px] font-semibold text-primary bg-primary/10 rounded px-2 py-0.5">
-                      <Award className="w-3 h-3" />
-                      {t(`badge.tiers.${course.instructor.badgeTitleKey}`)}
-                    </span>
+
+                  <EnrollButtonClient courseId={course.id} price={priceNum} />
+
+                  {courseDiplomas.length > 0 && (
+                    <div className="mt-4">
+                      <CourseDiplomaBanner diplomas={courseDiplomas} />
+                    </div>
                   )}
-                </div>
-              </Link>
-            </section>
-
-            {/* Reviews */}
-            <section className="bg-surface rounded-xl border border-border p-6">
-              <h2 className="text-xl font-bold text-text mb-6">
-                {t('course.reviews')}
-                {reviewStats.total > 0 && (
-                  <span className="text-sm font-normal text-text-muted ml-2">
-                    ({t('course.reviewsCount', { count: reviewStats.total })})
-                  </span>
-                )}
-              </h2>
-
-              {reviewStats.total > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-8">
-                  {/* Rating summary */}
-                  <div className="text-center">
-                    <div className="text-5xl font-bold text-text mb-2">
-                      {course.averageRating.toFixed(1)}
-                    </div>
-                    <StarRating rating={course.averageRating} size="lg" />
-                    <p className="text-sm text-text-muted mt-2">{t('course.rating', { count: reviewStats.total })}</p>
-                  </div>
-
-                  {/* Rating distribution */}
-                  <div className="space-y-2">
-                    {reviewStats.distribution.map((d) => (
-                      <div key={d.rating} className="flex items-center gap-3">
-                        <span className="text-xs text-text-muted w-8">{d.rating} ★</span>
-                        <ReviewBar count={d.count} total={reviewStats.total} />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <p className="text-text-muted text-center py-4">{t('course.noReviews')}</p>
+                </>
               )}
-
-              {/* Individual reviews */}
-              {course.reviews.length > 0 && (
-                <div className="mt-8 space-y-4">
-                  {course.reviews.map((review) => (
-                    <div key={review.id} className="border-t border-border pt-4">
-                      <div className="flex items-center gap-3 mb-2">
-                        <div className="w-8 h-8 rounded-full bg-surface-muted flex items-center justify-center text-sm font-medium text-text">
-                          {review.user.name?.charAt(0) ?? "U"}
-                        </div>
-                        <div>
-                          <div className="text-sm font-medium text-text">{review.user.name}</div>
-                          <StarRating rating={review.rating} />
-                        </div>
-                      </div>
-                      {review.comment && (
-                        <p className="text-sm text-text-muted ml-11">{review.comment}</p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Write a review (enrolled learners only) */}
-              {viewerCanReview && (
-                <div className="mt-8 border-t border-border pt-6">
-                  <h3 className="font-semibold text-text text-sm mb-4">{t('course.writeReview')}</h3>
-                  <CourseReviewForm courseId={course.id} />
-                </div>
-              )}
-            </section>
-          </div>
-
-          {/* Sidebar */}
-          <div className="lg:col-span-1">
-            <div className="sticky top-24 bg-surface rounded-xl border border-border p-6 shadow-sm">
-              {/* Price */}
-              <div className="mb-6">
-                {priceNum === 0 ? (
-                  <div className="text-3xl font-bold text-success">{t('course.free')}</div>
-                ) : (
-                  <div className="text-3xl font-bold text-text">{formatPrice(priceNum)}</div>
-                )}
-              </div>
-
-              {/* Enroll button */}
-              <EnrollButtonClient courseId={course.id} price={priceNum} />
 
               <p className="text-xs text-text-muted text-center mt-4">
                 {t('course.moneyBackGuarantee')}
               </p>
 
-              {/* Course includes */}
               <div className="mt-6 pt-6 border-t border-border space-y-3">
-                <h3 className="font-semibold text-text text-sm">{t('course.sidebarIncludes')}</h3>
                 <div className="flex items-center gap-2 text-sm text-text-muted">
-                  <Clock className="w-4 h-4" />
-                  {totalDurationHrs > 0 ? `${totalDurationHrs}h ` : ""}
-                  {totalDurationMins}m {t('course.videoContent')}
+                  <Clock className="w-4 h-4 text-primary shrink-0" />
+                  <span>
+                    {totalDurationHrs > 0 ? `${totalDurationHrs}h ` : ""}
+                    {totalDurationMin}m {t('course.videoContent')}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2 text-sm text-text-muted">
-                  <PlayCircle className="w-4 h-4" />
-                  {t('course.includesLessons')}: {totalLessons}
+                  <PlayCircle className="w-4 h-4 text-primary shrink-0" />
+                  <span>{t('course.lessonCount', { count: totalLessons })}</span>
                 </div>
                 <div className="flex items-center gap-2 text-sm text-text-muted">
-                  <BarChart3 className="w-4 h-4" />
-                  {t('course.includesLevel')}: {levelLabel}
+                  <BarChart3 className="w-4 h-4 text-primary shrink-0" />
+                  <span>{t('course.includesLevel')}: {levelLabel}</span>
                 </div>
                 <div className="flex items-center gap-2 text-sm text-text-muted">
-                  <Globe className="w-4 h-4" />
-                  {t('course.includesLanguage')}: {langLabel}
+                  <Globe className="w-4 h-4 text-primary shrink-0" />
+                  <span>{t('course.includesLanguage')}: {langLabel}</span>
                 </div>
                 {course.estimatedHours && (
                   <div className="flex items-center gap-2 text-sm text-text-muted">
-                    <Clock className="w-4 h-4" />
-                    {t('course.estimatedHours', { count: course.estimatedHours })}
+                    <Clock className="w-4 h-4 text-primary shrink-0" />
+                    <span>{t('course.estimatedHours', { count: course.estimatedHours })}</span>
                   </div>
                 )}
                 {course.certificateAvailable && (
                   <div className="flex items-center gap-2 text-sm text-text-muted">
-                    <CheckCircle className="w-4 h-4" />
-                    {t('course.certificate')}
+                    <GraduationCap className="w-4 h-4 text-primary shrink-0" />
+                    <span>{t('course.certificate')}</span>
                   </div>
                 )}
-                {course.tags.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {course.tags.slice(0, 6).map((tag) => (
-                      <span key={tag} className="px-2 py-0.5 text-[11px] bg-surface-muted text-text-muted rounded">
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                )}
+                <div className="flex items-center gap-2 text-sm text-text-muted">
+                  <InfinityIcon className="w-4 h-4 text-primary shrink-0" />
+                  <span>{t('course.detail.selfPaced')}</span>
+                </div>
+                <div className="flex items-center gap-2 text-sm text-text-muted">
+                  <Smartphone className="w-4 h-4 text-primary shrink-0" />
+                  <span>{t('course.detail.deviceAccess')}</span>
+                </div>
               </div>
-            </div>
-          </div>
-        </div>
 
-        {/* Related courses */}
-        <RelatedCourses courseId={course.id} />
+              {course.tags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-4 mt-4 border-t border-border">
+                  {course.tags.map((tag) => (
+                    <span key={tag} className="px-2 py-0.5 text-[11px] bg-surface-muted text-text-muted rounded">
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
       </div>
     </div>
   );
 }
 
-async function RelatedCourses({ courseId }: { courseId: string }) {
+// ── Tab panels (server components) ──────────────────────────────────────
+
+function SectionHeader({ title, subtitle }: { title: string; subtitle?: string }) {
+  return (
+    <div className="mb-6">
+      <h2 className="text-2xl font-bold text-text">{title}</h2>
+      {subtitle && <p className="text-sm text-text-muted mt-1">{subtitle}</p>}
+    </div>
+  );
+}
+
+async function AboutPanel({
+  description,
+  prerequisites,
+  targetAudience,
+  faqs,
+  instructor,
+  instructorUrl,
+}: {
+  description: string;
+  prerequisites: string;
+  targetAudience: string;
+  faqs: { question: string; answer: string }[];
+  instructor: {
+    id: string;
+    name: string;
+    username: string;
+    avatarUrl: string | null;
+    verified: boolean;
+    badgeTitleKey: string | null;
+  };
+  instructorUrl: string;
+}) {
   const t = await getTranslations();
-  const related = await getRelatedCourses(courseId, 4);
-  if (related.length === 0) return null;
 
   return (
-    <section className="pt-10">
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-3">
-          <span className="w-1 h-7 rounded-full bg-accent flex-shrink-0" />
-          <h2 className="text-2xl font-bold text-text">{t('course.relatedCourses')}</h2>
+    <div className="space-y-8">
+      <section className="bg-surface rounded-xl border border-border p-6">
+        <SectionHeader title={t('course.detail.aboutTitle')} />
+        <p className="text-sm text-text leading-relaxed whitespace-pre-line">{description}</p>
+      </section>
+
+      {(prerequisites || targetAudience) && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+          {prerequisites && (
+            <section className="bg-surface rounded-xl border border-border p-6">
+              <h3 className="text-lg font-bold text-text mb-3 flex items-center gap-2">
+                <Lock className="w-5 h-5 text-primary" />
+                {t('course.requirements')}
+              </h3>
+              <p className="text-sm text-text-muted leading-relaxed whitespace-pre-line">{prerequisites}</p>
+            </section>
+          )}
+          {targetAudience && (
+            <section className="bg-surface rounded-xl border border-border p-6">
+              <h3 className="text-lg font-bold text-text mb-3 flex items-center gap-2">
+                <Target className="w-5 h-5 text-primary" />
+                {t('course.audience')}
+              </h3>
+              <p className="text-sm text-text-muted leading-relaxed whitespace-pre-line">{targetAudience}</p>
+            </section>
+          )}
         </div>
+      )}
+
+      <section className="bg-surface rounded-xl border border-border p-6">
+        <SectionHeader title={t('course.instructor')} />
+        <Link href={instructorUrl} className="group flex items-center gap-4">
+          <div className="w-14 h-14 rounded-full bg-primary flex items-center justify-center text-white text-xl font-bold overflow-hidden">
+            {instructor.avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={instructor.avatarUrl} alt={instructor.name} className="w-full h-full object-cover" />
+            ) : (
+              instructor.name.charAt(0)
+            )}
+          </div>
+          <div>
+            <div className="flex items-center gap-1.5 font-semibold text-text group-hover:text-primary transition-colors">
+              {instructor.name}
+              {instructor.verified && (
+                <BadgeCheck className="w-4 h-4 text-secondary" aria-label={t('course.detail.verifiedInstructor')} />
+              )}
+            </div>
+            <div className="text-sm text-text-muted">@{instructor.username}</div>
+            {instructor.badgeTitleKey && (
+              <span className="inline-flex items-center gap-1 mt-1 text-[11px] font-semibold text-primary bg-primary/10 rounded px-2 py-0.5">
+                <Award className="w-3 h-3" />
+                {t(`badge.tiers.${instructor.badgeTitleKey}`)}
+              </span>
+            )}
+          </div>
+        </Link>
+      </section>
+
+      {faqs.length > 0 && (
+        <section className="bg-surface rounded-xl border border-border p-6">
+          <SectionHeader title={t('course.faqs')} />
+          <div className="space-y-3">
+            {faqs.map((faq, i) => (
+              <details key={i} className="group border border-border rounded-lg">
+                <summary className="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-surface-muted transition-colors">
+                  <div className="flex items-center gap-3">
+                    <HelpCircle className="w-4 h-4 text-text-muted flex-shrink-0" />
+                    <span className="font-medium text-text text-sm">{faq.question}</span>
+                  </div>
+                  <ChevronDown className="w-4 h-4 text-text-muted group-open:rotate-180 transition-transform" />
+                </summary>
+                <div className="px-4 py-3 border-t border-border text-sm text-text-muted whitespace-pre-line">
+                  {faq.answer}
+                </div>
+              </details>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+async function OutcomesPanel({
+  outcomes,
+  estimatedHours,
+  certificateAvailable,
+}: {
+  outcomes: string[];
+  estimatedHours: number | null;
+  certificateAvailable: boolean;
+}) {
+  const t = await getTranslations();
+
+  return (
+    <div className="space-y-8">
+      <section className="bg-surface rounded-xl border border-border p-6">
+        <SectionHeader title={t('course.detail.outcomesTitle')} subtitle={t('course.detail.outcomesSubtitle')} />
+        <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {outcomes.map((outcome, i) => (
+            <li key={i} className="flex items-start gap-2.5">
+              <CheckCircle className="w-5 h-5 text-success flex-shrink-0 mt-0.5" />
+              <span className="text-sm text-text">{outcome}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {(estimatedHours || certificateAvailable) && (
+        <section className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+          {estimatedHours && (
+            <div className="bg-surface rounded-xl border border-border p-6 flex items-center gap-4">
+              <Clock className="w-8 h-8 text-primary" />
+              <div>
+                <div className="text-2xl font-bold text-text">
+                  {t('course.estimatedHours', { count: estimatedHours })}
+                </div>
+                <div className="text-xs text-text-muted">{t('course.includesEstimatedHours')}</div>
+              </div>
+            </div>
+          )}
+          {certificateAvailable && (
+            <div className="bg-surface rounded-xl border border-border p-6 flex items-center gap-4">
+              <GraduationCap className="w-8 h-8 text-primary" />
+              <div>
+                <div className="text-2xl font-bold text-text">{t('course.certificate')}</div>
+                <div className="text-xs text-text-muted">{t('course.includesCertificate')}</div>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+async function ModulesPanel({ modules }: { modules: Array<{
+  id: string;
+  title: string;
+  lessons: Array<{ id: string; title: string; type: string; isPreview: boolean; videoDurationSec: number | null }>;
+}> }) {
+  const t = await getTranslations();
+
+  return (
+    <section className="bg-surface rounded-xl border border-border p-6">
+      <SectionHeader title={t('course.detail.modulesTitle')} subtitle={t('course.detail.modulesSubtitle')} />
+      <div className="space-y-3">
+        {modules.map((mod, i) => (
+          <details key={mod.id} className="group border border-border rounded-lg">
+            <summary className="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-surface-muted transition-colors">
+              <div className="flex items-center gap-3">
+                <ChevronDown className="w-4 h-4 text-text-muted group-open:rotate-180 transition-transform" />
+                <span className="font-medium text-text">
+                  {t('course.module', { number: i + 1 })}: {mod.title}
+                </span>
+              </div>
+              <span className="text-xs text-text-muted">
+                {t('course.lessonCount', { count: mod.lessons.length })}
+              </span>
+            </summary>
+            <div className="border-t border-border">
+              {mod.lessons.map((lesson) => (
+                <div
+                  key={lesson.id}
+                  className="flex items-center justify-between px-4 py-2.5 border-b border-border last:border-b-0"
+                >
+                  <div className="flex items-center gap-3">
+                    {lesson.isPreview ? (
+                      <PlayCircle className="w-4 h-4 text-success" />
+                    ) : (
+                      <Lock className="w-4 h-4 text-text-muted" />
+                    )}
+                    <span className="text-sm text-text">{lesson.title}</span>
+                    {lesson.isPreview && (
+                      <span className="text-xs bg-success/15 text-success px-1.5 py-0.5 rounded">
+                        {t('catalog.preview')}
+                      </span>
+                    )}
+                  </div>
+                  {lesson.videoDurationSec && (
+                    <span className="text-xs text-text-muted">
+                      {Math.floor(lesson.videoDurationSec / 60)}:{(lesson.videoDurationSec % 60).toString().padStart(2, "0")}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </details>
+        ))}
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {related.map((c) => (
+    </section>
+  );
+}
+
+async function TestimonialsPanel({
+  averageRating,
+  reviewStats,
+  reviews,
+  viewerCanReview,
+  courseId,
+}: {
+  averageRating: number;
+  reviewStats: { total: number; distribution: Array<{ rating: number; count: number }> };
+  reviews: Array<{ id: string; rating: number; comment: string | null; createdAt: Date; user: { id: string; name: string | null; avatarUrl: string | null } }>;
+  viewerCanReview: boolean;
+  courseId: string;
+}) {
+  const t = await getTranslations();
+
+  return (
+    <div className="space-y-8">
+      <section className="bg-surface rounded-xl border border-border p-6">
+        <SectionHeader title={t('course.detail.testimonialsTitle')} subtitle={t('course.detail.testimonialsSubtitle')} />
+
+        {reviewStats.total > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-8">
+            <div className="text-center">
+              <div className="text-5xl font-bold text-text mb-2">{averageRating.toFixed(1)}</div>
+              <StarRating rating={averageRating} size="lg" />
+              <p className="text-sm text-text-muted mt-2">{t('course.rating', { count: reviewStats.total })}</p>
+            </div>
+
+            <div className="space-y-2">
+              {reviewStats.distribution.map((d) => (
+                <div key={d.rating} className="flex items-center gap-3">
+                  <span className="text-xs text-text-muted w-8">{d.rating} ★</span>
+                  <ReviewBar count={d.count} total={reviewStats.total} />
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center text-center py-8">
+            <Quote className="w-8 h-8 text-border mb-3" aria-hidden="true" />
+            <p className="text-text-muted">{t('course.detail.noTestimonials')}</p>
+          </div>
+        )}
+
+        {reviews.length > 0 && (
+          <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-4">
+            {reviews.map((review) => (
+              <figure key={review.id} className="border border-border rounded-lg p-4">
+                <div className="flex items-center gap-3 mb-2">
+                  <div className="w-8 h-8 rounded-full bg-surface-muted flex items-center justify-center text-sm font-medium text-text">
+                    {review.user.name?.charAt(0) ?? "U"}
+                  </div>
+                  <figcaption>
+                    <div className="text-sm font-medium text-text">{review.user.name}</div>
+                    <StarRating rating={review.rating} />
+                  </figcaption>
+                </div>
+                {review.comment && (
+                  <blockquote className="text-sm text-text-muted leading-relaxed">{review.comment}</blockquote>
+                )}
+              </figure>
+            ))}
+          </div>
+        )}
+
+        {viewerCanReview && (
+          <div className="mt-8 border-t border-border pt-6">
+            <h3 className="font-semibold text-text text-sm mb-1">{t('course.detail.reviewCta')}</h3>
+            <p className="text-xs text-text-muted mb-4">{t('course.detail.reviewCtaHint')}</p>
+            <CourseReviewForm courseId={courseId} />
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+async function RecommendationsPanel({ courses }: { courses: Array<{
+  id: string; title: string; slug: string; thumbnailUrl: string | null; price: number; level: string; language: string;
+  enrolledCount: number; averageRating: number; description: string;
+  category: { id: string; name: string; slug: string };
+  instructor: { id: string; name: string; username: string; verified: boolean; badgePoints: number; badgeTitleKey: string | null };
+}> }) {
+  const t = await getTranslations();
+
+  return (
+    <section>
+      <SectionHeader title={t('course.detail.recommendationsTitle')} subtitle={t('course.detail.recommendationsSubtitle')} />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-4 gap-4">
+        {courses.map((c) => (
           <CourseCard key={c.id} course={c} />
         ))}
       </div>

@@ -19,6 +19,8 @@ import {
   FileText,
   Eye,
   Compass,
+  Award,
+  Download,
 } from "lucide-react";
 import { getLearningProgram } from "@/actions/learning-center";
 import { useTranslations } from "next-intl";
@@ -56,6 +58,7 @@ interface ProgramData {
   requiredLessons: number;
   skippedLessons: number;
   completed: boolean;
+  hubCertificate: { id: string; verificationCode: string; issuedAt: string; pdfUrl: string | null } | null;
   modules: Module[];
 }
 
@@ -207,6 +210,34 @@ export default function HubProgramPage() {
           <Play className="w-4 h-4" />
           {program.completedLessons > 0 ? t("continueLearning") : t("startLearning")}
         </Link>
+
+        {program.completed && program.hubCertificate && (
+          <div className="mt-4 flex flex-wrap items-center gap-3 p-4 bg-green-50 border border-green-200 rounded-lg">
+            <Award className="w-6 h-6 text-green-700 shrink-0" />
+            <div className="flex-1">
+              <p className="text-sm font-semibold text-green-800">{t("certificateEarned")}</p>
+              <p className="text-xs text-green-700">
+                {t("certificateCode", { code: program.hubCertificate.verificationCode })}
+              </p>
+            </div>
+            {program.hubCertificate.pdfUrl && (
+              <a
+                href={program.hubCertificate.pdfUrl}
+                download
+                className="inline-flex items-center gap-2 px-4 py-2 bg-green-700 text-white rounded-lg text-sm font-medium hover:bg-green-800 transition-colors"
+              >
+                <Download className="w-4 h-4" />
+                {t("downloadCertificate")}
+              </a>
+            )}
+            <Link
+              href={`/verify/${program.hubCertificate.verificationCode}`}
+              className="inline-flex items-center gap-2 px-4 py-2 border border-green-300 text-green-800 rounded-lg text-sm font-medium hover:bg-green-100 transition-colors"
+            >
+              {t("verifyCertificate")}
+            </Link>
+          </div>
+        )}
       </div>
 
       <div className="space-y-4">

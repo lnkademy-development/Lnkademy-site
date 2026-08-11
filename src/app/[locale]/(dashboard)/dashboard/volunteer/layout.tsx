@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { getUserWithRoles, hasRole } from "@/lib/authorization";
-import { Sidebar } from "@/components/layout/sidebar";
+import { DashboardShell } from "@/components/layout/dashboard-shell";
 
 export default async function VolunteerLayout({ children }: { children: React.ReactNode }) {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -19,12 +19,5 @@ export default async function VolunteerLayout({ children }: { children: React.Re
 
   if (!isVolunteer) redirect("/dashboard");
 
-  return (
-    <div className="flex min-h-[calc(100vh-4rem)]">
-      <aside className="w-64 shrink-0 border-r border-border bg-surface hidden lg:block">
-        <Sidebar />
-      </aside>
-      <main className="flex-1 overflow-auto">{children}</main>
-    </div>
-  );
+  return <DashboardShell>{children}</DashboardShell>;
 }

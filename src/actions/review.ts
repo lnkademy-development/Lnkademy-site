@@ -6,9 +6,47 @@ import { db } from "@/lib/db";
 import { can, getUserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
-import { createReviewSchema, assignReviewersSchema } from "@/lib/validations/submission";
+import {
+  createReviewSchema,
+  assignReviewersSchema,
+  updateReviewConfigSchema,
+  reportReviewSchema,
+  resolveReviewReportSchema,
+} from "@/lib/validations/submission";
 
-// ─── Helpers ───────────────────────────────────────────
+// ─── Types & shared helpers ────────────────────────────
+
+export type RubricAnswer = number | "pass" | "fail" | string;
+
+export interface ReviewConfigView {
+  minReviews: number;
+  anonymous: boolean;
+  deadlineDays: number | null;
+  minFeedbackLength: number;
+  eligibility: "ANY_ENROLLED" | "CAPSTONE_SUBMITTED";
+}
+
+export interface CriterionView {
+  id: string;
+  title: string;
+  maxScore: number;
+  type: "NUMERIC" | "PASS_FAIL" | "TEXT";
+  required: boolean;
+}
+
+const DEFAULT_REVIEW_CONFIG: ReviewConfigView = {
+  minReviews: 3,
+  anonymous: false,
+  deadlineDays: null,
+  minFeedbackLength: 1,
+  eligibility: "ANY_ENROLLED",
+};
+
+async function requireSession() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  return { userId: session.user.id };
+}
 
 async function requireReviewerSession() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -17,6 +55,169 @@ async function requireReviewerSession() {
   if (!user) throw new Error("UNAUTHORIZED: User not found");
   if (!can(user, "review.create")) throw new Error("FORBIDDEN: Review access required");
   return { userId: session.user.id, user };
+}
+
+async function requireConfigManagerSession() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!can(user, "review.config.manage")) throw new Error("FORBIDDEN: Instructor/admin role required");
+  return { userId: session.user.id, user };
+}
+
+async function assertCourseControl(userId: string, courseId: string) {
+  const course = await db.course.findUnique({
+    where: { id: courseId },
+    select: { id: true, instructorId: true },
+  });
+  if (!course) throw new Error("NOT_FOUND: Course not found");
+  if (course.instructorId === userId) return;
+  const user = await getUserWithRoles(userId);
+  if (!user || !can(user, "admin.settings.edit")) {
+    throw new Error("FORBIDDEN: Must be course instructor or admin");
+  }
+}
+
+export async function getPeerReviewConfig(courseId: string): Promise<ReviewConfigView> {
+  const row = await db.peerReviewConfig.findUnique({ where: { courseId } });
+  if (!row) return DEFAULT_REVIEW_CONFIG;
+  return {
+    minReviews: row.minReviews,
+    anonymous: row.anonymous,
+    deadlineDays: row.deadlineDays,
+    minFeedbackLength: row.minFeedbackLength,
+    eligibility: row.eligibility,
+  };
+}
+
+async function getCriteria(courseId: string): Promise<CriterionView[]> {
+  const rows = await db.rubricCriterion.findMany({
+    where: { courseId },
+    orderBy: { sortOrder: "asc" },
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    maxScore: r.maxScore,
+    type: r.type,
+    required: r.required,
+  }));
+}
+
+interface ScoreResult {
+  totalScore: number;
+  maxPossible: number;
+  normalized: number;
+}
+
+function validateAnswers(criteria: CriterionView[], rubricScores: Record<string, RubricAnswer>): ScoreResult {
+  let totalScore = 0;
+  let maxPossible = 0;
+
+  for (const criterion of criteria) {
+    const answer = rubricScores[criterion.id];
+    switch (criterion.type) {
+      case "NUMERIC": {
+        if (typeof answer !== "number") {
+          throw new Error(`MISSING_SCORE: Criterion ${criterion.id} requires a numeric score`);
+        }
+        if (answer < 1 || answer > criterion.maxScore) {
+          throw new Error(
+            `INVALID_SCORE: Score for criterion ${criterion.id} must be between 1 and ${criterion.maxScore}`
+          );
+        }
+        totalScore += answer;
+        maxPossible += criterion.maxScore;
+        break;
+      }
+      case "PASS_FAIL": {
+        if (answer !== "pass" && answer !== "fail") {
+          throw new Error(`MISSING_SCORE: Criterion ${criterion.id} must be pass or fail`);
+        }
+        totalScore += answer === "pass" ? 1 : 0;
+        maxPossible += 1;
+        break;
+      }
+      case "TEXT": {
+        if (typeof answer !== "string" || answer.trim().length === 0) {
+          if (criterion.required) {
+            throw new Error(`MISSING_SCORE: Criterion ${criterion.id} requires a written answer`);
+          }
+          break;
+        }
+        break;
+      }
+    }
+  }
+
+  const validIds = new Set(criteria.map((c) => c.id));
+  for (const key of Object.keys(rubricScores)) {
+    if (!validIds.has(key)) {
+      throw new Error(`INVALID_SCORE: Unknown criterion ${key}`);
+    }
+  }
+
+  const normalized = maxPossible > 0 ? (totalScore / maxPossible) * 5 : 0;
+  return { totalScore, maxPossible, normalized };
+}
+
+// ─── Course Review Config ──────────────────────────────
+
+export async function getCourseReviewConfig(courseId: string) {
+  const { userId } = await requireConfigManagerSession();
+  await assertCourseControl(userId, courseId);
+  const config = await getPeerReviewConfig(courseId);
+  return { courseId, ...config };
+}
+
+export async function updateCourseReviewConfig(input: {
+  courseId: string;
+  minReviews: number;
+  anonymous: boolean;
+  deadlineDays: number | null;
+  minFeedbackLength: number;
+  eligibility: "ANY_ENROLLED" | "CAPSTONE_SUBMITTED";
+}) {
+  const { userId } = await requireConfigManagerSession();
+  const parsed = updateReviewConfigSchema.parse(input);
+  await assertCourseControl(userId, parsed.courseId);
+
+  const config = await db.peerReviewConfig.upsert({
+    where: { courseId: parsed.courseId },
+    update: {
+      minReviews: parsed.minReviews,
+      anonymous: parsed.anonymous,
+      deadlineDays: parsed.deadlineDays,
+      minFeedbackLength: parsed.minFeedbackLength,
+      eligibility: parsed.eligibility,
+    },
+    create: {
+      courseId: parsed.courseId,
+      minReviews: parsed.minReviews,
+      anonymous: parsed.anonymous,
+      deadlineDays: parsed.deadlineDays,
+      minFeedbackLength: parsed.minFeedbackLength,
+      eligibility: parsed.eligibility,
+    },
+  });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "review.config.update",
+    targetType: "PeerReviewConfig",
+    targetId: config.id,
+    details: {
+      courseId: parsed.courseId,
+      minReviews: parsed.minReviews,
+      anonymous: parsed.anonymous,
+      deadlineDays: parsed.deadlineDays,
+      minFeedbackLength: parsed.minFeedbackLength,
+      eligibility: parsed.eligibility,
+    },
+  });
+
+  return { ...parsed };
 }
 
 // ─── Assign Reviewers ─────────────────────────────────
@@ -45,6 +246,17 @@ export async function assignReviewers(input: { submissionId: string; reviewerIds
     if (!isAdmin) throw new Error("FORBIDDEN: Must be course instructor or admin");
   }
 
+  const config = await getPeerReviewConfig(submission.courseId);
+  const deadline = config.deadlineDays
+    ? new Date(Date.now() + config.deadlineDays * 24 * 60 * 60 * 1000)
+    : null;
+
+  const reviewerOwnSubmissions = await db.projectSubmission.findMany({
+    where: { courseId: submission.courseId },
+    select: { userId: true },
+  });
+  const capstoneSubmittedIds = new Set(reviewerOwnSubmissions.map((s) => s.userId));
+
   for (const reviewerId of parsed.reviewerIds) {
     if (reviewerId === submission.userId) {
       throw new Error("FORBIDDEN: Cannot assign submission author as reviewer");
@@ -57,29 +269,53 @@ export async function assignReviewers(input: { submissionId: string; reviewerIds
     if (!reviewerEnrollment || (reviewerEnrollment.status !== "ACTIVE" && reviewerEnrollment.status !== "COMPLETED")) {
       throw new Error(`FORBIDDEN: Reviewer ${reviewerId} is not enrolled in the course`);
     }
+
+    if (config.eligibility === "CAPSTONE_SUBMITTED" && !capstoneSubmittedIds.has(reviewerId)) {
+      throw new Error(`FORBIDDEN: Reviewer ${reviewerId} must have submitted their own capstone`);
+    }
   }
 
-  const existingReviewers = await db.peerReview.findMany({
-    where: { submissionId: parsed.submissionId },
-    select: { reviewerId: true },
-  });
-  const existingIds = new Set(existingReviewers.map((r) => r.reviewerId));
+  const [existingReviews, existingAssignments] = await Promise.all([
+    db.peerReview.findMany({
+      where: { submissionId: parsed.submissionId },
+      select: { reviewerId: true },
+    }),
+    db.peerReviewAssignment.findMany({
+      where: { submissionId: parsed.submissionId },
+      select: { reviewerId: true },
+    }),
+  ]);
+  const excluded = new Set([
+    ...existingReviews.map((r) => r.reviewerId),
+    ...existingAssignments.map((a) => a.reviewerId),
+  ]);
 
-  const newReviewerIds = parsed.reviewerIds.filter((id) => !existingIds.has(id));
+  const newReviewerIds = parsed.reviewerIds.filter((id) => !excluded.has(id));
 
-  await db.projectSubmission.update({
-    where: { id: parsed.submissionId },
-    data: { status: "UNDER_REVIEW" },
-  });
-
-  for (const reviewerId of newReviewerIds) {
-    await createNotification({
-      userId: reviewerId,
-      type: "peer_review_assigned",
-      title: "Peer Review Assigned",
-      body: `You've been assigned to review a project submission for "${course?.title}".`,
-      link: `/courses/${course?.slug}`,
+  if (newReviewerIds.length > 0) {
+    await db.projectSubmission.update({
+      where: { id: parsed.submissionId },
+      data: { status: "UNDER_REVIEW" },
     });
+
+    await db.peerReviewAssignment.createMany({
+      data: newReviewerIds.map((reviewerId) => ({
+        submissionId: parsed.submissionId,
+        reviewerId,
+        dueAt: deadline,
+      })),
+      skipDuplicates: true,
+    });
+
+    for (const reviewerId of newReviewerIds) {
+      await createNotification({
+        userId: reviewerId,
+        type: "peer_review_assigned",
+        title: "Peer Review Assigned",
+        body: `You've been assigned to review a project submission for "${course?.title}".`,
+        link: `/courses/${course?.slug}`,
+      });
+    }
   }
 
   await createAuditLog({
@@ -87,7 +323,7 @@ export async function assignReviewers(input: { submissionId: string; reviewerIds
     action: "review.assign",
     targetType: "ProjectSubmission",
     targetId: submission.id,
-    details: { reviewerIds: newReviewerIds, courseId: submission.courseId },
+    details: { reviewerIds: newReviewerIds, courseId: submission.courseId, deadline: deadline?.toISOString() ?? null },
   });
 
   return { assigned: newReviewerIds.length };
@@ -97,7 +333,7 @@ export async function assignReviewers(input: { submissionId: string; reviewerIds
 
 export async function createReview(input: {
   submissionId: string;
-  rubricScores: Record<string, number>;
+  rubricScores: Record<string, RubricAnswer>;
   feedback: string;
 }) {
   const { userId } = await requireReviewerSession();
@@ -121,6 +357,28 @@ export async function createReview(input: {
     throw new Error("FORBIDDEN: Must be enrolled in the course");
   }
 
+  const config = await getPeerReviewConfig(submission.courseId);
+
+  if (config.eligibility === "CAPSTONE_SUBMITTED") {
+    const ownSubmission = await db.projectSubmission.findFirst({
+      where: { userId, courseId: submission.courseId },
+      select: { id: true },
+    });
+    if (!ownSubmission) {
+      throw new Error("FORBIDDEN: You must submit your own capstone before reviewing others");
+    }
+  }
+
+  if (config.deadlineDays) {
+    const assignment = await db.peerReviewAssignment.findUnique({
+      where: { submissionId_reviewerId: { submissionId: parsed.submissionId, reviewerId: userId } },
+      select: { dueAt: true },
+    });
+    if (assignment?.dueAt && assignment.dueAt < new Date()) {
+      throw new Error("DEADLINE_PASSED: This review assignment is past its deadline");
+    }
+  }
+
   const existingReview = await db.peerReview.findUnique({
     where: { submissionId_reviewerId: { submissionId: parsed.submissionId, reviewerId: userId } },
     select: { id: true },
@@ -129,35 +387,22 @@ export async function createReview(input: {
     throw new Error("CONFLICT: You have already reviewed this submission");
   }
 
-  const rubric = await db.rubricCriterion.findMany({
-    where: { courseId: submission.courseId },
-    select: { id: true, maxScore: true },
-  });
-
-  let totalScore = 0;
-  let maxPossible = 0;
-
-  for (const criterion of rubric) {
-    const score = parsed.rubricScores[criterion.id];
-    if (score === undefined) {
-      throw new Error(`MISSING_SCORE: Rubric criterion ${criterion.id} not scored`);
-    }
-    if (score < 1 || score > criterion.maxScore) {
-      throw new Error(`INVALID_SCORE: Score for criterion ${criterion.id} must be between 1 and ${criterion.maxScore}`);
-    }
-    totalScore += score;
-    maxPossible += criterion.maxScore;
+  if (parsed.feedback.trim().length < config.minFeedbackLength) {
+    throw new Error(
+      `INVALID_FEEDBACK: Feedback must be at least ${config.minFeedbackLength} characters`
+    );
   }
 
-  const normalizedScore = maxPossible > 0 ? (totalScore / maxPossible) * 5 : 0;
+  const criteria = await getCriteria(submission.courseId);
+  const { normalized } = validateAnswers(criteria, parsed.rubricScores);
 
   const review = await db.peerReview.create({
     data: {
       submissionId: parsed.submissionId,
       reviewerId: userId,
-      rubricScores: parsed.rubricScores,
+      rubricScores: parsed.rubricScores as object,
       feedback: parsed.feedback,
-      score: normalizedScore,
+      score: normalized,
     },
     include: {
       reviewer: { select: { id: true, name: true, username: true } },
@@ -186,10 +431,10 @@ export async function createReview(input: {
     action: "review.create",
     targetType: "PeerReview",
     targetId: review.id,
-    details: { submissionId: parsed.submissionId, courseId: submission.courseId, score: normalizedScore },
+    details: { submissionId: parsed.submissionId, courseId: submission.courseId, score: normalized },
   });
 
-  if (allReviews >= 3) {
+  if (allReviews >= config.minReviews) {
     await db.projectSubmission.update({
       where: { id: parsed.submissionId },
       data: { status: "REVIEWED" },
@@ -202,14 +447,584 @@ export async function createReview(input: {
 // ─── Get Reviews for Submission ────────────────────────
 
 export async function getReviews(submissionId: string) {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const { userId } = await requireSession();
 
-  return db.peerReview.findMany({
+  const submission = await db.projectSubmission.findUnique({
+    where: { id: submissionId },
+    select: { courseId: true, userId: true },
+  });
+  if (!submission) throw new Error("NOT_FOUND: Submission not found");
+
+  const config = await getPeerReviewConfig(submission.courseId);
+  const isAuthor = submission.userId === userId;
+  const user = await getUserWithRoles(userId);
+  const canSeeNames = user
+    ? can(user, "review.config.manage") && can(user, "rubric.manage")
+    : false;
+  const hideNames = config.anonymous && !canSeeNames;
+
+  const reviews = await db.peerReview.findMany({
     where: { submissionId },
     orderBy: { createdAt: "desc" },
     include: {
       reviewer: { select: { id: true, name: true, username: true } },
     },
   });
+
+  if (hideNames) {
+    return reviews.map((r) => ({ ...r, reviewer: { id: r.reviewerId, name: null, username: null } }));
+  }
+  void isAuthor;
+  return reviews;
+}
+
+// ─── Review Reporting ──────────────────────────────────
+
+export async function reportReview(input: { reviewId: string; reason: string }) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!can(user, "review.report")) throw new Error("FORBIDDEN: Review access required");
+
+  const parsed = reportReviewSchema.parse(input);
+
+  const review = await db.peerReview.findUnique({
+    where: { id: parsed.reviewId },
+    select: {
+      id: true,
+      submissionId: true,
+      reviewerId: true,
+      reported: true,
+      reportResolved: true,
+      submission: { select: { userId: true, courseId: true, title: true } },
+    },
+  });
+  if (!review) throw new Error("NOT_FOUND: Review not found");
+
+  if (review.submission.userId !== session.user.id) {
+    throw new Error("FORBIDDEN: Only the submission author can report a review");
+  }
+  if (review.reported && !review.reportResolved) {
+    throw new Error("CONFLICT: This review has already been reported");
+  }
+
+  const updated = await db.peerReview.update({
+    where: { id: parsed.reviewId },
+    data: {
+      reported: true,
+      reportReason: parsed.reason,
+      reportedAt: new Date(),
+      reportResolved: false,
+    },
+  });
+
+  const course = await db.course.findUnique({
+    where: { id: review.submission.courseId },
+    select: { instructorId: true, title: true },
+  });
+
+  if (course?.instructorId) {
+    await createNotification({
+      userId: course.instructorId,
+      type: "peer_review_reported",
+      title: "Peer Review Reported",
+      body: `A student reported a review on "${review.submission.title}" in "${course.title}".`,
+      link: `/dashboard/instructor/courses/${review.submission.courseId}/reviews`,
+    });
+  }
+
+  await createAuditLog({
+    actorUserId: session.user.id,
+    action: "review.report",
+    targetType: "PeerReview",
+    targetId: parsed.reviewId,
+    details: {
+      submissionId: review.submissionId,
+      courseId: review.submission.courseId,
+      reviewerId: review.reviewerId,
+    },
+  });
+
+  return { reported: updated.reported, reportResolved: updated.reportResolved };
+}
+
+export async function getReportedReviews(courseId?: string) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!can(user, "review.report.resolve")) throw new Error("FORBIDDEN: Instructor/admin role required");
+
+  if (courseId) {
+    await assertCourseControl(session.user.id, courseId);
+  } else {
+    const isAdmin = can(user, "admin.settings.edit");
+    if (!isAdmin) throw new Error("FORBIDDEN: Admin role required");
+  }
+
+  const where = {
+    reported: true,
+    reportResolved: false,
+    ...(courseId ? { submission: { courseId } } : {}),
+  };
+
+  return db.peerReview.findMany({
+    where,
+    orderBy: { reportedAt: "desc" },
+    include: {
+      reviewer: { select: { id: true, name: true, username: true } },
+      submission: {
+        select: {
+          id: true,
+          title: true,
+          courseId: true,
+          userId: true,
+          course: { select: { id: true, title: true, slug: true } },
+        },
+      },
+    },
+  });
+}
+
+export async function resolveReviewReport(input: { reviewId: string }) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!can(user, "review.report.resolve")) throw new Error("FORBIDDEN: Instructor/admin role required");
+
+  const parsed = resolveReviewReportSchema.parse(input);
+
+  const review = await db.peerReview.findUnique({
+    where: { id: parsed.reviewId },
+    select: {
+      id: true,
+      reported: true,
+      reportResolved: true,
+      submission: { select: { courseId: true } },
+    },
+  });
+  if (!review) throw new Error("NOT_FOUND: Review not found");
+
+  await assertCourseControl(session.user.id, review.submission.courseId);
+  if (!review.reported || review.reportResolved) {
+    throw new Error("CONFLICT: Review has no open report");
+  }
+
+  await db.peerReview.update({
+    where: { id: parsed.reviewId },
+    data: { reportResolved: true },
+  });
+
+  await createAuditLog({
+    actorUserId: session.user.id,
+    action: "review.report.resolve",
+    targetType: "PeerReview",
+    targetId: parsed.reviewId,
+    details: { courseId: review.submission.courseId },
+  });
+
+  return { resolved: true };
+}
+
+// ─── Student Review Hub ────────────────────────────────
+
+export interface ReviewHubPendingItem {
+  id: string;
+  title: string;
+  submittedAt: Date;
+  courseId: string;
+  courseTitle: string;
+  courseSlug: string;
+  authorName: string;
+  reviewCount: number;
+  minReviews: number;
+  deadlineDays: number | null;
+  rubricCount: number;
+}
+
+export interface ReviewHubMySubmission {
+  id: string;
+  title: string;
+  submittedAt: Date;
+  status: string;
+  courseId: string;
+  courseTitle: string;
+  courseSlug: string;
+  reviewCount: number;
+  minReviews: number;
+  averageScore: number | null;
+}
+
+export interface ReviewHubCourse {
+  id: string;
+  title: string;
+  slug: string;
+  hasSubmission: boolean;
+}
+
+export async function getMyReviewHub() {
+  const { userId } = await requireReviewerSession();
+
+  const courseIds = (
+    await db.enrollment.findMany({
+      where: { userId, status: "ACTIVE" },
+      select: { courseId: true },
+    })
+  ).map((e) => e.courseId);
+
+  if (courseIds.length === 0) {
+    return { pending: [], mySubmissions: [], courses: [] };
+  }
+
+  const [pendingSubmissions, mySubmissions, rubricCounts, configs, myOwnSubmissions, myAssignments] =
+    await Promise.all([
+      db.projectSubmission.findMany({
+        where: {
+          courseId: { in: courseIds },
+          status: { in: ["SUBMITTED", "UNDER_REVIEW"] },
+        },
+        select: {
+          id: true,
+          title: true,
+          submittedAt: true,
+          courseId: true,
+          userId: true,
+          course: { select: { title: true, slug: true } },
+          user: { select: { name: true } },
+          reviews: { select: { reviewerId: true } },
+        },
+        orderBy: { submittedAt: "desc" },
+      }),
+      db.projectSubmission.findMany({
+        where: { userId, courseId: { in: courseIds } },
+        select: {
+          id: true,
+          title: true,
+          submittedAt: true,
+          status: true,
+          courseId: true,
+          course: { select: { id: true, title: true, slug: true } },
+          reviews: { select: { score: true } },
+        },
+        orderBy: { submittedAt: "desc" },
+      }),
+      db.rubricCriterion.groupBy({
+        by: ["courseId"],
+        _count: { _all: true },
+      }),
+      db.peerReviewConfig.findMany({
+        where: { courseId: { in: courseIds } },
+        select: { courseId: true, minReviews: true, anonymous: true, deadlineDays: true, eligibility: true },
+      }),
+      db.projectSubmission.findMany({
+        where: { userId, courseId: { in: courseIds } },
+        select: { courseId: true },
+      }),
+      db.peerReviewAssignment.findMany({
+        where: {
+          reviewerId: userId,
+          submission: { courseId: { in: courseIds } },
+        },
+        select: { submissionId: true, dueAt: true },
+      }),
+    ]);
+
+  const configByCourse = new Map(
+    configs.map((c) => [
+      c.courseId,
+      { minReviews: c.minReviews, anonymous: c.anonymous, deadlineDays: c.deadlineDays, eligibility: c.eligibility },
+    ])
+  );
+
+  const rubricCountByCourse = new Map(rubricCounts.map((r) => [r.courseId, r._count._all]));
+  const capstoneSubmittedCourseIds = new Set(myOwnSubmissions.map((s) => s.courseId));
+  const assignmentDueBy = new Map(myAssignments.map((a) => [a.submissionId, a.dueAt]));
+
+  const now = new Date();
+
+  const pending = pendingSubmissions
+    .filter((s) => {
+      const config = configByCourse.get(s.courseId) ?? {
+        minReviews: 3,
+        anonymous: false,
+        deadlineDays: null,
+        eligibility: "ANY_ENROLLED",
+      };
+      if (s.user.name === undefined || s.userId === userId) return false;
+      if (s.reviews.length >= config.minReviews) return false;
+      if (s.reviews.some((r) => r.reviewerId === userId)) return false;
+      if (config.eligibility === "CAPSTONE_SUBMITTED" && !capstoneSubmittedCourseIds.has(s.courseId)) return false;
+      const dueAt = assignmentDueBy.get(s.id);
+      if (config.deadlineDays && dueAt && dueAt < now) return false;
+      return true;
+    })
+    .map((s) => {
+      const config = configByCourse.get(s.courseId) ?? {
+        minReviews: 3,
+        anonymous: false,
+        deadlineDays: null,
+        eligibility: "ANY_ENROLLED",
+      };
+      return {
+        id: s.id,
+        title: s.title,
+        submittedAt: s.submittedAt,
+        courseId: s.courseId,
+        courseTitle: s.course.title,
+        courseSlug: s.course.slug,
+        authorName: s.user.name as string,
+        reviewCount: s.reviews.length,
+        minReviews: config.minReviews,
+        deadlineDays: config.deadlineDays,
+        rubricCount: rubricCountByCourse.get(s.courseId) ?? 0,
+      };
+    });
+
+  const mySubmissionsView = mySubmissions.map((s) => {
+    const scores = s.reviews.map((r) => r.score);
+    const config = configByCourse.get(s.courseId) ?? { minReviews: 3, anonymous: false, deadlineDays: null, eligibility: "ANY_ENROLLED" };
+    return {
+      id: s.id,
+      title: s.title,
+      submittedAt: s.submittedAt,
+      status: s.status,
+      courseId: s.course.id,
+      courseTitle: s.course.title,
+      courseSlug: s.course.slug,
+      reviewCount: s.reviews.length,
+      minReviews: config.minReviews,
+      averageScore:
+        scores.length > 0
+          ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 100) / 100
+          : null,
+    };
+  });
+
+  const courses = await db.course.findMany({
+    where: { id: { in: courseIds }, status: "PUBLISHED" },
+    select: { id: true, title: true, slug: true },
+    orderBy: { title: "asc" },
+  });
+
+  const submittedCourseIds = new Set(mySubmissions.map((s) => s.courseId));
+  const enrollableCourses = courses.map((c) => ({
+    id: c.id,
+    title: c.title,
+    slug: c.slug,
+    hasSubmission: submittedCourseIds.has(c.id),
+  }));
+
+  return { pending, mySubmissions: mySubmissionsView, courses: enrollableCourses };
+}
+
+// ─── Reviewer Candidates ───────────────────────────────
+
+export interface ReviewerCandidate {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export async function getReviewerCandidates(submissionId: string): Promise<ReviewerCandidate[]> {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!can(user, "rubric.manage")) throw new Error("FORBIDDEN: Instructor/admin role required");
+
+  const submission = await db.projectSubmission.findUnique({
+    where: { id: submissionId },
+    select: { id: true, courseId: true, userId: true },
+  });
+  if (!submission) throw new Error("NOT_FOUND: Submission not found");
+
+  const course = await db.course.findUnique({
+    where: { id: submission.courseId },
+    select: { instructorId: true },
+  });
+  if (course?.instructorId !== session.user.id && !can(user, "admin.settings.edit")) {
+    throw new Error("FORBIDDEN: Must be course instructor or admin");
+  }
+
+  const [already, assignments, config] = await Promise.all([
+    db.peerReview.findMany({ where: { submissionId }, select: { reviewerId: true } }),
+    db.peerReviewAssignment.findMany({ where: { submissionId }, select: { reviewerId: true } }),
+    getPeerReviewConfig(submission.courseId),
+  ]);
+  const excludedIds = new Set([
+    submission.userId,
+    ...already.map((r) => r.reviewerId),
+    ...assignments.map((a) => a.reviewerId),
+  ]);
+
+  const enrolled = await db.enrollment.findMany({
+    where: {
+      courseId: submission.courseId,
+      status: { in: ["ACTIVE", "COMPLETED"] },
+    },
+    select: {
+      user: { select: { id: true, name: true, email: true } },
+    },
+  });
+
+  let candidates = enrolled.filter((e) => !excludedIds.has(e.user.id));
+
+  if (config.eligibility === "CAPSTONE_SUBMITTED") {
+    const withSubmissions = await db.projectSubmission.findMany({
+      where: { courseId: submission.courseId },
+      select: { userId: true },
+    });
+    const submittedIds = new Set(withSubmissions.map((s) => s.userId));
+    candidates = candidates.filter((e) => submittedIds.has(e.user.id));
+  }
+
+  return candidates
+    .map((e) => ({
+      id: e.user.id,
+      name: e.user.name,
+      email: e.user.email,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// ─── Review Page Data (student writes a review) ────────
+
+export interface ReviewPageSubmissionView {
+  submissionId: string;
+  title: string;
+  description: string;
+  submissionUrl: string;
+  status: string;
+  course: { title: string; slug: string };
+  author: { name: string };
+}
+
+export async function getReviewPageData(submissionId: string) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!can(user, "review.create")) throw new Error("FORBIDDEN: Review access required");
+
+  const submission = await db.projectSubmission.findUnique({
+    where: { id: submissionId },
+    select: {
+      id: true,
+      title: true,
+      description: true,
+      submissionUrl: true,
+      status: true,
+      userId: true,
+      courseId: true,
+      course: { select: { title: true, slug: true } },
+      user: { select: { name: true } },
+    },
+  });
+  if (!submission) throw new Error("NOT_FOUND: Submission not found");
+
+  const isAuthor = submission.userId === session.user.id;
+  const isInstructor = submission.course.slug !== "" && user
+    ? can(user, "rubric.manage") &&
+      (await db.course.findUnique({ where: { id: submission.courseId }, select: { instructorId: true } }))
+        ?.instructorId === session.user.id
+    : false;
+
+  const enrollment = await db.enrollment.findUnique({
+    where: { userId_courseId: { userId: session.user.id, courseId: submission.courseId } },
+    select: { id: true, status: true },
+  });
+
+  const [criteria, config, assignment, ownSubmission] = await Promise.all([
+    getCriteria(submission.courseId),
+    getPeerReviewConfig(submission.courseId),
+    db.peerReviewAssignment.findUnique({
+      where: {
+        submissionId_reviewerId: { submissionId, reviewerId: session.user.id },
+      },
+      select: { dueAt: true },
+    }),
+    db.projectSubmission.findFirst({
+      where: { userId: session.user.id, courseId: submission.courseId },
+      select: { id: true },
+    }),
+  ]);
+
+  const existingReview = await db.peerReview.findUnique({
+    where: { submissionId_reviewerId: { submissionId, reviewerId: session.user.id } },
+    select: { feedback: true, score: true, rubricScores: true, createdAt: true },
+  });
+
+  const deadlinePassed = Boolean(
+    config.deadlineDays && assignment?.dueAt && assignment.dueAt < new Date()
+  );
+  const eligibleForReview =
+    config.eligibility !== "CAPSTONE_SUBMITTED" || Boolean(ownSubmission);
+
+  const canReview =
+    !isAuthor &&
+    (enrollment?.status === "ACTIVE" || enrollment?.status === "COMPLETED") &&
+    !existingReview &&
+    !deadlinePassed &&
+    eligibleForReview &&
+    (submission.status === "SUBMITTED" || submission.status === "UNDER_REVIEW");
+
+  const hideReviewerNames = config.anonymous && !isInstructor;
+
+  return {
+    submission: {
+      submissionId: submission.id,
+      title: submission.title,
+      description: submission.description,
+      submissionUrl: submission.submissionUrl,
+      status: submission.status,
+      course: submission.course,
+      author: submission.user,
+    } satisfies ReviewPageSubmissionView,
+    isAuthor,
+    rubricCriteria: criteria.map((c) => ({
+      id: c.id,
+      title: c.title,
+      maxScore: c.maxScore,
+      type: c.type,
+      required: c.required,
+    })),
+    config,
+    canReview,
+    deadlinePassed,
+    existingReview: existingReview
+      ? {
+          feedback: existingReview.feedback,
+          score: existingReview.score,
+          rubricScores: existingReview.rubricScores as Record<string, RubricAnswer>,
+          createdAt: existingReview.createdAt,
+        }
+      : null,
+    reviews: (
+      await db.peerReview.findMany({
+        where: { submissionId },
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          reviewerId: true,
+          feedback: true,
+          score: true,
+          reported: true,
+          reportResolved: true,
+          createdAt: true,
+          reviewer: { select: { name: true } },
+        },
+      })
+    ).map((r) => ({
+      id: r.id,
+      reviewerId: r.reviewerId,
+      feedback: r.feedback,
+      score: r.score,
+      reported: r.reported,
+      reportResolved: r.reportResolved,
+      createdAt: r.createdAt,
+      reviewer: { name: hideReviewerNames ? null : r.reviewer.name },
+    })),
+  };
 }

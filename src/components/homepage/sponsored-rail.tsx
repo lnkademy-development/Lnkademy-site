@@ -33,7 +33,7 @@ export function SponsoredRail({
         <div className="flex items-center gap-2 mb-6">
           <Megaphone className="w-5 h-5 text-accent" />
           <h2 className="text-2xl font-bold text-text">
-            {sectionTitle ?? t('homepage.sponsoredTitle')}
+            {sectionTitle || t('homepage.sponsoredTitle')}
           </h2>
           <span className="px-2 py-0.5 text-xs font-medium bg-accent/10 text-accent rounded">
             {t('homepage.adLabel')}

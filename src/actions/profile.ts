@@ -187,11 +187,9 @@ export interface StudentProfileData {
     id: string;
     verificationCode: string;
     issuedAt: Date;
-    course: {
-      title: string;
-      slug: string;
-      instructor: { name: string };
-    };
+    kind: "course" | "volunteer" | "hub";
+    title: string;
+    detail: string | null;
   }[];
 }
 
@@ -217,23 +215,68 @@ export async function getStudentProfile(username: string): Promise<StudentProfil
     notFound();
   }
 
-  // Fetch verified certificates (only COMPLETED courses that have a certificate)
-  const certificates = await db.certificate.findMany({
-    where: { userId: user.id },
-    orderBy: { issuedAt: "desc" },
-    select: {
-      id: true,
-      verificationCode: true,
-      issuedAt: true,
-      course: {
-        select: {
-          title: true,
-          slug: true,
-          instructor: { select: { name: true } },
-        },
+  // Fetch verified certificates: course completion, volunteer service, and
+  // Instructor Hub program completion — all verifiable at /verify/[code].
+  const [courseCerts, volunteerCerts, hubCerts] = await Promise.all([
+    db.certificate.findMany({
+      where: { userId: user.id },
+      orderBy: { issuedAt: "desc" },
+      select: {
+        id: true,
+        verificationCode: true,
+        issuedAt: true,
+        course: { select: { title: true, slug: true, instructor: { select: { name: true } } } },
       },
-    },
-  });
+    }),
+    db.volunteerCertificate.findMany({
+      where: { userId: user.id },
+      orderBy: { issuedAt: "desc" },
+      select: {
+        id: true,
+        verificationCode: true,
+        issuedAt: true,
+        title: true,
+        committee: { select: { name: true } },
+      },
+    }),
+    db.hubCertificate.findMany({
+      where: { userId: user.id },
+      orderBy: { issuedAt: "desc" },
+      select: {
+        id: true,
+        verificationCode: true,
+        issuedAt: true,
+        program: { select: { title: true } },
+      },
+    }),
+  ]);
+
+  const certificates: StudentProfileData["certificates"] = [
+    ...courseCerts.map((c) => ({
+      id: c.id,
+      verificationCode: c.verificationCode,
+      issuedAt: c.issuedAt,
+      kind: "course" as const,
+      title: c.course.title,
+      detail: c.course.instructor.name,
+    })),
+    ...volunteerCerts.map((c) => ({
+      id: c.id,
+      verificationCode: c.verificationCode,
+      issuedAt: c.issuedAt,
+      kind: "volunteer" as const,
+      title: c.title,
+      detail: c.committee.name,
+    })),
+    ...hubCerts.map((c) => ({
+      id: c.id,
+      verificationCode: c.verificationCode,
+      issuedAt: c.issuedAt,
+      kind: "hub" as const,
+      title: c.program.title,
+      detail: null,
+    })),
+  ].sort((a, b) => b.issuedAt.getTime() - a.issuedAt.getTime());
 
   return {
     user: {

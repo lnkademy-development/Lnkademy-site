@@ -20,6 +20,7 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
   const [state, setState] = useState<ButtonState>("loading");
   const [error, setError] = useState<string>("");
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [bundleOnlyDiplomaSlug, setBundleOnlyDiplomaSlug] = useState<string | null>(null);
 
   useEffect(() => {
     if (!session) {
@@ -102,8 +103,18 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
 
   if (state === "error") {
     return (
-      <div className="w-full py-3 px-4 bg-error/10 text-error rounded-lg font-semibold text-center border border-error/30 text-sm">
-        {error}
+      <div className="space-y-2">
+        <div className="w-full py-3 px-4 bg-error/10 text-error rounded-lg font-semibold text-center border border-error/30 text-sm">
+          {error}
+        </div>
+        {bundleOnlyDiplomaSlug && (
+          <Link
+            href={`/diplomas/${bundleOnlyDiplomaSlug}`}
+            className="block w-full py-2 px-4 bg-primary text-white rounded-lg font-medium text-center text-sm hover:bg-primary-light transition-colors"
+          >
+            {t('diploma.viewDiplomaShortCta')}
+          </Link>
+        )}
       </div>
     );
   }
@@ -126,6 +137,13 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
       if (msg.includes("INSUFFICIENT_BALANCE")) {
         setState("insufficient_balance");
       } else {
+        const match = msg.match(/^BUNDLE_ONLY:([^:]+):/);
+        if (match) {
+          setBundleOnlyDiplomaSlug(match[1]);
+          msg = msg.slice(match[0].length);
+        } else {
+          setBundleOnlyDiplomaSlug(null);
+        }
         setError(msg);
         setState("error");
       }

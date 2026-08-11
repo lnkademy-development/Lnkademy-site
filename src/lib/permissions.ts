@@ -55,6 +55,7 @@ export type Action =
   | "admin.committee.manage"
   | "admin.badges.manage"
   | "admin.sitePages.manage"
+  | "certificate.template.manage"
   // Volunteer
   | "volunteer.task.create"
   | "volunteer.task.assign"
@@ -79,6 +80,8 @@ export type Action =
   | "certificate.issue"
   | "certificate.view.own"
   | "certificate.verify"
+  | "certificate.hub.issue"
+  | "certificate.hub.view.own"
   // Discussion
   | "discussion.message.create"
   | "discussion.message.pin"
@@ -88,6 +91,9 @@ export type Action =
   | "submission.view"
   | "review.create"
   | "review.view"
+  | "review.report"
+  | "review.config.manage"
+  | "review.report.resolve"
   | "rubric.manage"
   // Learning
   | "lesson.read"
@@ -189,6 +195,7 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
   "admin.committee.manage": { roles: ["HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
   "admin.badges.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
   "admin.sitePages.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "certificate.template.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
 
   "volunteer.task.create": { roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
   "volunteer.task.assign": { roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"], requireScope: "COMMITTEE" },
@@ -213,6 +220,8 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
   "certificate.issue": { roles: ["STUDENT"] },
   "certificate.view.own": { roles: ["STUDENT", "INSTRUCTOR", "ADMIN", "SUPER_ADMIN"] },
   "certificate.verify": { roles: ["STUDENT", "INSTRUCTOR", "ADMIN", "SUPER_ADMIN"] },
+  "certificate.hub.issue": { roles: ["INSTRUCTOR"] },
+  "certificate.hub.view.own": { roles: ["INSTRUCTOR", "ADMIN", "SUPER_ADMIN"] },
 
   "discussion.message.create": { roles: ["STUDENT", "INSTRUCTOR", "INSTRUCTOR_ASSOCIATE", "VOLUNTEER", "ADMIN", "SUPER_ADMIN"] },
   "discussion.message.pin": { roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE", "ADMIN", "SUPER_ADMIN"] },
@@ -222,6 +231,9 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
   "submission.view": { roles: ["STUDENT", "INSTRUCTOR", "INSTRUCTOR_ASSOCIATE", "ADMIN", "SUPER_ADMIN"] },
   "review.create": { roles: ["STUDENT", "INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
   "review.view": { roles: ["STUDENT", "INSTRUCTOR", "INSTRUCTOR_ASSOCIATE", "ADMIN", "SUPER_ADMIN"] },
+  "review.report": { roles: ["STUDENT"] },
+  "review.config.manage": { roles: ["INSTRUCTOR", "ADMIN", "SUPER_ADMIN"] },
+  "review.report.resolve": { roles: ["INSTRUCTOR", "ADMIN", "SUPER_ADMIN"] },
   "rubric.manage": { roles: ["INSTRUCTOR", "ADMIN", "SUPER_ADMIN"] },
 
   "lesson.read": { roles: ["STUDENT", "INSTRUCTOR", "INSTRUCTOR_ASSOCIATE", "ADMIN", "SUPER_ADMIN"] },
@@ -289,7 +301,9 @@ export const ADMIN_PAGES: AdminPage[] = [
   { href: "/dashboard/admin/committees", label: "Committees", actions: ["admin.committee.manage"] },
   { href: "/dashboard/admin/direct-credit", label: "Wallet Funding", actions: ["wallet.credit.admin"] },
   { href: "/dashboard/admin/badges", label: "Instructor Badges", actions: ["admin.badges.manage"] },
+  { href: "/dashboard/admin/certificate-templates", label: "Certificate Templates", actions: ["certificate.template.manage"] },
   { href: "/dashboard/admin/site-pages", label: "Site Pages", actions: ["admin.sitePages.manage"] },
+  { href: "/dashboard/admin/dynamic-forms", label: "Dynamic Forms", actions: ["admin.sitePages.manage"] },
   { href: "/dashboard/admin/footer-editor", label: "Footer Editor", actions: ["admin.sitePages.manage"] },
   { href: "/dashboard/admin/nav-config", label: "Navigation", actions: ["admin.sitePages.manage"] },
   { href: "/dashboard/admin/newsletter", label: "Newsletter", actions: ["admin.sitePages.manage"] },
@@ -297,6 +311,7 @@ export const ADMIN_PAGES: AdminPage[] = [
   { href: "/dashboard/admin/advertising-purchases", label: "Advertising Purchases", actions: ["advertising.purchase.approve"] },
   { href: "/dashboard/admin/settings", label: "Settings", actions: ["admin.audit.view"] },
   { href: "/dashboard/admin/enrollments", label: "Enrollments", actions: ["admin.users.manage"] },
+  { href: "/dashboard/admin/reported-reviews", label: "Reported Peer Reviews", actions: ["review.report.resolve"] },
 ];
 
 // Core operational admin pages guaranteed to any ADMIN by virtue of the role,
@@ -313,6 +328,7 @@ export const ADMIN_DEFAULT_PAGES: string[] = [
   "/dashboard/admin/payouts",
   "/dashboard/admin/promo-codes",
   "/dashboard/admin/advertising-purchases",
+  "/dashboard/admin/reported-reviews",
 ];
 
 export function isSuperAdmin(user: UserWithRoles | null): boolean {

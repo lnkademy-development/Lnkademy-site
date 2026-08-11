@@ -13,6 +13,12 @@ import {
 import { createTaskSchema } from "@/lib/validations/volunteer";
 import crypto from "crypto";
 import { hashPassword } from "@better-auth/utils/password";
+import { storage } from "@/lib/storage";
+import { certificatePdfBuffer } from "@/lib/certificates/pdf";
+import {
+  resolveCertificateTemplate,
+  certificateVerifyUrl,
+} from "@/lib/certificates/templates";
 
 async function requireAuth() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -611,6 +617,7 @@ export async function issueVolunteerCertificate(input: { volunteerProfileId: str
   const verificationCode = generateVerificationCode();
   const points = profile.pointsLedger[0]?.balanceAfter ?? 0;
 
+  const template = await resolveCertificateTemplate("VOLUNTEER");
   const certificate = await db.volunteerCertificate.create({
     data: {
       userId: profile.userId,
@@ -620,7 +627,43 @@ export async function issueVolunteerCertificate(input: { volunteerProfileId: str
       verificationCode,
       title: parsed.title,
       message: parsed.message,
+      certificateTemplateId: template.id ?? null,
     },
+  });
+
+  const pdfKey = `certificates/volunteer/${certificate.id}.pdf`;
+  const issuerName = (
+    await db.user.findUnique({
+      where: { id: userId },
+      select: { name: true },
+    })
+  )?.name ?? "LNKADEMY";
+  const pdfBuffer = certificatePdfBuffer(template, {
+    recipientName: profile.user.name,
+    mainLine: parsed.title,
+    details: [
+      { label: "Committee", value: profile.committee.name },
+      { label: "Issued By", value: issuerName },
+      { label: "Points", value: String(points) },
+      {
+        label: "Date Issued",
+        value: certificate.issuedAt.toLocaleDateString("en-US", {
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+        }),
+      },
+    ],
+    message: parsed.message,
+    code: verificationCode,
+    dateIssued: certificate.issuedAt.toLocaleDateString("en-US"),
+    verifyUrl: certificateVerifyUrl(verificationCode),
+  });
+  await storage.upload(pdfKey, pdfBuffer, "application/pdf");
+
+  await db.volunteerCertificate.update({
+    where: { id: certificate.id },
+    data: { pdfUrl: `/api/storage/signed?key=${encodeURIComponent(pdfKey)}` },
   });
 
   await createNotification({

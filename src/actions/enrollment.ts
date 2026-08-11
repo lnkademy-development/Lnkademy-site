@@ -57,6 +57,21 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
   if (!course) throw new Error("NOT_FOUND: Course not found");
   if (course.status !== "PUBLISHED") throw new Error("CONFLICT: Course is not published");
 
+  // A BUNDLE_ONLY diploma blocks individual enrollment server-side.
+  const bundleOnlyDiploma = await db.diploma.findFirst({
+    where: {
+      status: "PUBLISHED",
+      pricingPolicy: "BUNDLE_ONLY",
+      courses: { some: { courseId: course.id } },
+    },
+    select: { id: true, title: true, slug: true },
+  });
+  if (bundleOnlyDiploma) {
+    throw new Error(
+      `BUNDLE_ONLY:${bundleOnlyDiploma.slug}: This course is only available through the diploma "${bundleOnlyDiploma.title}" — enroll via the diploma instead`
+    );
+  }
+
   const existing = await db.enrollment.findUnique({
     where: { userId_courseId: { userId, courseId: parsed.courseId } },
   });
@@ -373,6 +388,9 @@ export async function refundEnrollment(input: { enrollmentId: string; reason: st
   if (!enrollment) throw new Error("NOT_FOUND: Enrollment not found");
   if (enrollment.status !== "ACTIVE") {
     throw new Error(`CONFLICT: Cannot refund enrollment with status ${enrollment.status}`);
+  }
+  if (enrollment.diplomaId) {
+    throw new Error("CONFLICT: Diploma enrollments must be refunded as a group via the diploma");
   }
   if (!enrollment.walletDebitEntry) {
     throw new Error("CONFLICT: Free enrollment cannot be refunded via wallet");

@@ -16,18 +16,21 @@ import {
   DollarSign,
   ExternalLink,
   Tag,
+  Layers,
 } from "lucide-react";
 import { getQueueItemDetail, approvePromoPurchase, rejectPromoPurchase, type QueueItemDetail } from "@/actions/admin";
 import { approveAdvertisingPurchase, rejectAdvertisingPurchase } from "@/actions/advertising";
 import { approveTopUpRequest, rejectTopUpRequest } from "@/actions/wallet";
 import { approvePayoutRequest, rejectPayoutRequest } from "@/actions/payout";
 import { publishCourse } from "@/actions/course";
+import { publishDiploma } from "@/actions/diploma";
 import { reviewInstructorApplication } from "@/actions/instructor";
 
 const TYPE_LABELS: Record<string, string> = {
   TOP_UP: "Top-Up Request",
   PAYOUT: "Payout Request",
   COURSE_REVIEW: "Course Review",
+  DIPLOMA_REVIEW: "Diploma Review",
   INSTRUCTOR_APPLICATION: "Instructor Application",
   PROMO_PURCHASE: "Promo Purchase",
   ADVERTISING_PURCHASE: "Advertising Purchase",
@@ -37,6 +40,7 @@ const TYPE_COLORS: Record<string, string> = {
   TOP_UP: "bg-green-50 border-green-200 text-green-800",
   PAYOUT: "bg-blue-50 border-blue-200 text-blue-800",
   COURSE_REVIEW: "bg-purple-50 border-purple-200 text-purple-800",
+  DIPLOMA_REVIEW: "bg-amber-50 border-amber-200 text-amber-800",
   INSTRUCTOR_APPLICATION: "bg-orange-50 border-orange-200 text-orange-800",
   PROMO_PURCHASE: "bg-pink-50 border-pink-200 text-pink-800",
   ADVERTISING_PURCHASE: "bg-indigo-50 border-indigo-200 text-indigo-800",
@@ -469,6 +473,76 @@ function AdvertisingPurchaseDetail({
   );
 }
 
+function DiplomaReviewDetail({ data }: { data: Extract<QueueItemDetail, { type: "DIPLOMA_REVIEW" }> }) {
+  const d = data.diploma as Record<string, unknown>;
+  const instructor = d.instructor as Record<string, unknown>;
+  const count = d._count as Record<string, number>;
+  const profile = data.instructorProfile as Record<string, unknown> | null;
+  return (
+    <div className="space-y-6">
+      <div className="bg-surface border border-border rounded-xl p-6">
+        <h3 className="font-bold text-text mb-4 flex items-center gap-2">
+          <Layers className="w-5 h-5 text-amber-600" /> Diploma Details
+        </h3>
+        <div className="space-y-0">
+          <InfoRow label="Title" value={<span className="font-bold">{String(d.title)}</span>} />
+          <InfoRow label="Slug" value={<span className="font-mono text-xs">{String(d.slug)}</span>} />
+          <InfoRow label="Pricing Policy" value={String(d.pricingPolicy)} />
+          <InfoRow label="Price" value={d.price !== null && d.price !== undefined ? `${Number(d.price).toLocaleString()} EGP` : "Free"} />
+          <InfoRow label="Courses" value={String(count.courses)} />
+          <InfoRow label="Enrollments" value={String(count.enrollments)} />
+          <InfoRow label="Status" value={<span className="px-2 py-0.5 rounded-full text-xs bg-yellow-100 text-yellow-700">{String(d.status)}</span>} />
+          <InfoRow label="Created" value={new Date(String(d.createdAt)).toLocaleString()} />
+        </div>
+        {typeof d.description === "string" && d.description && (
+          <div className="mt-4 pt-4 border-t border-border">
+            <p className="text-sm text-text-muted mb-2">Description:</p>
+            <div className="text-sm text-text bg-surface-muted rounded-lg p-3 max-h-48 overflow-y-auto whitespace-pre-wrap">{String(d.description)}</div>
+          </div>
+        )}
+      </div>
+
+      <div className="bg-surface border border-border rounded-xl p-6">
+        <h3 className="font-bold text-text mb-4 flex items-center gap-2">
+          <User className="w-5 h-5 text-text-muted" /> Instructor
+        </h3>
+        <div className="space-y-0">
+          <InfoRow label="Name" value={String(instructor.name)} />
+          <InfoRow label="Email" value={String(instructor.email)} />
+          {profile && (
+            <InfoRow label="Verified" value={profile.verified ? <span className="text-green-600">Yes</span> : "No"} />
+          )}
+        </div>
+      </div>
+
+      {data.courses.length > 0 && (
+        <div className="bg-surface border border-border rounded-xl p-6">
+          <h3 className="font-bold text-text mb-4">Component Courses ({data.courses.length})</h3>
+          <div className="space-y-2">
+            {data.courses.map((c: unknown) => {
+              const dc = c as Record<string, unknown>;
+              const course = dc.course as Record<string, unknown>;
+              return (
+                <div key={String(dc.courseId)} className="flex items-center justify-between border border-border rounded-lg p-3 text-sm">
+                  <div>
+                    <span className="font-medium text-text">{String(course.title)}</span>
+                    <span className={`ml-2 px-1.5 py-0.5 rounded text-xs ${String(course.status) === "PUBLISHED" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>
+                      {String(course.status)}
+                    </span>
+                  </div>
+                  <span className="text-text-muted">
+                    {course.price ? `${Number(course.price).toLocaleString()} EGP` : "Free"} · {String(course.enrolledCount)} students
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function QueueItemDetailPage({
   params,
 }: {
@@ -505,6 +579,7 @@ export default function QueueItemDetailPage({
         case "TOP_UP": await approveTopUpRequest({ topUpRequestId: id }); break;
         case "PAYOUT": await approvePayoutRequest({ payoutRequestId: id }); break;
         case "COURSE_REVIEW": await publishCourse({ courseId: id }); break;
+        case "DIPLOMA_REVIEW": await publishDiploma({ diplomaId: id }); break;
         case "INSTRUCTOR_APPLICATION": await reviewInstructorApplication({ applicationId: id, decision: "APPROVED" }); break;
         case "PROMO_PURCHASE": await approvePromoPurchase({ promoPurchaseId: id, editedCode: editedCode || undefined }); break;
         case "ADVERTISING_PURCHASE": await approveAdvertisingPurchase({ advertisingPurchaseId: id }); break;
@@ -566,7 +641,7 @@ export default function QueueItemDetailPage({
           <h1 className="text-2xl font-bold text-text">{TYPE_LABELS[type]} Detail</h1>
         </div>
 
-        {type !== "COURSE_REVIEW" && (
+        {type !== "COURSE_REVIEW" && type !== "DIPLOMA_REVIEW" && (
           <div className="flex items-center gap-2">
             {rejecting ? (
               <div className="flex items-center gap-2">
@@ -627,6 +702,19 @@ export default function QueueItemDetailPage({
             </button>
           </div>
         )}
+
+        {type === "DIPLOMA_REVIEW" && (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleApprove}
+              disabled={processing}
+              className="flex items-center gap-1.5 px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700 disabled:opacity-50 transition-colors"
+            >
+              {processing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+              Publish Diploma
+            </button>
+          </div>
+        )}
       </div>
 
       {error && (
@@ -639,6 +727,7 @@ export default function QueueItemDetailPage({
       {data?.type === "TOP_UP" && <TopUpDetail data={data} />}
       {data?.type === "PAYOUT" && <PayoutDetail data={data} />}
       {data?.type === "COURSE_REVIEW" && <CourseReviewDetail data={data} />}
+      {data?.type === "DIPLOMA_REVIEW" && <DiplomaReviewDetail data={data} />}
       {data?.type === "INSTRUCTOR_APPLICATION" && <InstructorApplicationDetail data={data} />}
       {data?.type === "PROMO_PURCHASE" && <PromoPurchaseDetail data={data} editedCode={editedCode} onEditedCodeChange={setEditedCode} />}
       {data?.type === "ADVERTISING_PURCHASE" && <AdvertisingPurchaseDetail data={data} />}

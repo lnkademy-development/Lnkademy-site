@@ -201,3 +201,20 @@ export {
   resourceLibraryFileUploadSchema,
   resourceLibraryItemIdSchema,
 } from "./resource-library";
+
+export {
+  FORM_FIELD_TYPES,
+  FORM_UPLOAD_EXTENSIONS,
+  FORM_MAX_FIELD_COUNT,
+  FORM_PATH_REGEX,
+  dynamicFormFieldSchema,
+  dynamicFormSchema,
+  buildFormAnswerSchema,
+} from "./dynamic-forms";
+export type {
+  FormFieldType,
+  DynamicFormField,
+  DynamicFormFieldType,
+  DynamicFormInput,
+  FormAnswerInput,
+} from "./dynamic-forms";

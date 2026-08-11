@@ -2,13 +2,15 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { Star, Loader2, CheckCircle } from "lucide-react";
+import { Star, Loader2, CheckCircle, Check, X } from "lucide-react";
 import { createReview } from "@/actions/review";
 
 interface RubricCriterion {
   id: string;
   title: string;
   maxScore: number;
+  type: "NUMERIC" | "PASS_FAIL" | "TEXT";
+  required: boolean;
 }
 
 interface ReviewFormProps {
@@ -18,16 +20,31 @@ interface ReviewFormProps {
 }
 
 export function ReviewForm({ submissionId, rubricCriteria, onSubmit }: ReviewFormProps) {
-  const t = useTranslations();
-  const [scores, setScores] = useState<Record<string, number>>({});
+  const t = useTranslations("course");
+  const tp = useTranslations("course.peer");
+  const [scores, setScores] = useState<Record<string, number | "pass" | "fail" | string>>({});
   const [feedback, setFeedback] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
-  const allScored = rubricCriteria.every((c) => scores[c.id] !== undefined);
-  const totalScore = Object.values(scores).reduce((a, b) => a + b, 0);
-  const maxPossible = rubricCriteria.reduce((a, c) => a + c.maxScore, 0);
+  const isComplete = (criterion: RubricCriterion) => {
+    const value = scores[criterion.id];
+    if (criterion.type === "TEXT") {
+      return criterion.required ? typeof value === "string" && value.trim().length > 0 : true;
+    }
+    return value !== undefined;
+  };
+
+  const allScored = rubricCriteria.length > 0 && rubricCriteria.every(isComplete);
+
+  const maxPossible = rubricCriteria.reduce((sum, c) => sum + (c.type === "NUMERIC" ? c.maxScore : c.type === "PASS_FAIL" ? 1 : 0), 0);
+  const totalScore = rubricCriteria.reduce((sum, c) => {
+    const value = scores[c.id];
+    if (c.type === "NUMERIC" && typeof value === "number") return sum + value;
+    if (c.type === "PASS_FAIL") return sum + (value === "pass" ? 1 : 0);
+    return sum;
+  }, 0);
   const normalizedScore = maxPossible > 0 ? ((totalScore / maxPossible) * 5).toFixed(1) : "0.0";
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -40,7 +57,7 @@ export function ReviewForm({ submissionId, rubricCriteria, onSubmit }: ReviewFor
       setSuccess(true);
       onSubmit?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Review submission failed");
+      setError(err instanceof Error ? err.message : tp("reviewFailed"));
     } finally {
       setLoading(false);
     }
@@ -48,67 +65,131 @@ export function ReviewForm({ submissionId, rubricCriteria, onSubmit }: ReviewFor
 
   if (success) {
     return (
-      <div className="bg-success/10 border border-success/20 rounded-lg p-4 text-center">
-        <CheckCircle className="w-8 h-8 text-success mx-auto mb-2" />
-        <p className="text-sm font-medium text-success">{t('course.reviewSubmitted')}</p>
+      <div role="status" aria-live="polite" className="bg-success/10 border border-success/20 rounded-lg p-4 text-center">
+        <CheckCircle className="w-8 h-8 text-success mx-auto mb-2" aria-hidden="true" />
+        <p className="text-sm font-medium text-success">{t("reviewSubmitted")}</p>
       </div>
     );
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
-      <div>
-        <h4 className="text-sm font-semibold text-text mb-3">{t('course.rubricScoring')}</h4>
-        <div className="space-y-4">
-          {rubricCriteria.map((criterion) => (
-            <div key={criterion.id} className="bg-surface-alt rounded-lg p-3">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-medium text-text">{criterion.title}</span>
-                <span className="text-xs text-text-muted">
-                  {scores[criterion.id] !== undefined ? `${scores[criterion.id]}/${criterion.maxScore}` : t('course.notScored')}
-                </span>
+    <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+      <fieldset>
+        <legend className="text-sm font-semibold text-text mb-3">{t("rubricScoring")}</legend>
+        {rubricCriteria.length === 0 ? (
+          <p className="text-sm text-text-muted">{tp("rubricEmpty")}</p>
+        ) : (
+          <div className="space-y-4">
+            {rubricCriteria.map((criterion) => (
+              <div key={criterion.id} className="bg-surface-alt rounded-lg p-3">
+                <div className="flex items-center justify-between mb-2 gap-2">
+                  <div className="min-w-0">
+                    <span className="text-sm font-medium text-text">{criterion.title}</span>
+                    {!criterion.required && (
+                      <span className="ml-2 text-xs text-text-muted">({tp("optional")})</span>
+                    )}
+                  </div>
+                  {criterion.type !== "TEXT" && (
+                    <span className="text-xs text-text-muted flex-shrink-0" aria-live="polite">
+                      {criterion.type === "PASS_FAIL"
+                        ? scores[criterion.id] !== undefined
+                          ? scores[criterion.id] === "pass"
+                            ? tp("pass")
+                            : tp("fail")
+                          : t("notScored")
+                        : scores[criterion.id] !== undefined
+                          ? `${scores[criterion.id]}/${criterion.maxScore}`
+                          : t("notScored")}
+                    </span>
+                  )}
+                </div>
+
+                {criterion.type === "NUMERIC" && (
+                  <div className="flex flex-wrap gap-1" role="radiogroup" aria-label={criterion.title}>
+                    {Array.from({ length: criterion.maxScore }, (_, i) => i + 1).map((score) => (
+                      <button
+                        key={score}
+                        type="button"
+                        role="radio"
+                        aria-checked={scores[criterion.id] === score}
+                        aria-label={`${criterion.title}: ${score}/${criterion.maxScore}`}
+                        onClick={() => setScores((prev) => ({ ...prev, [criterion.id]: score }))}
+                        className={`w-8 h-8 rounded-lg text-xs font-medium transition-colors ${
+                          scores[criterion.id] === score
+                            ? "bg-primary text-white"
+                            : "bg-surface border border-border text-text-muted hover:border-primary hover:text-primary"
+                        }`}
+                      >
+                        {score}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {criterion.type === "PASS_FAIL" && (
+                  <div className="flex gap-2" role="radiogroup" aria-label={criterion.title}>
+                    {(["pass", "fail"] as const).map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        role="radio"
+                        aria-checked={scores[criterion.id] === option}
+                        onClick={() => setScores((prev) => ({ ...prev, [criterion.id]: option }))}
+                        className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-sm font-medium transition-colors ${
+                          scores[criterion.id] === option
+                            ? option === "pass"
+                              ? "bg-success text-white"
+                              : "bg-error text-white"
+                            : "bg-surface border border-border text-text-muted hover:border-primary hover:text-primary"
+                        }`}
+                      >
+                        {option === "pass" ? <Check className="w-4 h-4" aria-hidden="true" /> : <X className="w-4 h-4" aria-hidden="true" />}
+                        {option === "pass" ? tp("pass") : tp("fail")}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {criterion.type === "TEXT" && (
+                  <textarea
+                    value={typeof scores[criterion.id] === "string" ? (scores[criterion.id] as string) : ""}
+                    onChange={(e) => setScores((prev) => ({ ...prev, [criterion.id]: e.target.value }))}
+                    required={criterion.required}
+                    maxLength={5000}
+                    rows={3}
+                    aria-label={criterion.title}
+                    className="w-full px-3 py-2 bg-surface-muted border border-border rounded-lg text-sm text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30 resize-none"
+                  />
+                )}
               </div>
-              <div className="flex gap-1">
-                {Array.from({ length: criterion.maxScore }, (_, i) => i + 1).map((score) => (
-                  <button
-                    key={score}
-                    type="button"
-                    onClick={() => setScores((prev) => ({ ...prev, [criterion.id]: score }))}
-                    className={`w-8 h-8 rounded-lg text-xs font-medium transition-colors ${
-                      scores[criterion.id] === score
-                        ? "bg-primary text-white"
-                        : "bg-surface border border-border text-text-muted hover:border-primary hover:text-primary"
-                    }`}
-                  >
-                    {score}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-        {allScored && (
-          <div className="mt-3 text-right text-sm text-text-muted">
-            {t('course.totalScore', { score: totalScore, max: maxPossible, normalized: normalizedScore })}
+            ))}
           </div>
         )}
-      </div>
+        {allScored && (
+          <p className="mt-3 text-right text-sm text-text-muted" aria-live="polite">
+            {t("totalScore", { score: totalScore, max: maxPossible, normalized: normalizedScore })}
+          </p>
+        )}
+      </fieldset>
 
       <div>
-        <label className="block text-sm font-medium text-text mb-1">{t('course.feedbackLabel')}</label>
+        <label htmlFor="peer-review-feedback" className="block text-sm font-medium text-text mb-1">
+          {t("feedbackLabel")}
+        </label>
         <textarea
+          id="peer-review-feedback"
           value={feedback}
           onChange={(e) => setFeedback(e.target.value)}
           required
           maxLength={5000}
           rows={4}
           className="w-full px-3 py-2 bg-surface-muted border border-border rounded-lg text-sm text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30 resize-none"
-          placeholder={t('course.feedbackPlaceholder')}
+          placeholder={t("feedbackPlaceholder")}
         />
       </div>
 
       {error && (
-        <div className="bg-error/10 border border-error/20 rounded-lg p-3 text-sm text-error">
+        <div role="alert" className="bg-error/10 border border-error/20 rounded-lg p-3 text-sm text-error">
           {error}
         </div>
       )}
@@ -116,10 +197,10 @@ export function ReviewForm({ submissionId, rubricCriteria, onSubmit }: ReviewFor
       <button
         type="submit"
         disabled={loading || !allScored || !feedback.trim()}
-        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
+        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       >
-        {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Star className="w-4 h-4" />}
-        {loading ? t('course.submitting') : t('course.submitReview')}
+        {loading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Star className="w-4 h-4" aria-hidden="true" />}
+        {loading ? t("submitting") : t("submitReview")}
       </button>
     </form>
   );

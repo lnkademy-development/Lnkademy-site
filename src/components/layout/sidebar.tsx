@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { useState } from "react";
 import { usePermission } from "@/lib/hooks";
 import { SUPER_ADMIN_ONLY_ACTIONS, type Action } from "@/lib/permissions";
 import {
@@ -41,6 +42,9 @@ import {
   Bot,
   FilePlus,
   Share2,
+  ChevronDown,
+  Flag,
+  Layers,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -57,31 +61,65 @@ interface NavItem {
   highlight?: boolean;
 }
 
+interface NavGroup {
+  labelKey: string;
+  items: NavItem[];
+}
+
 const STUDENT_NAV: NavItem[] = [
   { labelKey: "dashboard", href: "/dashboard", icon: LayoutDashboard },
   { labelKey: "myCourses", href: "/dashboard/enrollments", icon: BookOpen },
-  { labelKey: "studyReminders", href: "/dashboard/study-reminders", icon: CalendarClock },
-  { labelKey: "goalsAndStreaks", href: "/dashboard/goals-and-streaks", icon: Flame },
-  { labelKey: "wallet", href: "/dashboard/wallet", icon: Wallet },
-  { labelKey: "certificates", href: "/dashboard/certificates", icon: Award },
+  { labelKey: "peerReviews", href: "/dashboard/reviews", icon: Star },
   { labelKey: "notifications", href: "/dashboard/notifications", icon: Bell },
+];
+
+const STUDENT_GROUPS: NavGroup[] = [
+  {
+    labelKey: "groups.account",
+    items: [
+      { labelKey: "wallet", href: "/dashboard/wallet", icon: Wallet },
+      { labelKey: "certificates", href: "/dashboard/certificates", icon: Award },
+    ],
+  },
+  {
+    labelKey: "groups.learning",
+    items: [
+      { labelKey: "studyReminders", href: "/dashboard/study-reminders", icon: CalendarClock },
+      { labelKey: "goalsAndStreaks", href: "/dashboard/goals-and-streaks", icon: Flame },
+    ],
+  },
 ];
 
 const INSTRUCTOR_NAV: NavItem[] = [
   { labelKey: "instructorHome", href: "/dashboard/instructor", icon: GraduationCap, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
   { labelKey: "instructorHub", href: "/dashboard/instructor/hub", icon: Compass, roles: ["INSTRUCTOR"], highlight: true },
-  { labelKey: "partnerServices", href: "/dashboard/instructor/hub/services", icon: Puzzle, roles: ["INSTRUCTOR"] },
-  { labelKey: "resourceLibrary", href: "/dashboard/instructor/hub/resources", icon: Library, roles: ["INSTRUCTOR"] },
-  { labelKey: "myServiceRequests", href: "/dashboard/instructor/hub/requests", icon: Inbox, roles: ["INSTRUCTOR"] },
+  { labelKey: "programCertificates", href: "/dashboard/instructor/certificates", icon: Award, roles: ["INSTRUCTOR"] },
   { labelKey: "myCourses", href: "/dashboard/instructor/courses", icon: BookOpen, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
-  { labelKey: "newCourse", href: "/dashboard/instructor/courses/new", icon: FilePlus, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
+  { labelKey: "myDiplomas", href: "/dashboard/instructor/diplomas", icon: Layers, roles: ["INSTRUCTOR"] },
   { labelKey: "analytics", href: "/dashboard/instructor/analytics", icon: BarChart3, roles: ["INSTRUCTOR"] },
   { labelKey: "earnings", href: "/dashboard/instructor/earnings", icon: DollarSign, roles: ["INSTRUCTOR"] },
-  { labelKey: "assistants", href: "/dashboard/instructor/assistants", icon: Users, roles: ["INSTRUCTOR"] },
-  { labelKey: "promoCodes", href: "/dashboard/instructor/promo-codes", icon: Tag, roles: ["INSTRUCTOR"] },
-  { labelKey: "referral", href: "/dashboard/instructor/referral", icon: Share2, roles: ["INSTRUCTOR"] },
-  { labelKey: "advertising", href: "/dashboard/instructor/advertising", icon: Megaphone, roles: ["INSTRUCTOR"] },
-  { labelKey: "customizeProfile", href: "/dashboard/instructor/profile-customize", icon: Palette, roles: ["INSTRUCTOR"] },
+];
+
+const INSTRUCTOR_GROUPS: NavGroup[] = [
+  {
+    labelKey: "groups.hub",
+    items: [
+      { labelKey: "partnerServices", href: "/dashboard/instructor/hub/services", icon: Puzzle, roles: ["INSTRUCTOR"] },
+      { labelKey: "resourceLibrary", href: "/dashboard/instructor/hub/resources", icon: Library, roles: ["INSTRUCTOR"] },
+      { labelKey: "myServiceRequests", href: "/dashboard/instructor/hub/requests", icon: Inbox, roles: ["INSTRUCTOR"] },
+    ],
+  },
+  {
+    labelKey: "groups.tools",
+    items: [
+      { labelKey: "newCourse", href: "/dashboard/instructor/courses/new", icon: FilePlus, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
+      { labelKey: "assistants", href: "/dashboard/instructor/assistants", icon: Users, roles: ["INSTRUCTOR"] },
+      { labelKey: "promoCodes", href: "/dashboard/instructor/promo-codes", icon: Tag, roles: ["INSTRUCTOR"] },
+      { labelKey: "referral", href: "/dashboard/instructor/referral", icon: Share2, roles: ["INSTRUCTOR"] },
+      { labelKey: "advertising", href: "/dashboard/instructor/advertising", icon: Megaphone, roles: ["INSTRUCTOR"] },
+      { labelKey: "customizeProfile", href: "/dashboard/instructor/profile-customize", icon: Palette, roles: ["INSTRUCTOR"] },
+    ],
+  },
 ];
 
 const VOLUNTEER_NAV: NavItem[] = [
@@ -95,52 +133,98 @@ const VOLUNTEER_NAV: NavItem[] = [
 const ADMIN_NAV: NavItem[] = [
   { labelKey: "adminHome", href: "/dashboard/admin", icon: Shield, actions: ["admin.users.manage"] },
   { labelKey: "approvalQueue", href: "/dashboard/admin/approval-queue", icon: Inbox, actions: ["admin.users.manage"] },
-  { labelKey: "topupRequests", href: "/dashboard/admin/topup-requests", icon: CreditCard, actions: ["admin.users.manage"] },
-  { labelKey: "users", href: "/dashboard/admin/users", icon: Users, actions: ["admin.users.manage"] },
-  { labelKey: "courses", href: "/dashboard/admin/courses", icon: FileText, actions: ["admin.users.manage"] },
-  { labelKey: "commission", href: "/dashboard/admin/commission", icon: Percent, actions: ["commission.manage"] },
-  { labelKey: "instructorApps", href: "/dashboard/admin/instructor-applications", icon: GraduationCap, actions: ["instructor.application.review"] },
-  { labelKey: "instructorHubPolicy", href: "/dashboard/admin/instructor-hub-policy", icon: Compass, actions: ["instructor.hub.manage"] },
-  { labelKey: "instructorHubOverview", href: "/dashboard/admin/instructor-hub", icon: Compass, actions: ["instructor.hub.manage"] },
-  { labelKey: "hubAssistantRules", href: "/dashboard/admin/hub-assistant", icon: Bot, actions: ["instructor.hub.manage"] },
-  { labelKey: "instructorHubPrograms", href: "/dashboard/admin/instructor-hub-programs", icon: Library, actions: ["instructor.hub.manage"] },
-  { labelKey: "partnerServices", href: "/dashboard/admin/partner-services", icon: Puzzle, actions: ["instructor.hub.manage"] },
-  { labelKey: "serviceTypes", href: "/dashboard/admin/service-types", icon: Tags, actions: ["instructor.hub.manage"] },
-  { labelKey: "serviceRequests", href: "/dashboard/admin/service-requests", icon: Inbox, actions: ["instructor.hub.manage"] },
-  { labelKey: "resourceLibrary", href: "/dashboard/admin/resource-library", icon: Library, actions: ["instructor.hub.manage"] },
-  { labelKey: "payouts", href: "/dashboard/admin/payouts", icon: DollarSign, actions: ["payout.approve"] },
-  { labelKey: "certificates", href: "/dashboard/admin/certificates", icon: Award, actions: ["admin.users.manage"] },
-  { labelKey: "affiliates", href: "/dashboard/admin/affiliates", icon: Star, actions: ["admin.users.manage"] },
-  { labelKey: "volunteerOversight", href: "/dashboard/admin/volunteer-oversight", icon: Heart, actions: ["committee.view.all"] },
-  { labelKey: "promoCodes", href: "/dashboard/admin/promo-codes", icon: Tag, actions: ["admin.promo.manage"] },
-  { labelKey: "homepageEditor", href: "/dashboard/admin/homepage-editor", icon: Palette, actions: ["admin.homepage.edit"] },
-  { labelKey: "sponsoredPricing", href: "/dashboard/admin/sponsored-pricing", icon: Megaphone, actions: ["admin.sponsored.edit"] },
-  { labelKey: "advertisingPlans", href: "/dashboard/admin/advertising-plans", icon: Megaphone, actions: ["advertising.plan.manage"] },
-  { labelKey: "advertisingPurchases", href: "/dashboard/admin/advertising-purchases", icon: Inbox, actions: ["advertising.purchase.approve"] },
-  { labelKey: "committees", href: "/dashboard/admin/committees", icon: Users, actions: ["admin.committee.manage"] },
-  { labelKey: "directCredit", href: "/dashboard/admin/direct-credit", icon: Wallet, actions: ["wallet.credit.admin"] },
-  { labelKey: "bulkCredit", href: "/dashboard/admin/bulk-credit", icon: Wallet, actions: ["wallet.credit.admin"] },
-  { labelKey: "instructorBadges", href: "/dashboard/admin/badges", icon: Award, actions: ["admin.badges.manage"] },
-  { labelKey: "sitePages", href: "/dashboard/admin/site-pages", icon: FileText, actions: ["admin.sitePages.manage"] },
-  { labelKey: "footerEditor", href: "/dashboard/admin/footer-editor", icon: FileText, actions: ["admin.sitePages.manage"] },
-  { labelKey: "navConfig", href: "/dashboard/admin/nav-config", icon: Compass, actions: ["admin.sitePages.manage"] },
-  { labelKey: "newsletter", href: "/dashboard/admin/newsletter", icon: Mail, actions: ["admin.sitePages.manage"] },
-  { labelKey: "adminManagement", href: "/dashboard/admin/admin-management", icon: Shield, actions: ["admin.audit.view"] },
-  { labelKey: "financialPolicy", href: "/dashboard/admin/financial-policy", icon: DollarSign, actions: ["admin.audit.view"] },
-  { labelKey: "reports", href: "/dashboard/admin/reports", icon: FileDown, actions: ["superadmin.reports.generate"] },
   { labelKey: "analytics", href: "/dashboard/admin/analytics", icon: BarChart3, actions: ["superadmin.analytics.view"] },
-  { labelKey: "auditLog", href: "/dashboard/admin/audit-log", icon: Eye, actions: ["admin.audit.view"] },
-  { labelKey: "settings", href: "/dashboard/admin/settings", icon: Settings, actions: ["admin.audit.view"] },
+  { labelKey: "reports", href: "/dashboard/admin/reports", icon: FileDown, actions: ["superadmin.reports.generate"] },
 ];
 
-export function Sidebar() {
+const ADMIN_GROUPS: NavGroup[] = [
+  {
+    labelKey: "groups.management",
+    items: [
+      { labelKey: "users", href: "/dashboard/admin/users", icon: Users, actions: ["admin.users.manage"] },
+      { labelKey: "adminManagement", href: "/dashboard/admin/admin-management", icon: Shield, actions: ["admin.audit.view"] },
+      { labelKey: "affiliates", href: "/dashboard/admin/affiliates", icon: Star, actions: ["admin.users.manage"] },
+      { labelKey: "instructorApps", href: "/dashboard/admin/instructor-applications", icon: GraduationCap, actions: ["instructor.application.review"] },
+      { labelKey: "committees", href: "/dashboard/admin/committees", icon: Users, actions: ["admin.committee.manage"] },
+      { labelKey: "volunteerOversight", href: "/dashboard/admin/volunteer-oversight", icon: Heart, actions: ["committee.view.all"] },
+      { labelKey: "reportedReviews", href: "/dashboard/admin/reported-reviews", icon: Flag, actions: ["review.report.resolve"] },
+    ],
+  },
+  {
+    labelKey: "groups.finance",
+    items: [
+      { labelKey: "topupRequests", href: "/dashboard/admin/topup-requests", icon: CreditCard, actions: ["admin.users.manage"] },
+      { labelKey: "payouts", href: "/dashboard/admin/payouts", icon: DollarSign, actions: ["payout.approve"] },
+      { labelKey: "commission", href: "/dashboard/admin/commission", icon: Percent, actions: ["commission.manage"] },
+      { labelKey: "financialPolicy", href: "/dashboard/admin/financial-policy", icon: DollarSign, actions: ["admin.audit.view"] },
+      { labelKey: "directCredit", href: "/dashboard/admin/direct-credit", icon: Wallet, actions: ["wallet.credit.admin"] },
+      { labelKey: "bulkCredit", href: "/dashboard/admin/bulk-credit", icon: Wallet, actions: ["wallet.credit.admin"] },
+      { labelKey: "sponsoredPricing", href: "/dashboard/admin/sponsored-pricing", icon: Megaphone, actions: ["admin.sponsored.edit"] },
+    ],
+  },
+  {
+    labelKey: "groups.catalog",
+    items: [
+      { labelKey: "courses", href: "/dashboard/admin/courses", icon: FileText, actions: ["admin.users.manage"] },
+      { labelKey: "certificates", href: "/dashboard/admin/certificates", icon: Award, actions: ["admin.users.manage"] },
+      { labelKey: "certificateTemplates", href: "/dashboard/admin/certificate-templates", icon: Award, actions: ["certificate.template.manage"] },
+      { labelKey: "promoCodes", href: "/dashboard/admin/promo-codes", icon: Tag, actions: ["admin.promo.manage"] },
+      { labelKey: "instructorBadges", href: "/dashboard/admin/badges", icon: Award, actions: ["admin.badges.manage"] },
+      { labelKey: "advertisingPlans", href: "/dashboard/admin/advertising-plans", icon: Megaphone, actions: ["advertising.plan.manage"] },
+      { labelKey: "advertisingPurchases", href: "/dashboard/admin/advertising-purchases", icon: Inbox, actions: ["advertising.purchase.approve"] },
+    ],
+  },
+  {
+    labelKey: "groups.content",
+    items: [
+      { labelKey: "homepageEditor", href: "/dashboard/admin/homepage-editor", icon: Palette, actions: ["admin.homepage.edit"] },
+      { labelKey: "sitePages", href: "/dashboard/admin/site-pages", icon: FileText, actions: ["admin.sitePages.manage"] },
+      { labelKey: "footerEditor", href: "/dashboard/admin/footer-editor", icon: FileText, actions: ["admin.sitePages.manage"] },
+      { labelKey: "navConfig", href: "/dashboard/admin/nav-config", icon: Compass, actions: ["admin.sitePages.manage"] },
+      { labelKey: "newsletter", href: "/dashboard/admin/newsletter", icon: Mail, actions: ["admin.sitePages.manage"] },
+      { labelKey: "dynamicForms", href: "/dashboard/admin/dynamic-forms", icon: ClipboardList, actions: ["admin.sitePages.manage"] },
+    ],
+  },
+  {
+    labelKey: "groups.hub",
+    items: [
+      { labelKey: "instructorHubOverview", href: "/dashboard/admin/instructor-hub", icon: Compass, actions: ["instructor.hub.manage"] },
+      { labelKey: "instructorHubPolicy", href: "/dashboard/admin/instructor-hub-policy", icon: Compass, actions: ["instructor.hub.manage"] },
+      { labelKey: "instructorHubPrograms", href: "/dashboard/admin/instructor-hub-programs", icon: Library, actions: ["instructor.hub.manage"] },
+      { labelKey: "hubAssistantRules", href: "/dashboard/admin/hub-assistant", icon: Bot, actions: ["instructor.hub.manage"] },
+      { labelKey: "partnerServices", href: "/dashboard/admin/partner-services", icon: Puzzle, actions: ["instructor.hub.manage"] },
+      { labelKey: "serviceTypes", href: "/dashboard/admin/service-types", icon: Tags, actions: ["instructor.hub.manage"] },
+      { labelKey: "serviceRequests", href: "/dashboard/admin/service-requests", icon: Inbox, actions: ["instructor.hub.manage"] },
+      { labelKey: "resourceLibrary", href: "/dashboard/admin/resource-library", icon: Library, actions: ["instructor.hub.manage"] },
+    ],
+  },
+  {
+    labelKey: "groups.system",
+    items: [
+      { labelKey: "auditLog", href: "/dashboard/admin/audit-log", icon: Eye, actions: ["admin.audit.view"] },
+      { labelKey: "settings", href: "/dashboard/admin/settings", icon: Settings, actions: ["admin.audit.view"] },
+    ],
+  },
+];
+
+const SECTION_HOME_HREFS = new Set([
+  "/dashboard",
+  "/dashboard/instructor",
+  "/dashboard/volunteer",
+  "/dashboard/admin",
+]);
+
+interface SidebarProps {
+  onNavigate?: () => void;
+}
+
+export function Sidebar({ onNavigate }: SidebarProps) {
   const t = useTranslations("nav");
   const pathname = usePathname();
   const { can, roles, isSuperAdmin, canAdminPage } = usePermission();
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
-  const hasRole = (role: string) => {
-    return roles.some((ra) => ra.role === role);
-  };
+  const hasRole = (role: string) => roles.some((ra) => ra.role === role);
 
   const showStudent = true;
   const showInstructor = INSTRUCTOR_ROLES.some(hasRole);
@@ -156,132 +240,122 @@ export function Sidebar() {
     return canAdminPage(item.href);
   };
 
-  return (
-    <aside className="w-64 bg-surface border-r border-border min-h-screen p-4">
-      <nav className="space-y-6">
-        <div>
-          <Link
-            href="/dashboard"
+  const roleVisible = (item: NavItem) => !item.roles || item.roles.some(hasRole);
+
+  const isActive = (item: NavItem) => {
+    if (SECTION_HOME_HREFS.has(item.href)) return pathname === item.href;
+    return pathname === item.href || pathname.startsWith(item.href + "/");
+  };
+
+  const renderLink = (item: NavItem) => {
+    const active = isActive(item);
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        onClick={onNavigate}
+        className={cn(
+          "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
+          active
+            ? "bg-primary text-white"
+            : item.highlight
+              ? "bg-primary/10 text-primary border border-primary/20 hover:bg-primary/15"
+              : "text-text-muted hover:bg-surface-muted hover:text-text"
+        )}
+      >
+        <item.icon className="w-5 h-5" />
+        {t(item.labelKey)}
+      </Link>
+    );
+  };
+
+  const renderGroup = (group: NavGroup, visible: (item: NavItem) => boolean) => {
+    const items = group.items.filter(visible);
+    if (items.length === 0) return null;
+    const containsActive = items.some(isActive);
+    const open = openGroups[group.labelKey] ?? containsActive;
+    return (
+      <div key={group.labelKey} className="mb-1">
+        <button
+          type="button"
+          onClick={() =>
+            setOpenGroups((prev) => ({
+              ...prev,
+              [group.labelKey]: !(prev[group.labelKey] ?? containsActive),
+            }))
+          }
+          aria-expanded={open}
+          className="flex items-center justify-between w-full px-3 py-2 rounded-lg text-xs font-semibold text-text-muted uppercase tracking-wider hover:text-text transition-colors"
+        >
+          <span>{t(group.labelKey)}</span>
+          <ChevronDown
             className={cn(
-              "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
-              pathname === "/dashboard"
-                ? "bg-primary text-white"
-                : "text-text-muted hover:bg-surface-muted hover:text-text"
+              "w-4 h-4 transition-transform duration-200",
+              open && "rotate-180"
             )}
-          >
-            <Home className="w-5 h-5" />
-            {t("home")}
-          </Link>
+          />
+        </button>
+        {open && <div className="space-y-1 mt-1">{items.map(renderLink)}</div>}
+      </div>
+    );
+  };
+
+  return (
+    <nav className="p-4 space-y-6">
+      <div>
+        <Link
+          href="/dashboard"
+          onClick={onNavigate}
+          className={cn(
+            "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
+            pathname === "/dashboard"
+              ? "bg-primary text-white"
+              : "text-text-muted hover:bg-surface-muted hover:text-text"
+          )}
+        >
+          <Home className="w-5 h-5" />
+          {t("home")}
+        </Link>
+      </div>
+
+      {showStudent && (
+        <div>
+          <h3 className="px-3 text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
+            {t("student")}
+          </h3>
+          <div className="space-y-1">{STUDENT_NAV.map(renderLink)}</div>
+          {STUDENT_GROUPS.map((group) => renderGroup(group, roleVisible))}
         </div>
+      )}
 
-        {showStudent && (
-          <div>
-            <h3 className="px-3 text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
-              {t("student")}
-            </h3>
-            <div className="space-y-1">
-              {STUDENT_NAV.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
-                    pathname === item.href
-                      ? "bg-primary text-white"
-                      : "text-text-muted hover:bg-surface-muted hover:text-text"
-                  )}
-                >
-                  <item.icon className="w-5 h-5" />
-                  {t(item.labelKey)}
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
+      {showInstructor && (
+        <div>
+          <h3 className="px-3 text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
+            {t("instructor")}
+          </h3>
+          <div className="space-y-1">{INSTRUCTOR_NAV.filter(roleVisible).map(renderLink)}</div>
+          {INSTRUCTOR_GROUPS.map((group) => renderGroup(group, roleVisible))}
+        </div>
+      )}
 
-        {showInstructor && (
-          <div>
-            <h3 className="px-3 text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
-              {t("instructor")}
-            </h3>
-            <div className="space-y-1">
-              {INSTRUCTOR_NAV.filter((item) => !item.roles || item.roles.some(hasRole)).map((item) => {
-                const active =
-                  item.href === "/dashboard/instructor"
-                    ? pathname === item.href
-                    : pathname === item.href || pathname.startsWith(item.href + "/");
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={cn(
-                      "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
-                      active
-                        ? "bg-primary text-white"
-                        : item.highlight
-                          ? "bg-primary/10 text-primary border border-primary/20 hover:bg-primary/15"
-                          : "text-text-muted hover:bg-surface-muted hover:text-text"
-                    )}
-                  >
-                    <item.icon className="w-5 h-5" />
-                    {t(item.labelKey)}
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        )}
+      {showVolunteer && (
+        <div>
+          <h3 className="px-3 text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
+            {t("volunteer")}
+          </h3>
+          <div className="space-y-1">{VOLUNTEER_NAV.filter(roleVisible).map(renderLink)}</div>
+        </div>
+      )}
 
-        {showVolunteer && (
-          <div>
-            <h3 className="px-3 text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
-              {t("volunteer")}
-            </h3>
-            <div className="space-y-1">
-              {VOLUNTEER_NAV.filter((item) => !item.roles || item.roles.some(hasRole)).map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
-                    pathname === item.href
-                      ? "bg-primary text-white"
-                      : "text-text-muted hover:bg-surface-muted hover:text-text"
-                  )}
-                >
-                  <item.icon className="w-5 h-5" />
-                  {t(item.labelKey)}
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {showAdmin && (
-          <div>
-            <h3 className="px-3 text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
-              {t("admin")}
-            </h3>
-            <div className="space-y-1">
-              {ADMIN_NAV.filter(adminVisible).map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
-                    pathname === item.href || pathname.startsWith(item.href)
-                      ? "bg-primary text-white"
-                      : "text-text-muted hover:bg-surface-muted hover:text-text"
-                  )}
-                >
-                  <item.icon className="w-5 h-5" />
-                  {t(item.labelKey)}
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
-      </nav>
-    </aside>
+      {showAdmin && (
+        <div>
+          <h3 className="px-3 text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
+            {t("admin")}
+          </h3>
+          <div className="space-y-1">{ADMIN_NAV.filter(adminVisible).map(renderLink)}</div>
+          {ADMIN_GROUPS.map((group) => renderGroup(group, adminVisible))}
+        </div>
+      )}
+    </nav>
   );
 }

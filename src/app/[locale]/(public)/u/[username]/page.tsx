@@ -127,14 +127,19 @@ export default async function StudentProfilePage(props: StudentPageProps) {
                     <Award className="w-6 h-6 text-success" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <Link
-                      href={`/courses/${cert.course.slug}`}
-                      className="font-semibold text-text hover:text-primary transition-colors line-clamp-1"
-                    >
-                      {cert.course.title}
-                    </Link>
+                    <p className="font-semibold text-text line-clamp-1">
+                      {cert.kind === "course"
+                        ? cert.title
+                        : cert.kind === "hub"
+                          ? cert.title
+                          : cert.title}
+                    </p>
                     <p className="text-sm text-text-muted mt-0.5">
-                      by {cert.course.instructor.name}
+                      {cert.kind === "course"
+                        ? `Course completion · by ${cert.detail}`
+                        : cert.kind === "volunteer"
+                          ? `Volunteer service · ${cert.detail}`
+                          : "Instructor program completion"}
                     </p>
                     <div className="flex items-center gap-3 mt-2 text-xs text-text-muted">
                       <span>

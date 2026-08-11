@@ -238,20 +238,21 @@ export function StudentDashboard() {
             <div className="bg-surface border border-border rounded-2xl p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-lg font-bold text-text">Peer Reviews Due</h2>
+                <Link href="/dashboard/reviews" className="text-xs text-primary hover:underline">Review now</Link>
                 <span className="px-2 py-0.5 bg-warning/10 text-warning text-xs font-bold rounded-full">
                   {pendingReviews.length}
                 </span>
               </div>
               <div className="space-y-3">
                 {pendingReviews.slice(0, 3).map((review) => (
-                  <div key={review.id} className="flex items-start gap-3 p-3 rounded-xl bg-warning/5 border border-warning/10">
+                  <Link key={review.id} href={`/dashboard/reviews/${review.id}`} className="flex items-start gap-3 p-3 rounded-xl bg-warning/5 border border-warning/10 hover:bg-warning/10 transition-colors">
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-text">{review.title}</p>
                       <p className="text-xs text-text-muted mt-0.5">
                         by {review.authorName} &middot; {review.courseTitle} &middot; {review.reviewCount}/3 reviews
                       </p>
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </div>
             </div>

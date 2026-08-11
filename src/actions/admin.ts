@@ -622,7 +622,7 @@ export interface QueueItem {
 export async function getUnifiedApprovalQueue() {
   await requireAdminSession();
 
-  const [topUps, payouts, courses, instructorApps, promoPurchases, advertisingPurchases] = await Promise.all([
+  const [topUps, payouts, courses, instructorApps, promoPurchases, advertisingPurchases, diplomas] = await Promise.all([
     db.topUpRequest.findMany({
       where: { status: "PENDING_APPROVAL" },
       include: { user: { select: { id: true, name: true, email: true } } },
@@ -662,6 +662,14 @@ export async function getUnifiedApprovalQueue() {
         instructor: { select: { id: true, name: true, email: true } },
         course: { select: { title: true } },
         plan: { select: { name: true, adType: true, durationDays: true } },
+      },
+      orderBy: { createdAt: "asc" },
+    }),
+    db.diploma.findMany({
+      where: { status: "PENDING_REVIEW" },
+      include: {
+        instructor: { select: { id: true, name: true, email: true } },
+        _count: { select: { courses: true } },
       },
       orderBy: { createdAt: "asc" },
     }),
@@ -754,6 +762,20 @@ export async function getUnifiedApprovalQueue() {
     });
   }
 
+  for (const d of diplomas) {
+    items.push({
+      type: "DIPLOMA_REVIEW",
+      id: d.id,
+      title: `Diploma Review — ${d.title}`,
+      description: `${d._count.courses} courses • ${d.pricingPolicy} • ${d.price !== null ? `${Number(d.price)} EGP` : "Free"}`,
+      requesterName: d.instructor.name ?? d.instructor.email,
+      requesterEmail: d.instructor.email,
+      amount: d.price !== null ? Number(d.price) : null,
+      createdAt: d.createdAt,
+      meta: { instructorId: d.instructor.id, slug: d.slug, pricingPolicy: d.pricingPolicy },
+    });
+  }
+
   items.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 
   return items;
@@ -763,6 +785,7 @@ export type QueueItemDetail =
   | { type: "TOP_UP"; request: unknown; walletBalance: number; recentTopUps: unknown[] }
   | { type: "PAYOUT"; request: unknown; walletBalance: number; earningsHistory: unknown[]; payoutHistory: unknown[] }
   | { type: "COURSE_REVIEW"; course: unknown; modules: unknown[]; reviews: unknown[]; instructorProfile: unknown }
+  | { type: "DIPLOMA_REVIEW"; diploma: unknown; courses: unknown[]; instructorProfile: unknown }
   | { type: "INSTRUCTOR_APPLICATION"; application: unknown; existingProfile: unknown }
   | { type: "PROMO_PURCHASE"; purchase: unknown; pricingBreakdown: unknown; instructorProfile: unknown }
   | { type: "ADVERTISING_PURCHASE"; purchase: unknown; instructorProfile: unknown };
@@ -837,6 +860,37 @@ export async function getQueueItemDetail(type: string, id: string): Promise<Queu
         where: { userId: course.instructor.id },
       });
       return { type: "COURSE_REVIEW", course, modules, reviews, instructorProfile };
+    }
+
+    case "DIPLOMA_REVIEW": {
+      const diploma = await db.diploma.findUnique({
+        where: { id },
+        include: {
+          instructor: { select: { id: true, name: true, email: true, avatarUrl: true } },
+          _count: { select: { courses: true, enrollments: true } },
+        },
+      });
+      if (!diploma) throw new Error("NOT_FOUND: Diploma not found");
+      const courses = await db.diplomaCourse.findMany({
+        where: { diplomaId: id },
+        orderBy: { sortOrder: "asc" },
+        include: {
+          course: {
+            select: {
+              id: true,
+              title: true,
+              slug: true,
+              price: true,
+              status: true,
+              enrolledCount: true,
+            },
+          },
+        },
+      });
+      const instructorProfile = await db.instructorProfile.findUnique({
+        where: { userId: diploma.instructor.id },
+      });
+      return { type: "DIPLOMA_REVIEW", diploma, courses, instructorProfile };
     }
 
     case "INSTRUCTOR_APPLICATION": {

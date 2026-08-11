@@ -388,6 +388,13 @@ export async function getLearningProgram(slug: string) {
     .flatMap((m) => m.lessons)
     .filter((l) => l.completed && !l.skipped).length;
 
+  const hubCertificate = summary.completed
+    ? await db.hubCertificate.findUnique({
+        where: { userId_programId: { userId, programId: program.id } },
+        select: { id: true, verificationCode: true, issuedAt: true, pdfUrl: true },
+      })
+    : null;
+
   return {
     accessible: true as const,
     preview: program.status !== "PUBLISHED",
@@ -406,6 +413,7 @@ export async function getLearningProgram(slug: string) {
       requiredLessons: summary.requiredLessons,
       skippedLessons: summary.skippedLessons,
       completed: summary.completed,
+      hubCertificate,
       modules: modulesView,
     },
   };
@@ -492,6 +500,8 @@ export async function recordHubWatchPing(input: HubWatchPingInput) {
       targetId: lessonId,
       details: { programId, watchedDurationSec: newWatched, watchPercent },
     });
+
+    await issueHubCertificateBestEffort(userId, programId);
   }
 
   return result;
@@ -546,7 +556,22 @@ export async function markHubLessonComplete(input: HubMarkCompleteInput) {
     details: { programId, watchedDurationSec: updated.watchedDurationSec },
   });
 
+  await issueHubCertificateBestEffort(userId, programId);
+
   return { completed: true, watchedDurationSec: updated.watchedDurationSec };
+}
+
+/**
+ * Best-effort program certificate issuance — never blocks the lesson flow
+ * even if certificate generation or storage fails.
+ */
+async function issueHubCertificateBestEffort(userId: string, programId: string) {
+  try {
+    const { tryIssueHubProgramCertificate } = await import("@/actions/hub-certificates");
+    await tryIssueHubProgramCertificate(userId, programId);
+  } catch (e) {
+    console.error("[learning-center] hub certificate issuance failed:", e);
+  }
 }
 
 export async function getHubLessonProgress(lessonId: string) {

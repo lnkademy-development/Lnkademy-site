@@ -34,6 +34,18 @@ enum CourseStatus {
   ARCHIVED
 }
 
+enum DiplomaStatus {
+  DRAFT
+  PENDING_REVIEW
+  PUBLISHED
+  ARCHIVED
+}
+
+enum DiplomaPricingPolicy {
+  BUNDLE_ONLY
+  BUNDLE_OR_SEPARATE
+}
+
 enum CourseLevel {
   BEGINNER
   INTERMEDIATE
@@ -103,6 +115,17 @@ enum ProjectSubmissionStatus {
   SUBMITTED
   UNDER_REVIEW
   REVIEWED
+}
+
+enum RubricCriterionType {
+  NUMERIC
+  PASS_FAIL
+  TEXT
+}
+
+enum PeerReviewEligibility {
+  ANY_ENROLLED
+  CAPSTONE_SUBMITTED
 }
 
 enum CommitteeTaskStatus {
@@ -178,6 +201,13 @@ enum HubProgressState {
   IN_PROGRESS
   COMPLETED
   SKIPPED
+}
+
+enum CertificateTemplateType {
+  COURSE
+  VOLUNTEER
+  HUB
+  DIPLOMA
 }
 
 enum ServiceRequestStatus {
@@ -259,6 +289,11 @@ enum SitePageStatus {
   PUBLISHED
 }
 
+enum DynamicFormStatus {
+  DRAFT
+  PUBLISHED
+}
+
 enum EmailCampaignStatus {
   QUEUED
   PROCESSING
@@ -304,6 +339,7 @@ model User {
   wallet                       Wallet?
   enrollments                  Enrollment[]
   coursesCreated               Course[]                  @relation("InstructorCourses")
+  diplomasCreated              Diploma[]                 @relation("InstructorDiplomas")
   certificates                 Certificate[]
   notifications                Notification[]
   auditLogs                    AuditLog[]                @relation("AuditActor")
@@ -319,6 +355,7 @@ model User {
   publicProfile                PublicProfile?
   homepageUpdated              HomepageLayoutConfig[]
   sitePagesUpdated             SitePage[]
+  dynamicFormsUpdated          DynamicForm[]
   footerConfigsUpdated         SiteFooterConfig[]
   platformUpdated              PlatformSetting[]
   courseCategories             Category[]                @relation("CategoryCreator")
@@ -328,6 +365,7 @@ model User {
   tasksAssigned                Task[]                    @relation("TaskAssignee")
   pointsAwarded                PointsLedgerEntry[]       @relation("PointsAwardee")
   peerReviews                  PeerReview[]              @relation("PeerReviewer")
+  peerReviewAssignments        PeerReviewAssignment[]    @relation("PeerReviewAssignee")
   projectSubmissions           ProjectSubmission[]       @relation("SubmissionUser")
   sponsoredUpdated             SponsoredPlacementRate[]
   ledgerEntriesCreated         WalletLedgerEntry[]
@@ -348,6 +386,9 @@ model User {
   ambassadorProfile            AmbassadorProfile?
   volunteerCertificates        VolunteerCertificate[]
   issuedCertificates           VolunteerCertificate[]    @relation("CertificateIssuer")
+  hubCertificates              HubCertificate[]          @relation("HubCertificateUser")
+  diplomaCertificates          DiplomaCertificate[]      @relation("DiplomaCertificateUser")
+  certificateTemplatesUpdated  CertificateTemplate[]     @relation("CertificateTemplateUpdater")
   adminPageGrants              AdminPageGrant[]
   pageGrantsGiven              AdminPageGrant[]          @relation("PageGrantGrantor")
   commissionSettlements        CommissionSettlement[]
@@ -359,6 +400,7 @@ model User {
   serviceRequestChanges        ServiceRequestChangeLog[] @relation("ServiceRequestChanger")
   serviceRequestHandled        ServiceRequest[]          @relation("ServiceRequestHandler")
   hubPolicyUpdates             InstructorHubPolicy[]     @relation("HubPolicyUpdater")
+  courseNotes                  CourseNote[]
 }
 
 model Session {
@@ -500,17 +542,80 @@ model Course {
   sponsoredPlacements  SponsoredPlacement[]
   certificates         Certificate[]
   rubricCriteria       RubricCriterion[]
+  peerReviewConfig     PeerReviewConfig?
   recommendationScores RecommendationScore[]
   promoPurchases       PromoCodePurchase[]
   learningGoals        LearningGoal[]
   advertisingPurchases AdvertisingPurchase[]
   studyReminders       StudyReminder[]
+  courseNotes          CourseNote[]
+  diplomaCourses       DiplomaCourse[]
 
   @@index([slug])
   @@index([instructorId])
   @@index([categoryId])
   @@index([status])
   @@index([status, publishedAt])
+}
+
+// ─── DIPLOMAS ───────────────────────────────────────────
+
+model Diploma {
+  id                  String                 @id @default(cuid())
+  slug                String                 @unique
+  title               String
+  description         String
+  coverImageUrl       String?
+  instructorId        String
+  instructor          User                   @relation("InstructorDiplomas", fields: [instructorId], references: [id], onDelete: Restrict)
+  price               Decimal?               @db.Decimal(10, 2)
+  pricingPolicy       DiplomaPricingPolicy   @default(BUNDLE_OR_SEPARATE)
+  status              DiplomaStatus          @default(DRAFT)
+  publishedAt         DateTime?
+  certificateAvailable Boolean               @default(true)
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+
+  courses      DiplomaCourse[]
+  enrollments  Enrollment[]         @relation("DiplomaEnrollments")
+  certificates DiplomaCertificate[]
+
+  @@index([slug])
+  @@index([instructorId])
+  @@index([status])
+  @@index([status, publishedAt])
+}
+
+model DiplomaCourse {
+  id        String   @id @default(cuid())
+  diplomaId String
+  diploma   Diploma  @relation(fields: [diplomaId], references: [id], onDelete: Cascade)
+  courseId  String
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@unique([diplomaId, courseId])
+  @@index([courseId])
+}
+
+model DiplomaCertificate {
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation("DiplomaCertificateUser", fields: [userId], references: [id], onDelete: Cascade)
+  diplomaId        String
+  diploma          Diploma  @relation(fields: [diplomaId], references: [id], onDelete: Cascade)
+  verificationCode String   @unique
+  issuedAt         DateTime @default(now())
+  pdfUrl           String?
+
+  certificateTemplateId String?
+  certificateTemplate   CertificateTemplate? @relation(fields: [certificateTemplateId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, diplomaId])
+  @@index([userId])
+  @@index([diplomaId])
+  @@index([verificationCode])
 }
 
 model Module {
@@ -668,6 +773,8 @@ model Enrollment {
   status             EnrollmentStatus   @default(ACTIVE)
   referredByUserId   String?
   referredByUser     User?              @relation("ReferralEnrollments", fields: [referredByUserId], references: [id], onDelete: SetNull)
+  diplomaId          String?
+  diploma            Diploma?           @relation("DiplomaEnrollments", fields: [diplomaId], references: [id], onDelete: SetNull)
   walletDebitEntryId String?
   walletDebitEntry   WalletLedgerEntry? @relation(fields: [walletDebitEntryId], references: [id], onDelete: SetNull)
   enrolledAt         DateTime           @default(now())
@@ -681,6 +788,7 @@ model Enrollment {
   @@index([userId])
   @@index([courseId])
   @@index([status])
+  @@index([diplomaId])
 }
 
 // ─── LEARNING PLAYER & PROGRESS ─────────────────────────
@@ -700,6 +808,19 @@ model LessonProgress {
   @@unique([userId, lessonId])
   @@index([userId])
   @@index([lessonId])
+}
+
+model CourseNote {
+  id        String   @id @default(cuid())
+  courseId  String
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([courseId, userId])
 }
 
 model LearningGoal {
@@ -755,8 +876,59 @@ model Certificate {
   issuedAt         DateTime @default(now())
   pdfUrl           String?
 
+  certificateTemplateId String?
+  certificateTemplate   CertificateTemplate? @relation(fields: [certificateTemplateId], references: [id], onDelete: SetNull)
+
   @@unique([userId, courseId])
   @@index([userId])
+  @@index([verificationCode])
+}
+
+// ─── CERTIFICATE TEMPLATES & HUB CERTIFICATES ──────────
+
+model CertificateTemplate {
+  id               String                  @id @default(cuid())
+  type             CertificateTemplateType
+  name             String                  @unique
+  isActive         Boolean                 @default(true)
+  organizationName String                  @default("LNKADEMY")
+  title            String                  @default("Certificate of Completion")
+  recipientLabel   String                  @default("This is to certify that")
+  achievementLabel String                  @default("has successfully completed")
+  message          String?
+  accentColor      String                  @default("#1a3a8f")
+  fontFamily       String                  @default("Inter")
+  isDefault        Boolean                 @default(false)
+  updatedByUserId  String
+  updatedBy        User                    @relation("CertificateTemplateUpdater", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  certificates          Certificate[]
+  volunteerCertificates VolunteerCertificate[]
+  hubCertificates       HubCertificate[]
+  diplomaCertificates   DiplomaCertificate[]
+
+  @@index([type])
+  @@index([isActive])
+}
+
+model HubCertificate {
+  id               String          @id @default(cuid())
+  userId           String
+  user             User            @relation("HubCertificateUser", fields: [userId], references: [id], onDelete: Cascade)
+  programId        String
+  program          LearningProgram @relation(fields: [programId], references: [id], onDelete: Cascade)
+  verificationCode String          @unique
+  issuedAt         DateTime        @default(now())
+  pdfUrl           String?
+
+  certificateTemplateId String?
+  certificateTemplate   CertificateTemplate? @relation(fields: [certificateTemplateId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, programId])
+  @@index([userId])
+  @@index([programId])
   @@index([verificationCode])
 }
 
@@ -774,7 +946,8 @@ model ProjectSubmission {
   submittedAt   DateTime                @default(now())
   status        ProjectSubmissionStatus @default(SUBMITTED)
 
-  reviews PeerReview[]
+  reviews     PeerReview[]
+  assignments PeerReviewAssignment[]
 
   @@index([courseId])
   @@index([userId])
@@ -791,21 +964,56 @@ model PeerReview {
   score        Float
   createdAt    DateTime          @default(now())
 
+  reported       Boolean   @default(false)
+  reportReason   String?
+  reportedAt     DateTime?
+  reportResolved Boolean   @default(false)
+
   @@unique([submissionId, reviewerId])
   @@index([submissionId])
   @@index([reviewerId])
 }
 
 model RubricCriterion {
-  id        String   @id @default(cuid())
+  id        String              @id @default(cuid())
   courseId  String
-  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  course    Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
   title     String
-  maxScore  Int      @default(5)
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
+  maxScore  Int                 @default(5)
+  type      RubricCriterionType @default(NUMERIC)
+  required  Boolean             @default(true)
+  sortOrder Int                 @default(0)
+  createdAt DateTime            @default(now())
 
   @@index([courseId])
+}
+
+model PeerReviewConfig {
+  id                String                @id @default(cuid())
+  courseId          String                @unique
+  course            Course                @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  minReviews        Int                   @default(3)
+  anonymous         Boolean               @default(false)
+  deadlineDays      Int?
+  minFeedbackLength Int                   @default(1)
+  eligibility       PeerReviewEligibility @default(ANY_ENROLLED)
+  updatedAt         DateTime              @updatedAt
+
+  @@index([courseId])
+}
+
+model PeerReviewAssignment {
+  id           String            @id @default(cuid())
+  submissionId String
+  submission   ProjectSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  reviewerId   String
+  reviewer     User              @relation("PeerReviewAssignee", fields: [reviewerId], references: [id], onDelete: Cascade)
+  assignedAt   DateTime          @default(now())
+  dueAt        DateTime?
+
+  @@unique([submissionId, reviewerId])
+  @@index([submissionId])
+  @@index([reviewerId])
 }
 
 // ─── COMMUNITY / DISCUSSION ─────────────────────────────
@@ -965,6 +1173,9 @@ model VolunteerCertificate {
   issuedAt           DateTime         @default(now())
   pdfUrl             String?
 
+  certificateTemplateId String?
+  certificateTemplate   CertificateTemplate? @relation(fields: [certificateTemplateId], references: [id], onDelete: SetNull)
+
   @@index([userId])
   @@index([volunteerProfileId])
   @@index([verificationCode])
@@ -1109,6 +1320,35 @@ model NewsletterSubscriber {
   unsubscribeToken String    @unique
 
   @@index([unsubscribedAt])
+}
+
+// ─── DYNAMIC FORMS (Prompt 30) ───────────────────────────
+
+model DynamicForm {
+  id              String                @id @default(cuid())
+  title           String
+  description     String                @default("")
+  path            String                @unique
+  fields          Json
+  status          DynamicFormStatus     @default(DRAFT)
+  publishedAt     DateTime?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+  updatedByUserId String
+  updatedBy       User                  @relation(fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  responses       DynamicFormResponse[]
+
+  @@index([status, path])
+}
+
+model DynamicFormResponse {
+  id          String      @id @default(cuid())
+  formId      String
+  form        DynamicForm @relation(fields: [formId], references: [id], onDelete: Cascade)
+  answers     Json
+  submittedAt DateTime    @default(now())
+
+  @@index([formId, submittedAt])
 }
 
 // ─── EMAIL CAMPAIGNS (Prompt 11) ────────────────────────
@@ -1454,9 +1694,10 @@ model LearningProgram {
   createdAt    DateTime              @default(now())
   updatedAt    DateTime              @updatedAt
 
-  modules   LearningModule[]
-  progress  InstructorHubProgress[]
-  resources ResourceProgramLink[]
+  modules      LearningModule[]
+  progress     InstructorHubProgress[]
+  resources    ResourceProgramLink[]
+  certificates HubCertificate[]
 
   @@index([track])
   @@index([status])
@@ -1471,7 +1712,7 @@ model LearningModule {
   sortOrder         Int             @default(0)
   isExemptSkippable Boolean         @default(false)
 
-  lessons  LearningLesson[]
+  lessons LearningLesson[]
 
   @@index([programId])
 }
@@ -1495,19 +1736,19 @@ model LearningLesson {
 }
 
 model InstructorHubProgress {
-  id                String           @id @default(cuid())
-  userId            String
-  user              User             @relation("HubProgressUser", fields: [userId], references: [id], onDelete: Cascade)
-  programId         String
-  program           LearningProgram  @relation(fields: [programId], references: [id], onDelete: Cascade)
-  lessonId          String
-  lesson            LearningLesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  state             HubProgressState @default(NOT_STARTED)
-  watchedDurationSec Float           @default(0)
-  lastPingAt        DateTime         @default(now())
-  completedAt       DateTime?
-  skippedAt         DateTime?
-  updatedAt         DateTime         @updatedAt
+  id                 String           @id @default(cuid())
+  userId             String
+  user               User             @relation("HubProgressUser", fields: [userId], references: [id], onDelete: Cascade)
+  programId          String
+  program            LearningProgram  @relation(fields: [programId], references: [id], onDelete: Cascade)
+  lessonId           String
+  lesson             LearningLesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  state              HubProgressState @default(NOT_STARTED)
+  watchedDurationSec Float            @default(0)
+  lastPingAt         DateTime         @default(now())
+  completedAt        DateTime?
+  skippedAt          DateTime?
+  updatedAt          DateTime         @updatedAt
 
   @@unique([userId, lessonId])
   @@index([userId, programId])
@@ -1579,15 +1820,15 @@ model ServiceType {
 }
 
 model PartnerServiceOffer {
-  id            String        @id @default(cuid())
+  id            String         @id @default(cuid())
   partnerId     String
   partner       PartnerProfile @relation(fields: [partnerId], references: [id], onDelete: Cascade)
   serviceTypeId String
-  serviceType   ServiceType   @relation(fields: [serviceTypeId], references: [id], onDelete: Cascade)
-  isActive      Boolean       @default(true)
-  sortOrder     Int           @default(0)
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  serviceType   ServiceType    @relation(fields: [serviceTypeId], references: [id], onDelete: Cascade)
+  isActive      Boolean        @default(true)
+  sortOrder     Int            @default(0)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 
   @@unique([partnerId, serviceTypeId])
   @@index([serviceTypeId])
@@ -1595,28 +1836,28 @@ model PartnerServiceOffer {
 }
 
 model ServiceRequest {
-  id                 String               @id @default(cuid())
-  userId             String
-  user               User                 @relation("ServiceRequestUser", fields: [userId], references: [id], onDelete: Cascade)
-  partnerId          String
-  partner            PartnerProfile       @relation(fields: [partnerId], references: [id], onDelete: Restrict)
-  serviceTypeId      String
-  serviceType        ServiceType          @relation(fields: [serviceTypeId], references: [id], onDelete: Restrict)
-  message            String?
-  status             ServiceRequestStatus @default(REQUESTED)
-  integrationMode    PartnerIntegrationMode @default(MANUAL)
-  handoffStatus      PartnerHandoffStatus @default(PENDING)
+  id                  String                 @id @default(cuid())
+  userId              String
+  user                User                   @relation("ServiceRequestUser", fields: [userId], references: [id], onDelete: Cascade)
+  partnerId           String
+  partner             PartnerProfile         @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  serviceTypeId       String
+  serviceType         ServiceType            @relation(fields: [serviceTypeId], references: [id], onDelete: Restrict)
+  message             String?
+  status              ServiceRequestStatus   @default(REQUESTED)
+  integrationMode     PartnerIntegrationMode @default(MANUAL)
+  handoffStatus       PartnerHandoffStatus   @default(PENDING)
   externalReferenceId String?
-  externalStatus     String?
-  integrationDetail  Json?
-  deepLinkTokenHash  String?              @unique
-  deepLinkUrl        String?
-  deepLinkExpiresAt  DateTime?
-  handledById        String?
-  handledBy          User?                @relation("ServiceRequestHandler", fields: [handledById], references: [id], onDelete: SetNull)
-  handledAt          DateTime?
-  createdAt          DateTime             @default(now())
-  updatedAt          DateTime             @updatedAt
+  externalStatus      String?
+  integrationDetail   Json?
+  deepLinkTokenHash   String?                @unique
+  deepLinkUrl         String?
+  deepLinkExpiresAt   DateTime?
+  handledById         String?
+  handledBy           User?                  @relation("ServiceRequestHandler", fields: [handledById], references: [id], onDelete: SetNull)
+  handledAt           DateTime?
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
 
   changeLog ServiceRequestChangeLog[]
 
@@ -1654,11 +1895,11 @@ model ResourceLibraryCategory {
 }
 
 model ResourceLibraryItem {
-  id          String                   @id @default(cuid())
-  title       String
-  description String?
-  categoryId  String?
-  category    ResourceLibraryCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  id            String                   @id @default(cuid())
+  title         String
+  description   String?
+  categoryId    String?
+  category      ResourceLibraryCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   itemType      ResourceLibraryItemType  @default(DOCUMENT)
   fileKey       String?
   fileUrl       String?
@@ -1666,8 +1907,8 @@ model ResourceLibraryItem {
   tags          String[]                 @default([])
   isActive      Boolean                  @default(true)
   downloadCount Int                      @default(0)
-  createdAt   DateTime                 @default(now())
-  updatedAt   DateTime                 @updatedAt
+  createdAt     DateTime                 @default(now())
+  updatedAt     DateTime                 @updatedAt
 
   programLinks ResourceProgramLink[]
 

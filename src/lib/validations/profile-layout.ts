@@ -45,7 +45,28 @@ export const ALLOWED_COLORS = [
 
 export const ALLOWED_FONTS = ["Inter", "Poppins", "Playfair Display", "Cairo"] as const;
 
-export const SECTION_LAYOUTS = ["default", "grid-2", "grid-3", "centered"] as const;
+export const SECTION_LAYOUTS = [
+  "default",
+  "grid-2",
+  "grid-3",
+  "grid-4",
+  "centered",
+  "split",
+] as const;
+
+export const HERO_LAYOUTS = ["default", "centered", "split", "compact"] as const;
+
+export const HERO_BACKGROUNDS = [
+  "inherit",
+  "gradient",
+  "solid",
+  "dots",
+  "grid",
+  "waves",
+  "image",
+] as const;
+
+export const HERO_CTA_TARGETS = ["top_course", "custom", "none"] as const;
 
 const testimonialItemSchema = z.object({
   quote: z.string().min(1).max(500),
@@ -75,7 +96,39 @@ const customHtmlSchema = z.object({
     .default(CUSTOM_HTML_DEFAULT_HEIGHT),
 });
 
+/**
+ * Restricts a CTA link to safe, non-executable schemes. Strips markup so a
+ * value can never escape its attribute context, and rejects `javascript:`,
+ * `data:`, and every other scheme not on the allowlist. Applied at save time
+ * and again at render time (defense in depth).
+ */
+export function sanitizeCtaUrl(input: string | null | undefined): string {
+  const v = String(input ?? "").trim().replace(/[<>"']/g, "");
+  if (v === "") return "#";
+  if (/^(https?:\/\/|mailto:|tel:)/i.test(v)) return v;
+  return "#";
+}
+
+const heroDataSchema = z.object({
+  type: z.literal("hero"),
+  headline: z.string().max(120).optional(),
+  tagline: z.string().max(300).optional(),
+  ctaLabel: z.string().max(40).optional(),
+  ctaTarget: z.enum(HERO_CTA_TARGETS).default("none").optional(),
+  ctaUrl: z
+    .string()
+    .max(1000)
+    .refine(
+      (v) => v === "" || /^(https?:\/\/|mailto:|tel:)/i.test(v),
+      "CTA link must use http(s), mailto:, or tel:",
+    )
+    .optional(),
+  background: z.enum(HERO_BACKGROUNDS).default("inherit").optional(),
+  layout: z.enum(HERO_LAYOUTS).default("default").optional(),
+});
+
 const sectionDataSchema = z.discriminatedUnion("type", [
+  heroDataSchema,
   z.object({ type: z.literal("testimonials"), items: z.array(testimonialItemSchema).max(10) }),
   z.object({ type: z.literal("faq"), items: z.array(faqItemSchema).max(10) }),
   z.object({ type: z.literal("why_learn"), ...whyLearnSchema.shape }),
@@ -116,6 +169,10 @@ export const saveProfileLayoutSchema = z.object({
 export type ProfileSection = z.infer<typeof profileSectionSchema>;
 export type ProfileTheme = z.infer<typeof profileThemeSchema>;
 export type SaveProfileLayoutInput = z.infer<typeof saveProfileLayoutSchema>;
+export type HeroData = z.infer<typeof heroDataSchema>;
+export type HeroLayout = z.infer<typeof heroDataSchema>["layout"];
+export type HeroBackground = z.infer<typeof heroDataSchema>["background"];
+export type HeroCtaTarget = z.infer<typeof heroDataSchema>["ctaTarget"];
 
 export const DEFAULT_PROFILE_THEME: ProfileTheme = {
   primaryColor: "#1a3a8f",

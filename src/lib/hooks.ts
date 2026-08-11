@@ -12,16 +12,6 @@ import {
   type UserWithRoles,
 } from "@/lib/permissions";
 
-export function useUserRoles(): UserRole[] {
-  const [roles, setRoles] = useState<UserRole[]>([]);
-
-  useEffect(() => {
-    getUserRoles().then(setRoles);
-  }, []);
-
-  return roles;
-}
-
 export interface UsePermission {
   can: (action: Action) => boolean;
   ready: boolean;

@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { Prisma, PrismaClient, Role, ScopeType } from "@prisma/client";
+import { Prisma, PrismaClient, Role, ScopeType, CertificateTemplateType } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { hashPassword } from "better-auth/crypto";
 import { LEGACY_RULES } from "../src/lib/services/hub-assistant";
@@ -916,6 +916,61 @@ async function main() {
 
   await recomputeBadgesFor(demoInstructor.id);
   console.log(`Demo instructor badges recomputed`);
+
+  // ─── Certificate Templates ─────────────────────────────
+  const DEFAULT_CERT_TEMPLATES: {
+    type: CertificateTemplateType;
+    name: string;
+    organizationName: string;
+    title: string;
+    recipientLabel: string;
+    achievementLabel: string;
+    accentColor: string;
+    fontFamily: string;
+    isDefault: boolean;
+  }[] = [
+    {
+      type: "COURSE",
+      name: "Course Completion",
+      organizationName: "LNKADEMY",
+      title: "Certificate of Completion",
+      recipientLabel: "This is to certify that",
+      achievementLabel: "has successfully completed the course",
+      accentColor: "#1a3a8f",
+      fontFamily: "Inter",
+      isDefault: true,
+    },
+    {
+      type: "VOLUNTEER",
+      name: "Volunteer Service",
+      organizationName: "LNKADEMY",
+      title: "Certificate of Volunteer Service",
+      recipientLabel: "This is to certify that",
+      achievementLabel: "for their valuable contribution to",
+      accentColor: "#14b8a6",
+      fontFamily: "Inter",
+      isDefault: true,
+    },
+    {
+      type: "HUB",
+      name: "Program Completion",
+      organizationName: "LNKADEMY",
+      title: "Certificate of Program Completion",
+      recipientLabel: "This is to certify that",
+      achievementLabel: "has successfully completed the instructor program",
+      accentColor: "#6366f1",
+      fontFamily: "Inter",
+      isDefault: true,
+    },
+  ];
+  for (const template of DEFAULT_CERT_TEMPLATES) {
+    await prisma.certificateTemplate.upsert({
+      where: { name: template.name },
+      update: {},
+      create: { ...template, updatedByUserId: superAdmin.id },
+    });
+  }
+  console.log(`${DEFAULT_CERT_TEMPLATES.length} certificate templates seeded`);
 
   await seedInstructorHub(superAdmin.id);
   await seedHubAssistantData();

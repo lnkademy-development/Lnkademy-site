@@ -2,6 +2,264 @@
 
 ---
 
+## 2026-08-11 (Homepage + `/apply/instructor` "replaced with much smaller version" / "deleted" — BUG FIX POLICY diagnosis + repair)
+
+### Phase
+HIGH REGRESSION report: homepage was "replaced with much smaller, far less complete version" and `/apply/instructor` was "deleted entirely". Neither was true of the source tree or the live server — one DB config row had silently shrunk.
+
+### Type
+Incident Response (BUG FIX POLICY) — Scoped restoration of the reported losses. Code diagnosis first; DB row repair + one 1-char renderer fix; no feature work.
+
+### Report
+Reported symptoms: (1) the homepage renders only a handful of sections instead of the full curated homepage; (2) `/apply/instructor` appears gone.
+
+### Diagnosis (protocol order)
+1. **git history — nothing was ever deleted.** Only 19 commits exist (`b321bae` navbar upgrade → `329a9fd` first); `git log --all` tracks every `src/components/homepage/*` component back to `329a9fd`/`0804526`/`31194a7`/`819c8c5` and `/apply/instructor` to `8cb1f81`/`0804526`. No commit removed, renamed, or replaced either feature. The only working-tree deletions are `src/components/layout/instructor-mobile-nav.tsx`, `student-mobile-nav.tsx`, `workspace-switcher.tsx` — unrelated.
+2. **Both features confirmed intact in the tree and live.** `src/app/[locale]/page.tsx` (12 lines) → `getHomepageData()` (`src/actions/homepage.ts`, 23KB) → `HomepageClient` → `SectionRenderer`; all 13 homepage components git-CLEAN; admin editor `src/app/[locale]/(dashboard)/dashboard/admin/homepage-editor/page.tsx` (614 lines, `@hello-pangea/dnd`, 11-type SECTION_REGISTRY). `/apply/instructor` = `src/app/[locale]/(public)/apply/instructor/page.tsx` (15.5KB full client form) + `applyAsInstructor`/`getMyApplication` in `src/actions/instructor.ts`, linked from `/for-instructors`. Live curl: `/en/apply/instructor` → 200 with form markers.
+3. **Root cause located in the DB, not the code.** `HomepageLayoutConfig.locale="en"` held only **4** sections (`hero`, `sponsored`, `popular_courses`, `category_browser`) vs the documented full layout of **9** (seed `default_homepage_layout` + the `ar` row: search_hero, category_pills, trending_courses, popular_courses, new_releases, category_browser, sponsored, why_lnkademy, best_instructors). No `homepage.layout.update` audit rows exist → the en row was reduced out-of-band with no admin save / no audit trail. The code was never the problem.
+
+### Root Cause
+The `en` homepage layout config in the DB had been reduced to 4 of the 9+ documented sections. Because the homepage renders **purely from `HomepageLayoutConfig`** (zero hardcoded section order), the homepage displayed only those 4 sections — matching the "much smaller" report exactly. `/apply/instructor` was never affected (the report for it was based on the homepage-looking "everything is missing" impression, or a stale check).
+
+### Repair
+- Restored the `en` row to the canonical **9-section** set in the editor's new format (`id`/`type`/`title`/`visible`), with **empty titles** so `SectionRenderer` falls back to localized i18n headings (`th('popularCourses')`, etc.) instead of the seed-shape raw type names (`trending_courses`) that old-format configs render.
+- **1-char renderer fix found during verification:** `src/components/homepage/sponsored-rail.tsx` used `sectionTitle ?? t('homepage.sponsoredTitle')` — nullish coalescing treats `""` as a real value, so an empty-title sponsored section rendered a **blank h2** (no "Sponsored" heading). Changed to `||` to match every other rail (`course-rail.tsx`/`instructors-rail.tsx`) → localized "Sponsored" heading restored.
+- Stale-`.next` cleanup per protocol Step 3 (`rm -rf .next` + fresh `next dev`) so no build-cache class regression hides under the fix.
+- No source feature was rebuilt — the code was never missing.
+
+### Verification (real navigation, real data, both locales, logged-in + logged-out)
+- **`/en`** — h1 "Learn from the Best Instructors" (search_hero) + category pills; h2 **Trending Now / Popular Courses / New Releases / Browse Categories / Why LNKADEMY? / Trusted Instructors**; course rails from real catalog; homepage bytes 184KB → 249KB.
+- **`/ar`** — fully localized Arabic headings (رائج الآن، الدورات الأكثر شهرة، جديد، تصفح التصنيفات، لماذا لينكاديمي؟، مدربون موثوقون).
+- **Sponsored rail** — self-hides on zero active placements (by design); verified by inserting a temporary active placement → rendered "Sponsored" + AD label + sponsored cards, then removed (DB restored to 0 placements).
+- **Logged-in homepage** — fresh CDP-signed-up user on `/en`: same full section set renders.
+- **Admin editor** — `/en/dashboard/admin/homepage-editor` as admin: 9 sections in canonical order (`[data-rfd-draggable-id]` count = 9), all 11 SECTION_REGISTRY types present, Save Layout present.
+- **`/apply/instructor`** — fresh CDP user filled the real form (bio 162 chars, domains, hubIntake priorTeachingYears=5, CV/portfolio/linkedin/website) and submitted → **RoleApplication APPLIED** created (domains `["Web Development","JavaScript","React"]`, hubIntake persisted) + audit `instructor.apply` + notification `application_submitted`. (Existing student@ account shows the APPROVED-instructor state correctly.)
+- **Route sweep** — `/en /ar /en/courses /en/instructors /en/for-instructors /en/apply/instructor /en/sign-in /en/sign-up` all 200; `/en/diplomas` 404 is correct (only `/diplomas/[slug]` exists).
+- **Builds** — `npx tsc --noEmit` exit 0; `npx next build` GREEN (compiled successfully).
+- Dev server left running on a clean `.next` so the running instance does not repeat the incident.
+
+### Observations (pre-existing, OUT OF SCOPE — surfaced by the route sweep, not caused by this incident)
+- `/en/faq` + `/en/contact` → **500**: `t.rich()` in Server Components renders function tags as strings (`Functions are not valid as a child of Client Components … {function transformed}`). Already flagged as pre-existing in the 2026-08-01 incident; both files git-unmodified.
+- `/en/diplomas/[slug]` → **500** on `java-backend-diploma`: `Invalid hook call` (reading `useRef`) at `DiplomaBuyCard`'s `useSession()`. The public diploma detail page was never HTTP-verified before (diploma verification was action/DB-level); file git-unmodified. Adjacent, not part of this incident.
+- Design note: `getHomepageData()` hardcodes `locale: "en"` (`src/actions/homepage.ts:214`), so both `/en` and `/ar` render the `en` config row; the empty-title new-format config now yields localized headings in both locales (pre-existing behavior, improved rendering).
+
+### Status
+**✅ RESOLVED** — homepage restored to the full 9-section canonical layout (localized headings in en+ar), `/apply/instructor` verified submitting end-to-end into RoleApplication, admin editor intact, tsc + build green. Root cause was a silently-shrunk DB config row, not a code deletion.
+
+---
+
+## 2026-08-11 (Diplomas — instructor bundles with atomic owned-credit purchase + auto-issued completion certificates)
+
+### Phase
+Added the full diploma lifecycle on top of the course catalog: instructors create a diploma (component picker restricted to their own published courses, pricing policy `BUNDLE_ONLY` vs `BUNDLE_OR_SEPARATE`, price guard **price ≤ sum of component prices**), submit it for review, and an admin publishes it from the existing approval queue (DIPLOMA_REVIEW filter). Published diplomas get a public `/diplomas/[slug]` detail page and a client buy card that computes **owned-credit** from the student's existing component enrollments, so a student who already owns some courses pays only the difference in a single atomic wallet debit. BUNDLE_ONLY component pages remove the individual enroll button and deep-link to the diploma; BUNDLE_OR_SEPARATE keeps it with a "also part of" callout. Completing every component of a purchased diploma auto-issues a PDF diploma certificate (verify code + notification + audit) via a hook in the existing course-certificate action.
+
+### Type
+New feature + Prisma migration `20260811105924_add_diplomas` (`Diploma`, `DiplomaCourse`, `DiplomaCertificate` models; `Enrollment.diplomaId?` FK). New actions, routes, components, i18n.
+
+### Changes
+- `src/actions/diploma.ts` (new, 1096 lines) — instructor CRUD + `submitDiplomaForReview`/`publishDiploma`/`archiveDiploma`/`deleteDiploma`, `assertDiplomaPriceValid` (price ≤ component sum), `getMyPublishedCoursesForDiploma`, `getDiplomaPurchaseContext`, and `purchaseDiploma` (rate-limited, owned-credit pricing, single atomic debit, commission settlement, instructor-earning notification, badge + recommendation recompute). When the student already owns **every** component, the bundle is granted at 0 EGP (enrollments linked via `diplomaId`, audit `alreadyOwnedAll`) instead of the old HTTP-500 `CONFLICT` throw.
+- `src/actions/diploma-certificates.ts` (new, 190 lines) — `tryIssueDiplomaCertificate(userId, diplomaId)`: idempotent; issues only for PUBLISHED diplomas the student owns (≥1 component enrollment linked via `diplomaId`) with all components COMPLETED; PDF upload + `pdfUrl`, audit `certificate.diploma.issued`, notification `diploma_certificate_issued` → `/verify/{code}`. Concurrency-hardened: a `P2002` unique-violation now reuses the row the winning concurrent hook created instead of crashing.
+- `src/actions/certificate.ts` — `issueCertificate` now fires `tryIssueDiplomaCertificate` best-effort for every PUBLISHED diploma containing the completed course (line ~143).
+- Routes — `/dashboard/instructor/diplomas` (list + `new` + `[id]` editor), admin `/dashboard/admin/approval-queue` DIPLOMA_REVIEW publishing, public `/diplomas/[slug]`.
+- Components — `src/components/diplomas/` (`diploma-buy-card.tsx` state machine with owned-credit display; `diploma-card.tsx`; `course-diploma-banner.tsx`); `enroll-button.tsx` blocks BUNDLE_ONLY individual enrollment.
+- Bug fixes during verification — `getMyPublishedCoursesForDiploma` serializes `price` to `Number` (Prisma `Decimal` leaked into a client component and broke hydration → forms lost React binding); `DiplomaBuyCard` passes `currency: "EGP"` to `diploma.ownedCredit` (next-intl threw on the missing `{currency}` arg, killing the buy card for signed-in students).
+- i18n — `diploma.*` namespace en+ar; parity **2313 = 2313**.
+- Verification scripts — `scripts/peer-verification/diploma-e2e.mjs` (CDP browser E2E), `diploma-complete.mts` (DB + certificate invariants), plus throwaway `diploma-{check,reset,cleanup,debug*}` probes.
+
+### Verified
+- `npx tsc --noEmit` exit 0; `npm run build` GREEN (compiled successfully); i18n parity 2313 = 2313 (0 missing either way).
+- Live CDP `diploma-e2e.mjs` — **6/6 steps PASS** on a clean DB state: price>sum guard, both diplomas created + submitted, admin publishes both from DIPLOMA_REVIEW, public pages render, BUNDLE_ONLY course blocks individual enroll + lists the second diploma under "also part of", BUNDLE_OR_SEPARATE keeps enroll + callout, student buy card shows **600 EGP after 200 EGP owned credit**, diploma B purchased as a single atomic **−600** debit (wallet 925→325), diploma A enrolled at **0 EGP**, BUNDLE_ONLY block holds.
+- `diploma-complete.mts` — **18/18 checks PASS**: wallet 325, single −600 ledger entry naming the diploma, audit `finalPrice=600`/`ownedCredit=200`, instructor earning notification; real `issueCertificate` action completes java, simulated final component completion, diploma A certificate issued (PDF URL, notification → `/verify/{code}`, audit logged, idempotent repeat), diploma B withheld until all 3 components complete; no P2002 stragglers after the concurrency hardening.
+
+---
+
+## 2026-08-11 (Course Detail Redesign — marketplace hero + tabbed content)
+
+### Phase
+Redesigned the public pre-enrollment course page `/courses/[slug]` from a single scroll page (hero band + stacked sections + right sticky price card) into a modern marketplace layout: a gradient hero with breadcrumb (+ category deep-link), title, line-clamped one-liner, instructor deep-link (`/instructors/{id}` with avatar / verified badge / badge tier), and at-a-glance stats (rating, students, language, level, self-paced); a prominent white enroll card that overlaps the hero (`lg:-mt-56`) and stays sticky (`lg:sticky lg:top-24`) while the user browses; and a tabbed content rail — About / Outcomes / Modules / Testimonials / Recommendations. Purely visual/structural — reuses the existing `Course` schema and the existing `getCourseBySlug`/`getReviewStats`/`getRelatedCourses`/`formatPrice`/`EnrollButtonClient` (unchanged wiring); no migration, no data-model change, no action-layer change. All tabs render from real data and degrade gracefully: Outcomes hidden when no `learningOutcomes`, Recommendations hidden when no related courses, Testimonials shows an honest empty state when no reviews. RTL-correct (`rtl:rotate-180` on chevrons, grid order follows the direction).
+
+### Type
+Visual/structural redesign (server page rewrite + one new client tab component + i18n keys). No schema/action changes.
+
+### Changes
+- `src/app/[locale]/(public)/courses/[slug]/page.tsx` — rewritten. Hero: breadcrumb (Courses → category, links preserved), title, `line-clamp-3` one-liner, instructor deep-link, stats row (rating, students, language, level, self-paced), last-updated line. JSON-LD kept. Content rail: a `tabs[]` of server-rendered panels passed as `children` (keyed via `Fragment`) to the new client `CourseDetailTabs`; `order-1/2` utilities keep the enroll card above the tabs on mobile and in the right rail on desktop. Panels: About (description, Requirements + target audience side-by-side, instructor card, FAQ accordion), Outcomes (`learningOutcomes` grid + estimated-hours/certificate callouts), Modules (module accordions with lesson counts + preview badges + durations), Testimonials (rating summary + distribution bars + review cards + empty state + enrolled-only write-review form), Recommendations (related `CourseCard` grid, whole tab hidden when none).
+- `src/components/courses/course-detail-tabs.tsx` (new, client) — ARIA-compliant tablist (`role=tab/tablist/tabpanel`, `aria-selected`, `aria-controls`, localized `ariaLabel` prop), scrollable underline tab bar, renders only the active panel (inactive panels `hidden`).
+- i18n — new `course.detail` namespace en+ar (`sectionsAria`, `selfPaced`, `deviceAccess`, `verifiedInstructor`, `tabs.{about,outcomes,modules,testimonials,recommendations}`, `aboutTitle`, `outcomesTitle/Subtitle`, `modulesTitle/Subtitle`, `testimonialsTitle/Subtitle`, `recommendationsTitle/Subtitle`, `noTestimonials`, `reviewCta`, `reviewCtaHint`). Parity **2264 = 2264, 0 missing**.
+- `scripts/peer-verification/course-detail-e2e.mjs` (new) — 20-step live CDP E2E (see Verified).
+
+### Verified
+- `npx tsc --noEmit` exit 0; `npm run build` GREEN (236 pages); i18n parity 2264 = 2264 (0 missing either way).
+- Live CDP E2E `scripts/peer-verification/course-detail-e2e.mjs` — **20/20 PASS, exit 0**, re-run clean on a fresh dev server after the build: hero (title/breadcrumb/stats/instructor deep-link), sticky enroll card (price 200 EGP, anonymous `/sign-in` CTA, money-back guarantee), degraded tab set for the empty-data baseline (About/Modules/Testimonials/Recommendations — no Outcomes tab), every tab verified from real data (2 modules, 2 reviews, 4 recommendation cards), a temporary java-course enrichment exercised About Requirements/audience/FAQs + Outcomes + enroll-card estimated-hours/tags (then restored to baseline), html-css-js empty-testimonials state, Arabic RTL with localized tabs + working tab switch, zero console/page errors across all scenarios. `next lint` still broken pre-existing (tsc + build are the gates).
+
+---
+
+### Phase
+Restructured the enrolled-student route `/courses/[slug]/learn` from a single self-contained page (Player with in-player tabs, `w-80` lesson tree, per-lesson `localStorage` notes) into a persistent "course hub": a shell with a desktop sidebar (Course Material / Discussion / AI Assistant / Grades & Progress / Notes / Course Info / Peer Review), a mobile drawer, a header with back link + completed/total progress, a main panel that swaps per section with bookmarkable URLs, and a right `xl:` context panel with course-outline quick links. Per-course `aiAssistantEnabled`/`communityEnabled` toggles now hide sidebar items and redirect direct URLs to Course Material. The only genuinely new feature is a modest private per-course Notes store; the legacy per-lesson localStorage notes were left untouched. No business-logic changes.
+
+### Type
+Feature restructure + Prisma migration `20260811021131_add_course_notes` (`CourseNote` model with cascade FKs + `@@index([courseId, userId])`).
+
+### Changes
+- `src/lib/learn-course.ts` (new) — `loadLearnCourse(slug)` loader: PUBLISHED gate → `requireEnrollment` → course/modules/lessons with per-user `LessonProgress` (`completed`/`watchedDurationSec`) flattened onto each lesson; `progressSummary()` derives completed/total. Callers map throws to `notFound()`.
+- `src/app/[locale]/(public)/courses/[slug]/learn/` — new `layout.tsx` (`CourseHubShell`); `page.tsx` rewritten to load via `loadLearnCourse` and render the embedded `Player`; new section pages `discussion/`, `ai/`, `grades/`, `notes/`, `info/`, `peer-review/` (each loads independently → bookmarkable URLs; the layout `redirect()`s toggle-disabled sections back to Course Material).
+- `src/components/learning/course-hub-shell.tsx` (new, client) — props `course{slug,title,aiAssistantEnabled?,communityEnabled?}`, `modules` outline, `progress{completed,total}`, children; mobile drawer (`openMenu`/`closeMenu`), `lg:hidden` hamburger, back link, title + `{completed}/{total}` progress bar, right `xl:` quick-links panel.
+- `src/components/learning/course-hub-sidebar.tsx` (new, client) — 7-item nav; Discussion + AI Assistant items hidden when the corresponding per-course toggle is off.
+- `src/components/learning/course-notes.tsx` (new, client) — add/list/delete notes, 5000-char cap + live counter, delete-with-confirm, `noteCount`, error banners.
+- `src/actions/notes.ts` (new) — `getCourseNotes`/`addCourseNote` (`requireEnrollment`-gated, `EMPTY_NOTE`/`NOTE_TOO_LONG`), `deleteCourseNote` (owner-only: `UNAUTHORIZED`/`NOT_FOUND`/`FORBIDDEN`).
+- `src/components/learning/grades-progress.tsx` + `course-peer-review.tsx` (new, client) — grades + peer surfaces ported from the dashboard components; `noPeerScores` empty state on unreviewed submissions.
+- `src/components/learning/player.tsx` — new `embedded` prop (renders without the full-page top bar; the lesson-tree aside is retained in the hub panel); `ai-assistant-panel.tsx` — new `defaultOpen` prop.
+- i18n — new `course.hub` + `course.notes` namespaces (en+ar). Post-audit cleanup: Course Info "Modules" card fixed (`dt`/`dd` both read the wrong `course.moduleCount` namespace → now `course.hub.modulesLabel` label + `course.hub.moduleCount` value); Grades shows `noPeerScores` when a submission has no average yet; removed dead keys `sectionNotesTitle/sectionNotesSubtitle`, `notPublished`, `course.notes.deleteLoading/deleteConfirm`. Parity **2243 = 2243, 0 missing**.
+- E2E hardening (`scripts/peer-verification/hub-e2e.mjs`) — SECTIONS precompile loop (warm every section route first), `navTo(s, label, targetPath)` retry helper asserting `location.pathname` ends with the target, `NEXT_LOCALE=en` cookie reset before scenario B, `process.exit(0)` on success. Root causes found while hardening: cold Turbopack compiles made first-section POSTs 404 (3.5s+ compiles during dev rebuilds); `waitText("Overall progress")` is satisfied instantly by the sidebar text so URL assertions raced RSC navigation; the `next-intl` middleware persists the `NEXT_LOCALE` cookie from the RTL step so bare paths redirected to `/ar`; the node process never exited after PASS (the Chrome child keeps the event loop alive).
+
+### Verified
+- `npx tsc --noEmit` exit 0; `npm run build` GREEN; i18n parity 2243 = 2243 (0 missing either way).
+- Live CDP E2E `scripts/peer-verification/hub-e2e.mjs` — **17/17 PASS, exit 0**: student logged in; sidebar shows all 7 sections; Course Material renders the embedded player; Discussion / AI Assistant / Grades & Progress / Notes / Course Info / Peer Review each reachable with correct URLs (precompiled); note added → persists after reload; mobile 390px drawer open/close; Arabic RTL renders; toggles OFF hide Discussion + AI Assistant in the sidebar and direct URLs redirect to Course Material; toggles restored at end. `next lint` still broken pre-existing (tsc + build are the gates).
+
+---
+
+## 2026-08-10 (Peer Reviews — per-course review config + reporting, two live distinct-config E2Es)
+
+### Phase
+Peer-review configuration + moderation, built on top of the wired peer-review routes. The earlier extension used a fixed rubric shape (numeric criteria, 3 reviews, attributed reviewers). This session made rubric + review flow per-course configurable: criteria can be NUMERIC (1–10) / PASS_FAIL / required TEXT; each course gets a `PeerReviewConfig` singleton (min reviews, anonymous reviewers, deadline window, min feedback length, reviewer eligibility); students can report a review they received; instructors see open reports on the course panel; admins get a global Reported Reviews page. Pre-existing numeric rubrics and reviews keep working unchanged (no rubricScores key migration).
+
+### Type
+Feature extension + Prisma migration `20260810120536_add_peer_review_config` (`RubricCriterion.type/required`, `PeerReviewConfig` singleton per course, `PeerReview.reported/reportReason/reportResolved`). Zero data migration for existing reviews.
+
+### Changes
+- `src/actions/review.ts` — rewritten: `getPeerReviewConfig` (fallback defaults when row absent), `getCourseReviewConfig`/`updateCourseReviewConfig` (upsert + audit `review.config.update`), `assignReviewers` (deadline via assignment, enrollment + CAPSTONE_SUBMITTED eligibility gates, notify), `createReview` (assignment deadline, `INVALID_FEEDBACK` min-length, dynamic `validateAnswers` per criterion type, notify, auto-REVIEWED at minReviews), `getReviews` (anonymous masking), `reportReview` (author-only, double-report guard, notify instructor `peer_review_reported`), `getReportedReviews(courseId?)` (course-scoped for instructors, global for admin), `resolveReviewReport`, `getMyReviewHub`, `getReviewerCandidates` (+ email), `getReviewPageData` (config + deadlinePassed + isAuthor + masked reviews with reported state).
+- `src/actions/rubric.ts` — `createCriterion`/`updateCriterion` persist `type` + `required` (audit details included).
+- `src/lib/validations/submission.ts` — rewritten schemas incl. `updateReviewConfigSchema`, `reportReviewSchema`, `criterionTypeSchema`, `peerReviewEligibilitySchema`.
+- `src/lib/permissions.ts` — `review.report` / `review.config.manage` / `review.report.resolve` actions; admin Reported Reviews page + sidebar registration.
+- `src/lib/services/notification.ts` — `peer_review_reported` added to the `NotificationType` union.
+- Student UI: `review-form.tsx` (dynamic NUMERIC buttons / PASS_FAIL radios / TEXT textarea, `allScored` per type+required, total/max/normalized), `review-page-client.tsx` (author-gated `ReportButton`, anonymous reviewer label, deadline-passed banner), `review-hub-client.tsx` (minReviews from config, criteria count + deadline shown).
+- Instructor UI: `rubric-editor.tsx` (type selector + required toggle), new `review-config-editor.tsx` (min reviews / deadline / min feedback / eligibility / anonymous + save), `course-reviews-panel.tsx` (Review Settings / Rubric / Reported Reviews toggle sections + resolve action).
+- Admin: `/dashboard/admin/reported-reviews` (global list + resolve).
+- i18n: `course.peer` + `dashboard.admin` + `nav.reportedReviews` keys en+ar (parity 2193 = 2193).
+
+### Verified
+- `npx tsc --noEmit` exit 0; `npm run build` GREEN; i18n parity 2193 = 2193.
+- Two live distinct-config E2Es via CDP: `scripts/peer-verification/peer-e2e.mjs` (java: numeric 1–10, attributed, min-3) 16/16; `scripts/peer-verification/config-e2e.mjs` (html css js: pass/fail + required text, anonymous, deadline, 20-char min feedback) 12/12 — config editor loads/saves, rubric types render, anonymous masking, min-feedback gate, report → instructor panel → admin resolve → both panels clear.
+
+---
+
+## 2026-08-10 (Peer Reviews — student/instructor routes wired + live CDP verification)
+
+### Phase
+Peer-review system (audit + full extension, NO migration). Existing data model (`ProjectSubmission`, `PeerReview`, `RubricCriterion`) was migrated but its UI was orphaned: `SubmissionForm`, `ReviewForm`, `RubricEditor` were unused. This session wired real routes, added student + instructor flows, i18n en/ar parity, Prompt-32 a11y, and verified end-to-end in live headless Chrome.
+
+### Type
+Feature extension (routes + components + actions). No DB migration required.
+
+### Changes
+- `src/actions/review.ts` — new `getMyReviewHub()` (student hub: pending <3 reviews / not own / not already reviewed + rubric count; my submissions with avg score; enrollable courses with `hasSubmission`), `getReviewerCandidates(submissionId)` (instructor/admin gated, excludes author + assigned), `getReviewPageData(submissionId)` (submission view, rubric, existing review, `canReview`). Exported interfaces `ReviewHubPendingItem`, `ReviewHubMySubmission`, `ReviewHubCourse`, `ReviewerCandidate`, `ReviewPageSubmissionView`.
+- `src/actions/instructor.ts` — `getMyCoursesWithPendingSubmissions()` + `CourseWithPendingSubmissions` (instructor dashboard pending card → first pending course's reviews page).
+- Components refactored to used + i18n + a11y (labels, radiogroup/`role="radio"`/`aria-checked`, `aria-live`, disabled states, focus rings): `src/components/reviews/submission-form.tsx`, `review-form.tsx`, `rubric-editor.tsx`.
+- New components: `review-hub-client.tsx` (pending list, my submissions, inline submit), `submit-project-client.tsx` (course `<select>` → form), `review-page-client.tsx` (write review, existing review card, reviews received), `course-reviews-panel.tsx` (instructor inbox + `AssignReviewersModal` checkbox candidates, Esc close, reload after assign; RubricEditor toggle; status badges `{n}/3 reviews`).
+- Student routes (server components, `force-dynamic`): `dashboard/(student)/reviews/page.tsx`, `reviews/submit/page.tsx` (`?course=`), `reviews/[id]/page.tsx`.
+- Instructor route: `dashboard/instructor/courses/[id]/reviews/page.tsx` (`Promise.all([getSubmissions, getRubric])`).
+- Nav wiring: sidebar `STUDENT_NAV` + `nav.peerReviews`; instructor dashboard pending-submissions card; course detail "Peer Reviews & Rubric" quick action; student-dashboard "Peer Reviews Due" items link to `/dashboard/reviews/{id}`.
+- i18n `course.peer` namespace (en+ar, parity 2149 = 2149) + `nav.peerReviews`.
+
+### Verified
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (234/234 static pages).
+- Live CDP harness `scripts/peer-verification/peer-e2e.mjs` (headless Chrome + `next/dist/compiled/ws`): instructor adds rubric criterion via RubricEditor on course reviews page; student submits project via `/dashboard/reviews/submit` → hub shows it; 3 reviewers each see pending item on `/dashboard/reviews`, write review (radiogroup scoring + feedback), status SUBMITTED → REVIEWED at 3 reviews; author hub shows Reviewed + 3 reviews + average; instructor panel shows Reviewed badge; DB asserts status REVIEWED + 3 reviews + scores in 0–5 (normalization `total/maxPossible*5`). Supporting scripts: `seed-e2e.mts` (resets java-course scenario), `assert-db.mjs`, `state.mts`, `auth-audit.mts`, `peer-audit.mts`, `cdp.mjs`, `harness.mjs`.
+- Arabic locale checked live: `lang=ar dir=rtl`, hub + sidebar render `course.peer` translations.
+
+### Note
+E2E drives seeded demo accounts: `instructor@lnkademy.com`/`Instructor123!`, `student@lnkademy.com`/`Student123!` (Mohamed), `peer-r{1..3}@lnkademy.com`/`Peer123!` (created by `seed-e2e.mts`), course `cms913ryt0000omdcphfv1ecb` (java course). `peer-r{1..3}` and their `Code Quality/Functionality/Documentation` rubric + 1 `Code Style` criterion remain in the DB from verification.
+
+---
+
+## 2026-08-10 (Dynamic Forms — admin builder + public catch-all, live verification UNPARKED)
+
+### Phase
+Dynamic forms (Prompt 30) — built earlier + uncommitted, with live CDP verification parked. Today that verification was completed end-to-end as a super admin. Feature: admins build public forms (job applications, surveys) with 7 field types, publish them to a custom path, and collect/examine submissions.
+
+### Type
+Feature (built) + live verification completed. Prisma migration `20260809193412_dynamic_forms` (`DynamicForm` + `DynamicFormResponse`), no business-logic changes this session.
+
+### Changes (recap of the built feature being verified)
+- `prisma/schema.prisma` — `DynamicForm` (title/description/unique path/fields Json/status DRAFT|PUBLISHED/publishedAt/updatedByUserId) + `DynamicFormResponse` (answers Json, cascade delete).
+- `src/lib/validations/dynamic-forms.ts` — field types `short_text|long_text|email|number|single_select|multi_select|file`, path regex, `buildFormAnswerSchema` server rules.
+- `src/actions/dynamic-forms.ts` — admin-gated CRUD + publish/unpublish (audit), paged responses, CSV/PDF export, public `submitFormResponse` (rate-limited, server-validated), `assertPathAvailable` route-conflict guard.
+- `src/app/[locale]/(dashboard)/dashboard/admin/dynamic-forms/` — list + quick-create, `[id]` field builder (DnD, publish toggle, "View live"), `[id]/responses` table + CSV/PDF export.
+- `src/app/[locale]/(public)/[...formPath]/` + `src/components/forms/dynamic-form-renderer.tsx` — public catch-all (DRAFT → 404), full renderer with client validation + file upload via `POST /api/forms/upload`.
+- i18n `forms` namespace en+ar (parity 2153 = 2153).
+
+### Verified
+- `npx tsc --noEmit` exit 0; `npx next build` GREEN.
+- Live CDP harness `cdp-dynamic-forms.mjs` (kept in `/tmp/opencode/`) — **12/12 PASS** as `admin@lnkademy.com`: list page, path-conflict guard (`/courses` → `PATH_TAKEN`), create → editor, all 7 field types, Save DRAFT → Saved., publish → PUBLISHED + View live, list row Published, public form renders title + labels + accepted-formats + select placeholder, fill + submit → "Submitted successfully", responses page 1 response with values + CSV/PDF, DRAFT form created.
+- HTTP: DRAFT path → 404, PUBLISHED path → 200, real `/courses` route unaffected (200). Test data cleaned afterward.
+
+---
+
+## 2026-08-10 (Instructor profile customization — Hero customizer + friction)
+
+### Phase
+Instructor profile customization. The Hero section previously rendered from `user.name` + domains + socials with no structured editing; section layout options topped out at grid-3, and the editor's "preview" was a stale screenshot rather than the live profile. Now: instructors get an admin-approved, brand-safe Hero customizer (headline, tagline, CTA target/label/URL, background style, layout) plus new section layouts and a real live-preview panel. The custom HTML/CSS sandbox boundary is preserved exactly — no scripts, hero flexibility comes entirely from structured enum options, never from loosening the sandbox.
+
+### Type
+Feature + UX friction reduction. Data lives in the existing `InstructorProfile.themeConfig` JSON column (hero fields inside `ProfileSection.data`) — no Prisma migration, no routing or business-logic changes.
+
+### Changes
+- `src/lib/validations/profile-layout.ts` — new `HERO_LAYOUTS` (`default/centered/split/compact`), `HERO_BACKGROUNDS` (`inherit/gradient/solid/dots/grid/waves/image`), `HERO_CTA_TARGETS` (`top_course/custom/none`), `heroDataSchema` (headline ≤120, tagline ≤300, ctaLabel ≤40, ctaTarget, ctaUrl ≤1000 refined to `http(s)|mailto|tel`), `sanitizeCtaUrl`, exported `HeroData/HeroLayout/HeroBackground/HeroCtaTarget`; `SECTION_LAYOUTS` += `grid-4`, `split`.
+- `src/components/instructor/profile-renderer.tsx` — `HeroSection` rewritten: brand-safe `heroBackgroundStyle()` (inherit → theme banner; gradient/solid/dots/grid/waves from theme colors; image → uploaded banner), layout branches default/centered/split/compact, dynamic CTA (`top_course` → `/courses/{topCourse.slug}` course-aware via `courses` prop; `custom` → sanitized URL; `none` → none), name/@username fallbacks for empty text. `StatsSection` grid-3/grid-4, `BioSection` split, `TestimonialsSection` grid-4. Legacy hero data (no `data`) falls back gracefully.
+- `src/actions/instructor-profile-layout.ts` — `sanitizeSection` hero branch re-sanitizes save-side (`stripHtml` on text, `sanitizeCtaUrl` on URL). Banner upload still via existing `storage.upload` (validated `image/*`, ≤8MB).
+- `src/app/[locale]/(dashboard)/dashboard/instructor/profile-customize/page.tsx` — `HeroEditor` (headline/tagline/background swatches/layout/CTA target + conditional label+URL/banner upload), `handleHeroBannerUpload` (sets `bannerImageUrl` only — does not force `bannerStyle`), **live preview panel** with `ProfileRenderer` fed by `getInstructorProfile` mirroring the real public page, reset-to-defaults.
+- `messages/{en,ar}/common.json` — `sectionDescriptions.hero` rewritten; new `hero*`/`livePreview`/`livePreviewHint` keys + `sectionLayouts.grid-4/split`. Parity 2153 = 2153, 0 missing.
+
+### Verified
+- `npx tsc --noEmit` exit 0; `npx next build` GREEN (Compiled successfully, 230/230 static pages).
+- Public-page end-to-end: custom hero (headline/tagline/CTA `top_course`/background `dots`/layout `centered`) persisted in DB rendered on `/instructors/[id]` — all three texts, CTA href `/courses/{slug}`, dots `radial-gradient` pattern, centered layout. Test data restored afterward.
+- Live CDP real-UI harness `cdp-editor.mjs` (kept in `/tmp/opencode/`) — **10/10 PASS**: sign-in, customizer loads, HeroEditor fields present, live-preview panel mirrors the hero (headline/tagline/CTA), reset-to-defaults visible.
+- Sandbox boundary re-verified verbatim: `sandbox=""`, no `allow-scripts`/`allow-same-origin`, DOMPurify forbid lists + css `url()` allowlist + `@import`/`expression`/`javascript:` stripping all unchanged.
+
+---
+
+## 2026-08-09 (Dashboard sidebar re-architecture — grouped collapsible nav + universal mobile drawer)
+
+### Phase
+Dashboard navigation restructure. The shared `sidebar.tsx` listed every admin/instructor destination as a single flat stack (39 admin items), and mobile experience varied by role (student/instructor pill bars; admin/volunteer had NO mobile nav at all). Now: core routes stay top-level, secondary links are grouped into collapsible accordion sections, and a new `dashboard-shell.tsx` gives every role the same slide-out drawer + hamburger on mobile with full keyboard accessibility and RTL support. No destination removed; every link verified reachable.
+
+### Type
+Structural/UX re-architecture. Purely presentational — no data, routing, or business-logic changes. Also fixed two real active-state highlighting bugs (`/admin/users` highlighted Admin Home; `/admin/instructor-hub-policy` highlighted `/admin/instructor-hub`).
+
+### Changes
+- `src/components/layout/sidebar.tsx` — rewritten into grouped collapsible sections: Student `STUDENT_NAV` (dashboard/enrollments/notifications) + Account/Learning groups; Instructor `INSTRUCTOR_NAV` (home, Hub highlighted, courses, analytics, earnings) + Hub/Tools groups; Volunteer flat; Admin `ADMIN_NAV` core (home/approval-queue/analytics/reports) + Management/Finance/Catalog/Content & Pages/Instructor Hub/System groups (39 admin destinations). Toggles are `button[aria-expanded]`, groups default collapsed, auto-open on containing the active route, chevron `rotate-180`. Filtering via `usePermission` (`roleVisible` / `adminVisible` = `can()` + `SUPER_ADMIN_ONLY_ACTIONS` + `canAdminPage`). Active matching: `SECTION_HOME_HREFS` exact for section homes, `=== href || startsWith(href + "/")` for everything else.
+- `src/components/layout/dashboard-shell.tsx` (new) — desktop `aside` (w-64, sticky top-16, scrollable) + mobile hamburger header (`aria-controls`/`aria-expanded`) + slide-out drawer (`role="dialog"`, backdrop close, `inert` + `aria-hidden` closed, `-translate-x-full rtl:translate-x-full` ↔ `translate-x-0`, body scroll lock, focus-to-first-link on open, Escape close + refocus trigger, Tab focus-trap wrap).
+- Layouts `(student)/`, `instructor/` (keeps floating HubAssistant), `volunteer/`, `admin/` (keeps AdminRouteGuard) now all render `DashboardShell`; removed the old nested-`aside` duplication.
+- Deleted `src/components/layout/student-mobile-nav.tsx` + `src/components/layout/instructor-mobile-nav.tsx` (grep: zero references remain).
+- `messages/{en,ar}/common.json` — `nav.groups.{account,learning,hub,tools,management,finance,catalog,content,system}`. Parity 2033 = 2033, 0 missing.
+
+### Verified
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (224/224 static pages).
+- Live CDP real-UI harness `cdp-sidebar-nav.mjs` (kept in `/tmp/opencode/`) — **66/66 PASS**: desktop admin grouped sidebar (6 group headers, collapsed by default, expand/collapse `aria-expanded` + rotated chevron, all 47 admin+student+Home destinations reachable); active-state fixes verified live; mobile student drawer (collapsed → expand → all 7 destinations, focus-trap Tab wrap to close button, backdrop click close + scroll restore, Escape close + refocus hamburger); mobile admin + volunteer drawers (previously NO mobile nav) fully reachable; volunteer `leadership` correctly role-gated hidden for plain VOLUNTEER; RTL `/ar` drawer parks off-screen right when closed / docks right when open, no horizontal overflow anywhere.
+- Harness notes: permissions load asynchronously (`can()`/`canAdminPage`) — tests wait for a role-gated link before asserting drawer contents; focus trap driven by real CDP `Input.dispatchKeyEvent` (synthetic KeyboardEvent does not reliably drive it).
+
+---
+
+## 2026-08-09 (Main site navbar consolidation — dead-code removal + user-menu a11y parity)
+
+### Phase
+Header/navbar cleanup. Audited the shared site header (mounted for all pages via `HeaderClient` in `[locale]/layout.tsx`) before restructuring, per the standing protocol. The header was already lean (logo / Explore mega-menu / notifications bell / user menu signed-in; + Sign in/Get started signed-out) — the described "workspace switcher + social/marketing" clutter was NOT present: `workspace-switcher.tsx` was dead code (defined, never imported) and social links live only in the footer. Scope (user-confirmed "Header cleanup"): remove the dead code and harden the user menu to match the established Explore mega-menu accessibility standard.
+
+### Type
+Dead-code removal + accessibility hardening. No data, routing, or business-logic changes; every nav destination unchanged.
+
+### Changes
+- Deleted `src/components/layout/workspace-switcher.tsx` (never imported by header/sidebar/layouts).
+- `src/lib/routes.ts` — removed orphaned `WORKSPACES` + `WorkspaceDef` (only consumer was the deleted switcher).
+- `src/lib/hooks.ts` — removed `useUserRoles` (only consumer was the deleted switcher; `usePermission` untouched).
+- `src/components/layout/header.tsx` — user menu now matches the Explore mega-menu a11y standard: trigger `aria-expanded` + `aria-haspopup="menu"`, panel `role="menu"` + `aria-label`, items `role="menuitem"`, Escape closes AND refocuses the trigger, chevron `rotate-180` when open.
+- `messages/{en,ar}/common.json` — added `nav.account` (en "Account" / ar "الحساب"). Parity 1999 = 1999, 0 missing.
+
+### Verified
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (221/221 static pages).
+- Live CDP real-UI harness `cdp-header-29.mjs` (kept in `/tmp/opencode/`, reuses the Prompt-28 PUT `/json/new` + desktop-override patterns) — **41/41 PASS**: signed-out desktop (header 65px incl. 1px border, logo → `/`, no bell/user-menu, Sign In + Get Started, Explore open/close + Escape refocus + `aria-haspopup`, link coverage `/courses` + `category=` + auth + `/`); mobile 390px (hamburger, Explore hidden below md, no horizontal overflow, menu focus trap + scroll lock + Escape restore); signed-in instructor desktop (bell + user menu, `aria-expanded` toggle, rotated chevron, destinations Profile `/instructors/{id}` + `/dashboard` + `/dashboard/wallet` + Sign Out, Escape refocus, notifications panel); RTL `/ar` (`dir=rtl`, no overflow, mega panel fully within viewport).
+- No leftover references to the removed symbols anywhere (grep + tsc). `next lint` still broken pre-existing (tsc + build are the gates).
+
+---
+
 ## 2026-08-09 (Instructor Dashboard navigation/structure parity — persistent sidebar + mobile nav + at-a-glance overview)
 
 ### Phase

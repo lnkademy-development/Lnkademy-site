@@ -15,6 +15,7 @@ interface ChatMessage {
 
 interface AiAssistantPanelProps {
   courseId: string;
+  defaultOpen?: boolean;
 }
 
 // ─── Static Response ───────────────────────────────────
@@ -24,9 +25,9 @@ const STATIC_RESPONSE =
 
 // ─── Component ─────────────────────────────────────────
 
-export function AiAssistantPanel({ courseId }: AiAssistantPanelProps) {
+export function AiAssistantPanel({ courseId, defaultOpen }: AiAssistantPanelProps) {
   const t = useTranslations();
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(defaultOpen ?? false);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome",

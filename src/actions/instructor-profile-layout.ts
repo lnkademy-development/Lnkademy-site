@@ -11,8 +11,10 @@ import {
   saveProfileLayoutSchema,
   DEFAULT_PROFILE_THEME,
   DEFAULT_SECTIONS,
+  sanitizeCtaUrl,
   type ProfileSection,
   type ProfileTheme,
+  type HeroData,
 } from "@/lib/validations/profile-layout";
 import {
   sanitizeCustomHtml,
@@ -79,6 +81,19 @@ function sanitizeSection(s: ProfileSection): ProfileSection {
     title: stripHtml(s.title),
     data: s.data
       ? (() => {
+          if (s.type === "hero") {
+            const d = s.data as HeroData;
+            return {
+              type: "hero" as const,
+              headline: d.headline !== undefined ? stripHtml(d.headline) : undefined,
+              tagline: d.tagline !== undefined ? stripHtml(d.tagline) : undefined,
+              ctaLabel: d.ctaLabel !== undefined ? stripHtml(d.ctaLabel) : undefined,
+              ctaTarget: d.ctaTarget,
+              ctaUrl: d.ctaUrl !== undefined ? sanitizeCtaUrl(d.ctaUrl) : undefined,
+              background: d.background,
+              layout: d.layout,
+            };
+          }
           if (s.type === "testimonials") {
             const d = s.data as { type: "testimonials"; items: { quote: string; author: string; role?: string }[] };
             return { ...d, items: d.items.map((it) => ({ ...it, quote: stripHtml(it.quote), author: stripHtml(it.author), role: it.role ? stripHtml(it.role) : undefined })) };

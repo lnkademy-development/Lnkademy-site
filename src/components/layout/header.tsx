@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { LogOut, User, LayoutDashboard, ChevronDown, Menu, CircleUser } from "lucide-react";
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { ExploreMegaMenu } from "./explore-mega-menu";
 import { MobileMenu } from "./mobile-menu";
 import { NotificationsBell } from "./notifications-bell";
@@ -19,12 +19,25 @@ export function Header() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [roles, setRoles] = useState<UserRole[]>([]);
+  const userMenuButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (session?.user?.id) {
       getUserRoles().then(setRoles);
     }
   }, [session?.user?.id]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMenuOpen(false);
+        userMenuButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [menuOpen]);
 
   const profileHref = (() => {
     if (!session?.user) return "/dashboard";
@@ -73,7 +86,10 @@ export function Header() {
               {session ? (
                 <div className="relative">
                   <button
+                    ref={userMenuButtonRef}
                     onClick={() => setMenuOpen(!menuOpen)}
+                    aria-expanded={menuOpen}
+                    aria-haspopup="menu"
                     className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-surface-muted transition-colors"
                   >
                     <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-sm font-medium">
@@ -82,7 +98,11 @@ export function Header() {
                     <span className="hidden sm:block text-sm font-medium text-text">
                       {session.user.name}
                     </span>
-                    <ChevronDown className="w-4 h-4 text-text-muted" />
+                    <ChevronDown
+                      className={`w-4 h-4 text-text-muted transition-transform duration-200 ${
+                        menuOpen ? "rotate-180" : ""
+                      }`}
+                    />
                   </button>
 
                   {menuOpen && (
@@ -91,13 +111,18 @@ export function Header() {
                         className="fixed inset-0 z-40"
                         onClick={() => setMenuOpen(false)}
                       />
-                      <div className="absolute right-0 mt-2 w-56 bg-surface rounded-lg shadow-lg border border-border z-50 py-1">
+                      <div
+                        role="menu"
+                        aria-label={t("account")}
+                        className="absolute right-0 mt-2 w-56 bg-surface rounded-lg shadow-lg border border-border z-50 py-1"
+                      >
                         <div className="px-4 py-2 border-b border-border">
                           <p className="text-sm font-medium text-text">{session.user.name}</p>
                           <p className="text-xs text-text-muted">{session.user.email}</p>
                         </div>
                         <Link
                           href={profileHref}
+                          role="menuitem"
                           className="flex items-center gap-2 px-4 py-2 text-sm text-text hover:bg-surface-muted transition-colors"
                           onClick={() => setMenuOpen(false)}
                         >
@@ -106,6 +131,7 @@ export function Header() {
                         </Link>
                         <Link
                           href="/dashboard"
+                          role="menuitem"
                           className="flex items-center gap-2 px-4 py-2 text-sm text-text hover:bg-surface-muted transition-colors"
                           onClick={() => setMenuOpen(false)}
                         >
@@ -114,6 +140,7 @@ export function Header() {
                         </Link>
                         <Link
                           href="/dashboard/wallet"
+                          role="menuitem"
                           className="flex items-center gap-2 px-4 py-2 text-sm text-text hover:bg-surface-muted transition-colors"
                           onClick={() => setMenuOpen(false)}
                         >
@@ -122,6 +149,7 @@ export function Header() {
                         </Link>
                         <button
                           onClick={handleSignOut}
+                          role="menuitem"
                           className="flex items-center gap-2 w-full px-4 py-2 text-sm text-error hover:bg-surface-muted transition-colors"
                         >
                           <LogOut className="w-4 h-4" />

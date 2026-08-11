@@ -20,7 +20,7 @@ import {
   Route,
   Share2,
 } from "lucide-react";
-import { getInstructorDashboardSummary, getInstructorAnalytics, getInstructorEarnings, getMyBadgeStanding, type MyBadgeStanding } from "@/actions/instructor";
+import { getInstructorDashboardSummary, getInstructorAnalytics, getInstructorEarnings, getMyBadgeStanding, getMyCoursesWithPendingSubmissions, type MyBadgeStanding, type CourseWithPendingSubmissions } from "@/actions/instructor";
 import { formatPrice } from "@/lib/format";
 import { TiltCard } from "@/components/dashboard/tilt-card";
 import { EarningsChart } from "@/components/dashboard/earnings-chart";
@@ -80,6 +80,7 @@ export default function InstructorDashboardPage() {
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
   const [earnings, setEarnings] = useState<EarningsData | null>(null);
   const [badgeStanding, setBadgeStanding] = useState<MyBadgeStanding | null>(null);
+  const [pendingCourses, setPendingCourses] = useState<CourseWithPendingSubmissions[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -100,12 +101,14 @@ export default function InstructorDashboardPage() {
         .catch(() => null),
       getInstructorEarnings().catch(() => null),
       getMyBadgeStanding().catch(() => null),
+      getMyCoursesWithPendingSubmissions().catch(() => []),
     ])
-      .then(([s, a, e, b]) => {
+      .then(([s, a, e, b, p]) => {
         setSummary(s);
         setAnalytics(a);
         setEarnings(e);
         setBadgeStanding(b);
+        setPendingCourses(p);
       })
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
@@ -505,13 +508,22 @@ export default function InstructorDashboardPage() {
             <div className="space-y-2">
               {summary?.pendingSubmissions ?? 0 > 0 ? (
                 <Link
-                  href="/dashboard/instructor/courses"
+                  href={
+                    pendingCourses.length > 0
+                      ? `/dashboard/instructor/courses/${pendingCourses[0].id}/reviews`
+                      : "/dashboard/instructor/courses"
+                  }
                   className="flex items-center gap-3 p-3 rounded-xl bg-warning/5 border border-warning/10 hover:bg-warning/10 transition-colors"
                 >
                   <AlertCircle className="w-4 h-4 text-warning flex-shrink-0" />
                   <div className="flex-1">
                     <p className="text-sm font-medium text-text">{t("peerReviewsPending")}</p>
                     <p className="text-xs text-text-muted">{t("submissionsAwaitingReview", { count: summary?.pendingSubmissions ?? 0 })}</p>
+                    {pendingCourses.length > 1 && (
+                      <p className="text-[11px] text-text-muted mt-0.5">
+                        {pendingCourses.map((c) => c.title).join(" · ")}
+                      </p>
+                    )}
                   </div>
                   <ArrowRight className="w-4 h-4 text-warning" />
                 </Link>

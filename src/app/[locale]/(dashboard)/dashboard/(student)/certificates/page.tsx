@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Award, ArrowRight, Loader2 } from "lucide-react";
+import { Award, ArrowRight, Loader2, Layers } from "lucide-react";
 import { getMyCertificates } from "@/actions/certificate";
+import { getMyDiplomaCertificates } from "@/actions/diploma-certificates";
 import { useTranslations } from "next-intl";
 
 interface Certificate {
@@ -17,15 +18,54 @@ interface Certificate {
   };
 }
 
+interface DiplomaCertificate {
+  id: string;
+  verificationCode: string;
+  issuedAt: Date;
+  diploma: {
+    title: string;
+    slug: string;
+    instructor: { name: string };
+  };
+}
+
+type Item =
+  | { kind: "course"; id: string; code: string; issuedAt: Date; title: string; slug: string; instructor: string }
+  | { kind: "diploma"; id: string; code: string; issuedAt: Date; title: string; slug: string; instructor: string };
+
 export default function CertificatesPage() {
   const t = useTranslations("dashboard.student");
-  const [certificates, setCertificates] = useState<Certificate[]>([]);
+  const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    getMyCertificates()
-      .then(setCertificates)
-      .catch(() => setCertificates([]))
+    Promise.all([
+      getMyCertificates().catch(() => [] as Certificate[]),
+      getMyDiplomaCertificates().catch(() => [] as DiplomaCertificate[]),
+    ])
+      .then(([courseCerts, diplomaCerts]) => {
+        const all: Item[] = [
+          ...courseCerts.map((c) => ({
+            kind: "course" as const,
+            id: c.id,
+            code: c.verificationCode,
+            issuedAt: c.issuedAt,
+            title: c.course.title,
+            slug: c.course.slug,
+            instructor: c.course.instructor.name,
+          })),
+          ...diplomaCerts.map((c) => ({
+            kind: "diploma" as const,
+            id: c.id,
+            code: c.verificationCode,
+            issuedAt: c.issuedAt,
+            title: c.diploma.title,
+            slug: c.diploma.slug,
+            instructor: c.diploma.instructor.name,
+          })),
+        ].sort((a, b) => b.issuedAt.getTime() - a.issuedAt.getTime());
+        setItems(all);
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -47,7 +87,7 @@ export default function CertificatesPage() {
         </div>
       </div>
 
-      {certificates.length === 0 ? (
+      {items.length === 0 ? (
         <div className="text-center py-16">
           <Award className="w-12 h-12 text-text-muted mx-auto mb-3" />
           <p className="text-text-muted">{t("noCertificatesYet")}</p>
@@ -60,21 +100,31 @@ export default function CertificatesPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {certificates.map((cert) => (
+          {items.map((item) => (
             <Link
-              key={cert.id}
-              href={`/verify/${cert.verificationCode}`}
+              key={item.id}
+              href={`/verify/${item.code}`}
               className="flex items-center gap-4 p-4 bg-surface border border-border rounded-lg hover:bg-surface-muted transition-colors"
             >
-              <Award className="w-5 h-5 text-success flex-shrink-0" />
+              {item.kind === "diploma" ? (
+                <Layers className="w-5 h-5 text-amber-700 flex-shrink-0" />
+              ) : (
+                <Award className="w-5 h-5 text-success flex-shrink-0" />
+              )}
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-text truncate">
-                  {cert.course.title}
+                  {item.title}
                 </p>
                 <p className="text-xs text-text-muted">
-                  {t("instructorLabel", { name: cert.course.instructor.name })} — {t("issued", { date: new Date(cert.issuedAt).toLocaleDateString() })}
+                  {item.kind === "diploma" ? t("diplomaLabel") : t("instructorLabel", { name: item.instructor })}{" "}
+                  {item.kind === "course" && `— ${t("issued", { date: new Date(item.issuedAt).toLocaleDateString() })}`}
                 </p>
               </div>
+              {item.kind === "diploma" && (
+                <span className="px-2 py-1 text-xs font-medium rounded-full bg-amber-100 text-amber-800">
+                  {t("diplomaBadge")}
+                </span>
+              )}
               <span className="px-2 py-1 text-xs font-medium rounded-full bg-success/10 text-success">
                 {t("verified")}
               </span>

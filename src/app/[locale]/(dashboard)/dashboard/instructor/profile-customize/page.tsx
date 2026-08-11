@@ -18,6 +18,7 @@ import {
   User,
   Link2,
   Tags,
+  Monitor,
 } from "lucide-react";
 import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
 import { useTranslations } from "next-intl";
@@ -33,10 +34,15 @@ import {
   DEFAULT_SECTIONS,
   DEFAULT_PROFILE_THEME,
   SECTION_LAYOUTS,
+  HERO_LAYOUTS,
+  HERO_BACKGROUNDS,
+  HERO_CTA_TARGETS,
   type ProfileSection,
   type ProfileTheme,
+  type HeroData,
 } from "@/lib/validations/profile-layout";
-import { getMyProfile, updateMyProfile, type MyProfileData } from "@/actions/profile";
+import { getMyProfile, updateMyProfile, getInstructorProfile, type MyProfileData, type InstructorProfileData } from "@/actions/profile";
+import { ProfileRenderer } from "@/components/instructor/profile-renderer";
 import { CustomHtmlSandbox } from "@/components/instructor/custom-html-sandbox";
 import { sanitizeCustomHtml, sanitizeCss } from "@/lib/sanitize/custom-html";
 
@@ -223,6 +229,179 @@ function ImageUploader({
           <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFile} className="hidden" />
         </label>
       </div>
+    </div>
+  );
+}
+
+function HeroEditor({
+  section,
+  onUpdate,
+  theme,
+  onUploadBanner,
+  t,
+}: {
+  section: ProfileSection;
+  onUpdate: (data: ProfileSection["data"]) => void;
+  theme: ProfileTheme;
+  onUploadBanner: (url: string) => void;
+  t: (key: string, values?: Record<string, string | number>) => string;
+}) {
+  const existing = section.data && "headline" in section.data ? (section.data as HeroData) : null;
+  const headline = existing?.headline ?? "";
+  const tagline = existing?.tagline ?? "";
+  const ctaLabel = existing?.ctaLabel ?? "";
+  const ctaTarget = existing?.ctaTarget ?? "none";
+  const ctaUrl = existing?.ctaUrl ?? "";
+  const background = existing?.background ?? "inherit";
+  const layout = existing?.layout ?? "default";
+
+  const update = (patch: Partial<HeroData>) => {
+    onUpdate({
+      type: "hero",
+      headline,
+      tagline,
+      ctaLabel,
+      ctaTarget,
+      ctaUrl,
+      background,
+      layout,
+      ...patch,
+    });
+  };
+
+  const inputCls =
+    "w-full px-2 py-1.5 border border-border rounded-lg bg-surface text-text text-sm";
+
+  return (
+    <div className="space-y-4 mt-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div>
+          <label className="block text-xs font-medium text-text-muted mb-1">
+            {t("heroHeadline")}
+          </label>
+          <input
+            value={headline}
+            onChange={(e) => update({ headline: e.target.value })}
+            maxLength={120}
+            placeholder={t("heroHeadlinePlaceholder")}
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-text-muted mb-1">
+            {t("heroTagline")}
+          </label>
+          <input
+            value={tagline}
+            onChange={(e) => update({ tagline: e.target.value })}
+            maxLength={300}
+            placeholder={t("heroTaglinePlaceholder")}
+            className={inputCls}
+          />
+        </div>
+      </div>
+
+      <div>
+        <label className="block text-xs font-medium text-text-muted mb-2">
+          {t("heroBackground")}
+        </label>
+        <div className="flex flex-wrap gap-2">
+          {HERO_BACKGROUNDS.map((bg) => (
+            <button
+              key={bg}
+              onClick={() => update({ background: bg })}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                background === bg
+                  ? "border-primary bg-primary/5 text-primary"
+                  : "border-border text-text-muted hover:border-primary/30"
+              }`}
+            >
+              {t(`heroBackgrounds.${bg}`)}
+            </button>
+          ))}
+        </div>
+        {background === "image" && (
+          <div className="mt-3">
+            <ImageUploader
+              label={t("heroBackgroundImageUpload")}
+              currentUrl={theme.bannerImageUrl ?? null}
+              onUpload={onUploadBanner}
+              uploadType="banner"
+              t={t}
+            />
+          </div>
+        )}
+      </div>
+
+      <div>
+        <label className="block text-xs font-medium text-text-muted mb-2">{t("heroLayout")}</label>
+        <div className="flex flex-wrap gap-2">
+          {HERO_LAYOUTS.map((l) => (
+            <button
+              key={l}
+              onClick={() => update({ layout: l })}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                layout === l
+                  ? "border-primary bg-primary/5 text-primary"
+                  : "border-border text-text-muted hover:border-primary/30"
+              }`}
+            >
+              {t(`heroLayouts.${l}`)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <label className="block text-xs font-medium text-text-muted mb-2">{t("heroCta")}</label>
+        <div className="flex flex-wrap gap-2 mb-2">
+          {HERO_CTA_TARGETS.map((target) => (
+            <button
+              key={target}
+              onClick={() => update({ ctaTarget: target })}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                ctaTarget === target
+                  ? "border-primary bg-primary/5 text-primary"
+                  : "border-border text-text-muted hover:border-primary/30"
+              }`}
+            >
+              {t(`heroCtaTargets.${target}`)}
+            </button>
+          ))}
+        </div>
+        {ctaTarget !== "none" && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-text-muted mb-1">
+                {t("heroCtaLabel")}
+              </label>
+              <input
+                value={ctaLabel}
+                onChange={(e) => update({ ctaLabel: e.target.value })}
+                maxLength={40}
+                placeholder={ctaTarget === "top_course" ? "Explore My Courses" : "Get in Touch"}
+                className={inputCls}
+              />
+            </div>
+            {ctaTarget === "custom" && (
+              <div>
+                <label className="block text-xs font-medium text-text-muted mb-1">
+                  {t("heroCtaUrl")}
+                </label>
+                <input
+                  value={ctaUrl}
+                  onChange={(e) => update({ ctaUrl: e.target.value })}
+                  maxLength={1000}
+                  placeholder={t("heroCtaUrlPlaceholder")}
+                  className={inputCls}
+                />
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <p className="text-[11px] text-text-muted">{t("heroHint")}</p>
     </div>
   );
 }
@@ -520,17 +699,20 @@ export default function ProfileCustomizePage() {
   const [experienceText, setExperienceText] = useState("");
   const [domainsList, setDomainsList] = useState<string[]>([]);
   const [socialLinksMap, setSocialLinksMap] = useState<Record<string, string>>({});
+  const [previewData, setPreviewData] = useState<InstructorProfileData | null>(null);
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
-      const [layout, myProfile] = await Promise.all([
-        getMyProfileLayout(),
-        getMyProfile(),
-      ]);
+      const layout = await getMyProfileLayout();
       setConfig(layout);
       setSections(layout.sections);
       setTheme(layout.theme);
+      const [myProfile, instructor] = await Promise.all([
+        getMyProfile(),
+        getInstructorProfile(layout.userId).catch(() => null),
+      ]);
+      setPreviewData(instructor);
       if (myProfile?.instructorProfile) {
         setProfileData(myProfile);
         setBioText(myProfile.instructorProfile.bio);
@@ -628,6 +810,10 @@ export default function ProfileCustomizePage() {
 
   const handleBannerUpload = (url: string) => {
     updateTheme(setTheme, { bannerImageUrl: url, bannerStyle: "image" });
+  };
+
+  const handleHeroBannerUpload = (url: string) => {
+    updateTheme(setTheme, { bannerImageUrl: url });
   };
 
   const handleLogoUpload = (url: string) => {
@@ -766,6 +952,25 @@ export default function ProfileCustomizePage() {
             {/* Section Editors */}
             {sections.map((section) => {
               const type = section.type;
+              if (type === "hero") {
+                return (
+                  <div
+                    key={`editor-${section.id}`}
+                    className="ml-8 mt-2 mb-2 bg-surface-muted/40 border border-border rounded-lg p-4"
+                  >
+                    <p className="text-xs font-medium text-text-muted mb-1">
+                      {tc("editLabel")}: {section.title}
+                    </p>
+                    <HeroEditor
+                      section={section}
+                      onUpdate={(data) => updateSectionData(section.id, data)}
+                      theme={theme}
+                      onUploadBanner={handleHeroBannerUpload}
+                      t={tc}
+                    />
+                  </div>
+                );
+              }
               if (type === "custom_html") {
                 return (
                   <div key={`editor-${section.id}`} className="ml-8 mt-2 mb-2">
@@ -899,6 +1104,30 @@ export default function ProfileCustomizePage() {
               </div>
             </div>
           </div>
+
+          {/* ─── Live Preview ─────────────────────────── */}
+          {previewData && (
+            <div className="bg-surface border border-border rounded-xl overflow-hidden">
+              <div className="flex items-center gap-2 px-5 py-3 border-b border-border bg-surface-muted/40">
+                <Monitor className="w-4 h-4 text-text-muted" />
+                <h2 className="text-sm font-bold text-text">{tc("livePreview")}</h2>
+                <span className="text-[11px] text-text-muted ml-auto hidden sm:block">
+                  {tc("livePreviewHint")}
+                </span>
+              </div>
+              <div className="pointer-events-none max-h-[560px] overflow-y-auto overscroll-contain">
+                <ProfileRenderer
+                  user={previewData.user}
+                  profile={previewData.profile}
+                  stats={previewData.stats}
+                  badgeStanding={previewData.badgeStanding}
+                  courses={previewData.courses}
+                  sections={sections}
+                  theme={theme}
+                />
+              </div>
+            </div>
+          )}
 
           {/* ─── Profile Content (Bio, Social, Domains) ─── */}
           <div className="bg-surface border border-border rounded-xl p-6">

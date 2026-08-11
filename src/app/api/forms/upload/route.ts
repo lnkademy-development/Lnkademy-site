@@ -1,0 +1,68 @@
+import { NextRequest, NextResponse } from "next/server";
+import path from "node:path";
+import { storage } from "@/lib/storage";
+import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { getPublishedFormByPath } from "@/actions/dynamic-forms";
+import { FORM_UPLOAD_EXTENSIONS } from "@/lib/validations/dynamic-forms";
+
+export const runtime = "nodejs";
+
+/**
+ * Multipart upload for dynamic form file fields. Serves the URL used by the
+ * public form renderer; the stored key is scoped under form-files/<formId> so
+ * answers can only reference this endpoint. Server-authoritative limits come
+ * from the published form's file field config, not the client.
+ */
+export async function POST(req: NextRequest) {
+  try {
+    const formData = await req.formData();
+    const formPathRaw = formData.get("formPath");
+    const file = formData.get("file");
+
+    if (typeof formPathRaw !== "string" || !(file instanceof File)) {
+      return NextResponse.json({ error: "INVALID_REQUEST" }, { status: 400 });
+    }
+
+    const form = await getPublishedFormByPath(formPathRaw);
+    if (!form) {
+      return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    }
+
+    const fileField = form.fields.find((f) => f.type === "file");
+    if (!fileField) {
+      return NextResponse.json({ error: "NO_FILE_FIELD" }, { status: 400 });
+    }
+
+    const ext = path.extname(file.name).toLowerCase();
+    const allowedExts = fileField.accept as readonly string[];
+    if (
+      !allowedExts.includes(ext) ||
+      !(FORM_UPLOAD_EXTENSIONS as readonly string[]).includes(ext)
+    ) {
+      return NextResponse.json({ error: "UNSUPPORTED_FILE_TYPE" }, { status: 415 });
+    }
+
+    const maxBytes = (fileField.maxSizeMb ?? 10) * 1024 * 1024;
+    if (file.size > maxBytes) {
+      return NextResponse.json({ error: "FILE_TOO_LARGE" }, { status: 413 });
+    }
+
+    const { allowed } = await checkRateLimit(`form-upload:${form.id}`, RATE_LIMITS.FORM_SUBMIT);
+    if (!allowed) {
+      return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429 });
+    }
+
+    const key = `form-files/${form.id}/${crypto.randomUUID()}${ext}`;
+    const buffer = Buffer.from(await file.arrayBuffer());
+    await storage.upload(key, buffer, file.type || "application/octet-stream");
+
+    return NextResponse.json({
+      url: `/api/storage/signed?key=${encodeURIComponent(key)}`,
+      name: file.name,
+      size: file.size,
+    });
+  } catch (error) {
+    console.error("[forms/upload] failed:", error);
+    return NextResponse.json({ error: "INTERNAL_ERROR" }, { status: 500 });
+  }
+}

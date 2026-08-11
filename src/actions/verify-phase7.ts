@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { getChannels, getMessages, createMessage, pinMessage } from "@/actions/discussion";
 import { getRubric, createCriterion, deleteCriterion } from "@/actions/rubric";
 import { submitProject, getSubmissions } from "@/actions/submission";
-import { createReview, getReviews } from "@/actions/review";
+import { getReviews } from "@/actions/review";
 
 const INSTRUCTOR_ID = "cmrwawhon0004s2dchu3g86kc";
 const STUDENT_ID = "cmrwawhs9000as2dciw47l865";

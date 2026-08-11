@@ -1,5 +1,5 @@
 # LNKADEMY — Architecture Plan (v2.0)
-**Date:** 2026-07-22 (updated 2026-08-05 — Prompt 15 platform-trust sweep, Issues 1–3: demo-account credential safeguard + volunteer Kanban fix + route×role matrix + dangling-link/server-action-500 fixes; see Addendum §17; prior: 2026-08-05 Prompt 14 student dashboard sub-nav — persistent sidebar + mobile tab bar + Goals & Streaks page; see Addendum §16; prior: 2026-08-04 Prompt 13 study reminders + `.ics`/webcal calendar + course detail enrichment + instructor recognition; see Addendum §15; prior: 2026-08-04 Prompt 12 navbar & footer configuration — platform-wide social links, Explore menu curation + visibility, header notifications bell; see Addendum §14; prior: 2026-08-04 Prompt 11 email broadcast campaigns + real email transport (Resend) wired behind the Q6 abstraction — 5 recipient segments, BullMQ dispatch worker, admin Compose UI; see Addendum §13; prior: 2026-08-03 Prompt 10 SitePage CMS + footer management + newsletter signup — per-locale block-based pages, DB footer with translation fallback, single opt-in newsletter, rate-limit module fix; see Addendum §12; prior: 2026-08-03 Prompt 9 profile-builder pipeline fixes + sandboxed Custom HTML/CSS blocks, 2026-08-03 Prompt 8 advertising flow, 2026-08-03 Prompt 7 badge system, 2026-08-03 Prompt 4 follow-up, 2026-08-02 CommissionSettlement, Platform Revenue Wallet, withdrawable rule, atomic settlement)  
+**Date:** 2026-07-22 (updated 2026-08-10 — Peer Reviews per-course config + reporting: migration `20260810120536_add_peer_review_config` — `RubricCriterion.type/required` (NUMERIC/PASS_FAIL/TEXT), `PeerReviewConfig` singleton per course (minReviews/anonymous/deadlineDays/minFeedbackLength/reviewerEligibility) with fallback defaults when absent, `PeerReview.reported/reportReason/reportResolved`; `src/actions/review.ts` rewritten (config upsert + audit `review.config.update`, dynamic `validateAnswers`, anonymous masking, author-only `reportReview` + double-report guard, `getReportedReviews(courseId?)`, `resolveReviewReport`); rubric type editor + new `review-config-editor.tsx`, author ReportButton, instructor Reported Reviews tab, admin `/dashboard/admin/reported-reviews`; i18n parity 2193=2193; tsc 0, build GREEN; two live distinct-config E2Es — java numeric-attributed-min3 16/16 + html-css-js pass/fail+anonymous+deadline+20-char 12/12; see Addendum §18; prior: 2026-08-05 — Prompt 15 platform-trust sweep, Issues 1–3: demo-account credential safeguard + volunteer Kanban fix + route×role matrix + dangling-link/server-action-500 fixes; see Addendum §17; prior: 2026-08-05 Prompt 14 student dashboard sub-nav — persistent sidebar + mobile tab bar + Goals & Streaks page; see Addendum §16; prior: 2026-08-04 Prompt 13 study reminders + `.ics`/webcal calendar + course detail enrichment + instructor recognition; see Addendum §15; prior: 2026-08-04 Prompt 12 navbar & footer configuration — platform-wide social links, Explore menu curation + visibility, header notifications bell; see Addendum §14; prior: 2026-08-04 Prompt 11 email broadcast campaigns + real email transport (Resend) wired behind the Q6 abstraction — 5 recipient segments, BullMQ dispatch worker, admin Compose UI; see Addendum §13; prior: 2026-08-03 Prompt 10 SitePage CMS + footer management + newsletter signup — per-locale block-based pages, DB footer with translation fallback, single opt-in newsletter, rate-limit module fix; see Addendum §12; prior: 2026-08-03 Prompt 9 profile-builder pipeline fixes + sandboxed Custom HTML/CSS blocks, 2026-08-03 Prompt 8 advertising flow, 2026-08-03 Prompt 7 badge system, 2026-08-03 Prompt 4 follow-up, 2026-08-02 CommissionSettlement, Platform Revenue Wallet, withdrawable rule, atomic settlement)  
 **Status:** APPROVED — All open questions resolved. Implementation in progress.
 
 ---
@@ -326,14 +326,41 @@ PeerReview
   id                UUID (PK)
   submissionId      FK → ProjectSubmission
   reviewerId        FK → User
-  rubricScores      Json              (structured: { criterion: score, ... })
-  feedback          String
-  score             Float             (computed from rubric)
+  rubricScores      Json              (structured: { criterionId: score | "pass" | "fail" | free-text, ... })
+  feedback          String            (min length enforced from PeerReviewConfig.minFeedbackLength → INVALID_FEEDBACK)
+  score             Float             (computed; numeric criteria weighted, pass=1/fail=0)
+  reported          Boolean @default(false)   (author can report a review they received)
+  reportReason      String?
+  reportResolved    Boolean @default(false)
   createdAt         DateTime
 
   ── unique constraint ──
   @@unique([submissionId, reviewerId])
+
+RubricCriterion
+  id                UUID (PK)
+  courseId           FK → Course
+  title             String
+  type              Enum [NUMERIC, PASS_FAIL, TEXT] @default(NUMERIC)
+  required          Boolean @default(true)
+  maxScore          Int               (numeric only; set to 1 for PASS_FAIL/TEXT)
+  sortOrder         Int
+  createdAt         DateTime
+
+PeerReviewConfig                      (singleton per course; absence → in-code defaults)
+  id                UUID (PK)
+  courseId           FK → Course (unique)
+  minReviews        Int @default(3)        (SUBMITTED → REVIEWED at minReviews)
+  anonymous         Boolean @default(false) (mask reviewer identity from author)
+  deadlineDays      Int?                    (assignment deadline = assign + N days; null = none)
+  minFeedbackLength Int @default(1)         (createReview rejects shorter feedback)
+  reviewerEligibility Enum [ANY_ENROLLED, CAPSTONE_SUBMITTED] @default(ANY_ENROLLED)
+  updatedByUserId   FK → User?
+  createdAt         DateTime
+  updatedAt         DateTime
 ```
+
+Deadline anchor: `assignReviewers` creates a `PeerReviewAssignment` per reviewer with `dueAt` derived from `deadlineDays`; `createReview` rejects after `dueAt` (`REVIEW_DEADLINE_PASSED`). Config row absent → module-level defaults (minReviews 3, no deadline, feedback ≥1, attributed).
 
 ### Community / Discussion
 
@@ -410,7 +437,7 @@ InstructorProfile
   domains           String[]          (teaching domains)
   cvUrl             String?
   socialLinks       Json              (twitter, linkedin, youtube, etc.)
-  themeConfig       Json?             (constrained brand-safe tokens: colors, fonts; profile layout sections incl. "badges")
+  themeConfig       Json?             (constrained brand-safe tokens: colors, fonts; profile layout sections incl. "badges"; per-section `data` for structured content — Prompt 32: hero headline/tagline/CTA target+URL/background enum/layout enum, save-side re-sanitized via `sanitizeCtaUrl`/`stripHtml`)
   verified          Boolean
   totalStudents     Int (denormalized)
   publishedCourses  Int (denormalized)
@@ -482,13 +509,11 @@ RoleApplication
 ### Peer Review / Capstone Rubric
 
 ```
-RubricCriterion
-  id                UUID (PK)
-  courseId           FK → Course
-  title             String            (e.g. "Code Quality", "Design")
-  maxScore          Int               (always 5)
-  sortOrder         Int
-  createdAt         DateTime
+RubricCriterion      (see Peer Review / Capstone block above — extended 2026-08-10)
+  type              Enum [NUMERIC, PASS_FAIL, TEXT] @default(NUMERIC)
+  required          Boolean @default(true)
+  maxScore          Int   (numeric only; 1 for PASS_FAIL/TEXT)
+PeerReviewConfig     (per-course singleton, fallback defaults when absent)
 ```
 
 ### Homepage CMS / Layout Config
@@ -604,6 +629,9 @@ SponsoredPlacementRate
 | `/dashboard/certificates` | Page | My certificates |
 | `/dashboard/notifications` | Page | Notification center |
 | `/courses/[slug]/learn` | Page | Learning player |
+| `/dashboard/reviews` | Page | Peer-review hub — pending to review, my submissions, submit CTA |
+| `/dashboard/reviews/submit` | Page | Submit project (`?course=` preselection) |
+| `/dashboard/reviews/[id]` | Page | Review a submission (rubric radiogroup + feedback) / own submission view |
 
 ### Protected Routes — Instructor
 | Route | Type | Description |
@@ -615,6 +643,7 @@ SponsoredPlacementRate
 | `/dashboard/instructor/analytics` | Page | Analytics dashboard |
 | `/dashboard/instructor/earnings` | Page | Earnings & payouts |
 | `/dashboard/instructor/assistants` | Page | Manage assistants |
+| `/dashboard/instructor/courses/[id]/reviews` | Page | Course peer-review inbox — submissions, AssignReviewersModal, RubricEditor, `{n}/3` badges |
 | `/dashboard/instructor/promo-codes` | Page | Promo code purchases list |
 | `/dashboard/instructor/promo-codes/new` | Page | Create promo code package |
 
@@ -642,6 +671,7 @@ SponsoredPlacementRate
 | `/dashboard/admin/committees` | Page | Committee management |
 | `/dashboard/admin/affiliates` | Page | Affiliate overview |
 | `/dashboard/admin/admin-management` | Page | Admin account management (SUPER_ADMIN only) — promote/invite admins, per-page grants, demo accounts |
+| `/dashboard/admin/reported-reviews` | Page | Reported peer reviews — global list + resolve (`review.report.resolve`, 2026-08-10) |
 
 ### API Routes (Server Actions preferred for mutations)
 Most mutations will be implemented as Next.js Server Actions (typed, co-located with forms). Data fetching will use typed Server Component patterns or dedicated data-fetching utility modules.
@@ -701,6 +731,8 @@ Most mutations will be implemented as Next.js Server Actions (typed, co-located 
 - Instructor-defined rubric
 - Peer assignment + scoring UI
 - Acceptance criteria: submission → review → score workflow
+- **Extended 2026-08-10 (full extension, no migration)**: UI un-orphaned onto real routes — `/dashboard/reviews`, `/dashboard/reviews/submit`, `/dashboard/reviews/[id]` (student hub; `getMyReviewHub`/`getReviewerCandidates`/`getReviewPageData`) and `/dashboard/instructor/courses/[id]/reviews` (instructor inbox; `getSubmissions`+`getRubric`, AssignReviewersModal, RubricEditor toggle, status badges). Score normalization `total/maxPossible*5` → 5.0. Verified live via CDP `scripts/peer-verification/peer-e2e.mjs` (SUBMITTED→REVIEWED @ 3 reviews, avg in 0–5).
+- **Config + reporting 2026-08-10 (migration `20260810120536_add_peer_review_config`)**: per-course criterion types (`RubricCriterion.type` NUMERIC/PASS_FAIL/TEXT + `required`), `PeerReviewConfig` singleton (minReviews/anonymous/deadlineDays/minFeedbackLength/reviewerEligibility, fallback defaults), `PeerReview` reporting fields; `src/actions/review.ts` rewritten (config upsert + audit, dynamic `validateAnswers`, anonymous masking, author-only `reportReview` + double-report guard, `getReportedReviews(courseId?)` course/admin, `resolveReviewReport`); `review-form` dynamic controls, author ReportButton, `rubric-editor` type selector, `review-config-editor`, instructor Reported Reviews tab, admin `/dashboard/admin/reported-reviews`. Verified live via CDP: java numeric-attributed-min3 16/16 + html-css-js pass/fail+anonymous+deadline+20-char 12/12 incl. report→instructor→admin resolve.
 
 ### Module 7: Community / Discussion
 - Per-course discussion channels
@@ -1374,3 +1406,120 @@ Session-gated (instructor or hub admin). Loads the active item, 409 if it has ne
 - Instructor page: search box, 5 category chips with counts, all 10 items, "0 downloads" per card; Marketing filter → 3 cards; search "music" → 2 cards (title + tag match); Visit click (trusted input) → new tab `https://slidesgo.com/` + `downloadCount` 0→1 + audit `hub.resources.item.download` (`viaFile:false`).
 - Admin: item create via modal → appears; attach-file via CDP file-chooser interception (303-byte PDF) → `file attached` badge, `fileKey`/`fileUrl` persisted, file on disk, audit `hub.resources.item.file`; signed URL serves `Content-Type: application/pdf` + `Content-Disposition: attachment`. Instructor then sees the new item with a Download button → click → `downloadCount` 0→1 + audit `viaFile:true`.
 - Admin category create + delete and item delete (file removed from disk) verified; DB returned to clean state (10 items / 5 categories, 0 test rows). `next lint` still broken pre-existing (tsc + build are the gates).
+
+## 24. Addendum (2026-08-10) — Peer Review per-course config + reporting (extends Module 6 / the Peer Review data model above)
+
+### 24.1 Problem
+The extended peer-review flow (§ Module 6) was fixed-shape: numeric-only rubric, exactly 3 reviews, attributed reviewers, no deadlines, no feedback-length rule, and no recourse when a reviewer misbehaved. Different courses need genuinely different review setups, and submitted authors need a way to flag bad reviews to the instructor and platform.
+
+### 24.2 Data model (migration `20260810120536_add_peer_review_config`, applied + client regenerated)
+- `RubricCriterion` += `type Enum [NUMERIC, PASS_FAIL, TEXT] @default(NUMERIC)` + `required Boolean @default(true)`. `maxScore` stays meaningful for NUMERIC only (UI sets 1 for PASS_FAIL/TEXT). Legacy rows default NUMERIC → zero data migration; `rubricScores` keys (criterion-id → value) keep their shape.
+- `PeerReviewConfig` **singleton per course** (`courseId @@unique`): `minReviews Int @default(3)`, `anonymous Boolean @default(false)`, `deadlineDays Int?`, `minFeedbackLength Int @default(1)`, `reviewerEligibility Enum [ANY_ENROLLED, CAPSTONE_SUBMITTED] @default(ANY_ENROLLED)`, `updatedByUserId`. Absent row → module-level defaults (`DEFAULT_REVIEW_CONFIG` in `src/actions/review.ts`, kept private — a `"use server"` module may only export async functions/types).
+- `PeerReview` += `reported Boolean @default(false)`, `reportReason String?`, `reportResolved Boolean @default(false)`.
+- Deadline anchor: `assignReviewers` creates a `PeerReviewAssignment` per reviewer with `dueAt = now + deadlineDays`; `createReview` rejects after `dueAt` (`REVIEW_DEADLINE_PASSED`).
+
+### 24.3 Actions (`src/actions/review.ts`, rewritten)
+- `getPeerReviewConfig` (fallback defaults), `getCourseReviewConfig` / `updateCourseReviewConfig` (upsert + audit `review.config.update`, `review.config.manage`).
+- `assignReviewers` — deadline from config, eligibility gates (enrollment + CAPSTONE_SUBMITTED when configured), `peer_review_assigned` notify.
+- `createReview` — assignment deadline check, feedback min-length (`INVALID_FEEDBACK`), dynamic `validateAnswers` per criterion type (NUMERIC ≤ maxScore / PASS_FAIL "pass"|"fail" / TEXT ≤5000), score computation (numeric weighted; pass=1/fail=0), `peer_review_submitted` notify, auto-REVIEWED when review count ≥ `minReviews`.
+- `getReviews` — masks reviewer identity when `anonymous` (name → "Anonymous reviewer") and the viewer is the author.
+- `reportReview` — author-only, single open report (`ALREADY_REPORTED` guard), notifies course instructor (`peer_review_reported`); `getReportedReviews(courseId?)` — course-scoped (instructor, `assertCourseControl`) or global (admin); `resolveReviewReport` (`review.report.resolve`, instructor + admin).
+- `getReviewPageData` — returns config, `deadlinePassed`, `isAuthor`, reviews with `reported/reportResolved`; `getMyReviewHub` — minReviews/criteria-count/deadline surfaced per course.
+
+### 24.4 UI + i18n
+- **Student**: `review-form.tsx` dynamic controls per type (`allScored`/`isComplete`), `review-page-client.tsx` author-gated `ReportButton` + anonymous label + deadline banner, `review-hub-client.tsx` minReviews/deadline/criteria display.
+- **Instructor**: `rubric-editor.tsx` type selector + required toggle; new `review-config-editor.tsx` (min reviews / deadline / min feedback / eligibility / anonymous); `course-reviews-panel.tsx` Review Settings / Rubric / Reported Reviews toggle sections + resolve.
+- **Admin**: `/dashboard/admin/reported-reviews` (global list + resolve); sidebar `nav.reportedReviews`; permissions `review.report` / `review.config.manage` / `review.report.resolve`.
+- i18n: `course.peer.*` (type/eligibility/report/config/deadline keys) + `dashboard.admin.reportedReviews*` + `nav.reportedReviews`, en+ar. Parity re-verified **2193 = 2193, 0 missing**.
+
+### 24.5 Verification (2026-08-10)
+`npx tsc --noEmit` exit 0; `npm run build` GREEN. Two live distinct-config E2Es via CDP (`scripts/peer-verification/`):
+- `peer-e2e.mjs` (java, numeric 1–10, attributed, min-3): **16/16** — full submit→3 reviews→REVIEWED, avg normalized 2.0/5.0, DB asserts.
+- `config-e2e.mjs` (html css js, PASS_FAIL + required TEXT, anonymous, 14-day deadline, 20-char min feedback): **12/12** — config editor loads/saves seeded values, rubric renders pass/fail + text, pass/fail + text review submitted, author sees "Anonymous reviewer" (identity masked), author reports → instructor Reported Reviews tab lists it → admin `/dashboard/admin/reported-reviews` lists it → Resolve → both panels clear ("No reported reviews").
+- Seeds: `seed-e2e.mts` now configures both courses (3 numeric criteria + java config; Code Review/Accessibility/Written Feedback + html config) with peer-r1..r3 enrolled in both. `next lint` still broken pre-existing (tsc + build are the gates).
+
+## 25. Addendum (2026-08-11) — Course Hub (persistent-sidebar in-course experience + per-course Notes)
+
+### 25.1 Problem
+The enrolled in-course route `/courses/[slug]/learn` was a single self-contained page: the Player owned the entire layout (top bar, in-player Course Content/Discussion/Notes tabs, `w-80` lesson-tree aside, per-lesson `localStorage` notes), so there was no way to link to a specific section, no persistent shell while learning, no responsive nav, and no shared per-course note-taking. Per-course `aiAssistantEnabled`/`communityEnabled` toggles had no UI effect on the student experience.
+
+### 25.2 Data model (migration `20260811021131_add_course_notes`, applied + client regenerated)
+- `CourseNote` — `id`, `courseId → Course` (onDelete Cascade), `userId → User` (onDelete Cascade), `content`, `createdAt`, `@updatedAt`, `@@index([courseId, userId])`. Notes are per course per student, many per student allowed. This is the only genuinely new feature; legacy per-lesson `localStorage` notes (`lnkademy-notes-{lessonId}`) remain untouched.
+
+### 25.3 Loader + actions
+- `src/lib/learn-course.ts` — `loadLearnCourse(slug)`: PUBLISHED gate (`COURSE_NOT_AVAILABLE`) → `requireEnrollment` → course + modules/lessons with per-user `LessonProgress` (`completed`/`watchedDurationSec`) flattened onto each lesson; `progressSummary()` derives `{completed,total}`. Throws propagate to each caller's `notFound()`.
+- `src/actions/notes.ts` — `getCourseNotes(courseId)` (enrollment-scoped, newest first), `addCourseNote({courseId, content})` (`EMPTY_NOTE`, `NOTE_TOO_LONG` >5000), `deleteCourseNote({noteId})` (owner-only; `UNAUTHORIZED`/`NOT_FOUND`/`FORBIDDEN`). Deliberately minimal — no audit rows or rate-limit keys.
+
+### 25.4 Routing + shell
+- `learn/layout.tsx` (server) — loads the student + course via `loadLearnCourse`, `redirect()`s to `/courses/{slug}/learn` when the requested section's toggle is disabled (AI + Discussion require `aiAssistantEnabled`/`communityEnabled`), renders `CourseHubShell` with `progress` from `progressSummary`.
+- Section pages under `learn/`: `discussion/`, `ai/`, `grades/`, `notes/`, `info/`, `peer-review/`; `page.tsx` renders the embedded `Player` for Course Material. Each section page loads independently → bookmarkable URLs.
+
+### 25.5 Components
+- `course-hub-shell.tsx` (client, ~215 lines) — props `course{slug,title,aiAssistantEnabled?,communityEnabled?}`, `modules` outline, `progress`, children. `lg:` desktop sidebar (`course-hub-sidebar.tsx`, 7-item toggle-aware nav), mobile drawer (`openMenu`/`closeMenu`, `lg:hidden` hamburger), header (back link, title, `{completed}/{total}` + progress bar), right `xl:` quick-links panel listing the course outline.
+- `grades-progress.tsx` / `course-peer-review.tsx` (client) — grades + peer surfaces ported from the dashboard components; `noPeerScores` empty state on submissions without an average yet.
+- `course-notes.tsx` (client) — add form, 5000-char live counter, delete-with-confirm, `noteCount`, error banners; renders its own `course.notes.*` header (the notes page itself shows none).
+- `player.tsx` — new `embedded` prop (renders without the full-page top bar; the lesson-tree aside is retained inside the hub panel); `ai-assistant-panel.tsx` — new `defaultOpen` prop.
+
+### 25.6 i18n + post-audit cleanup
+- New namespaces `course.hub` (nav labels, section titles/subtitles, `moduleCount`/`modulesLabel`, `noPeerScores`, certificate strings) + `course.notes` (title/subtitle/placeholder/add/delete/cancel/empty/saveFailed/deleteFailed/noteCount), en+ar.
+- Audit-found fixes: Course Info "Modules" card rendered the same `course.moduleCount` (wrong namespace) for both `dt` and `dd` → now `course.hub.modulesLabel` label + `course.hub.moduleCount` value; Grades shows `noPeerScores` when a submission has no average; removed dead keys `sectionNotesTitle/Subtitle`, `notPublished`, `course.notes.deleteLoading/deleteConfirm`. Parity **2243 = 2243, 0 missing**.
+
+### 25.7 Verification (live, 2026-08-11)
+`npx tsc --noEmit` exit 0; `npm run build` GREEN; parity 2243 = 2243. Live CDP `scripts/peer-verification/hub-e2e.mjs` — **17/17 PASS, exit 0**: all 7 sections in the sidebar; every section route precompiled then navigated with URL asserts; notes add + persistence after reload; mobile 390px drawer; Arabic RTL; toggles-off hides Discussion + AI and redirects direct URLs; toggles restored at end. E2E hardening + root causes: SECTIONS precompile loop (cold Turbopack compiles caused first-section POSTs to 404 — up to 3.5s during dev rebuilds); `navTo` asserting `location.pathname` (`waitText("Overall progress")` is satisfied by the sidebar text on every section → URL assertions raced RSC nav); `NEXT_LOCALE=en` cookie reset before scenario B (the `next-intl` `createMiddleware` persists the locale cookie from the RTL step → bare paths redirected to `/ar`); `process.exit(0)` after PASS (the Chrome child kept the event loop alive). Curl semantics reconfirmed: unauth `/learn*` → 404 via `requireEnrollment` → `notFound()`; `/en/...` → 307 to bare path; `/courses/java-course` → 200 unauth. `next lint` still broken pre-existing (tsc + build are the gates).
+
+## 26. Addendum (2026-08-11) — Course Detail Redesign (marketplace hero + tabbed content)
+
+### 26.1 Problem
+The public pre-enrollment page `/courses/[slug]` was a single scroll document: hero band, then stacked card sections (includes / what-you'll-learn / requirements / audience / tags / FAQs / syllabus / instructor / reviews) beside a narrow sticky price card. Nothing was at-a-glance, the enroll action sat below the fold, and long pages buried modules and reviews. The redesign is deliberately **visual/structural only** — no new schema fields, no action-layer changes — reusing exactly the data `getCourseBySlug`/`getReviewStats`/`getRelatedCourses` already return.
+
+### 26.2 Layout
+- **Hero** (gradient band): breadcrumb (Courses → category, both links live), title, `line-clamp-3` one-liner, instructor deep-link (`/instructors/{id}`: avatar / verified `BadgeCheck` / badge tier), at-a-glance stats row (rating, students, language, level, self-paced), last-updated line. JSON-LD Course schema kept.
+- **Enroll card**: a white rounded card that overlaps the hero (`lg:-mt-56`) and sticks while browsing (`lg:sticky lg:top-24`, `lg:self-start` via grid `items-start`) — price/`Free` + the unchanged `EnrollButtonClient` + money-back guarantee + includes list (video duration, lesson count, level, language, estimated hours, certificate, self-paced, device access) + tags. On mobile `order-1/2` puts the card directly under the hero, above the tabs.
+- **Content rail**: `lg:grid-cols-[minmax(0,1fr)_360px]`; tabs on the left, sticky card on the right.
+
+### 26.3 Tabs — `src/components/courses/course-detail-tabs.tsx` (client, new)
+ARIA-correct tablist (`role=tab/tablist/tabpanel`, `aria-selected`, `aria-controls`, localized `ariaLabel` prop), scrollable underline tab bar, inactive panels kept in the DOM with `hidden` (so the default About panel is SEO-rendered). The server page builds a `tabs[]` of server-rendered panels and passes them as **`children`** (keyed via `Fragment` — React's list-key rule otherwise warns). Order of tabs: About, Outcomes (only when `learningOutcomes.length > 0`), Modules, Testimonials, Recommendations (only when `related.length > 0`).
+
+### 26.4 Panels (server components, all from real data)
+- **About** — description (full), Requirements + target audience side-by-side (each only when present), instructor card, FAQ accordion (when present).
+- **Outcomes** — `learningOutcomes` 2-col check grid + estimated-hours / certificate callout cards (each only when present).
+- **Modules** — module accordions with lesson count + per-lesson preview badge / lock / `m:ss` duration.
+- **Testimonials** — big average + `StarRating`, 5→1 distribution bars, review cards, honest empty state when zero reviews, enrolled-only write-review form (`viewerCanReview` logic unchanged).
+- **Recommendations** — `CourseCard` grid from `getRelatedCourses`; whole tab hidden when the list is empty.
+
+### 26.5 i18n
+New `course.detail` namespace en+ar (21 keys): `sectionsAria`, `selfPaced`, `deviceAccess`, `verifiedInstructor`, `tabs.{about,outcomes,modules,testimonials,recommendations}`, `aboutTitle`, `outcomesTitle/Subtitle`, `modulesTitle/Subtitle`, `testimonialsTitle/Subtitle`, `recommendationsTitle/Subtitle`, `noTestimonials`, `reviewCta`, `reviewCtaHint`. Parity **2264 = 2264, 0 missing**.
+
+### 26.6 Verification (live, 2026-08-11)
+`npx tsc --noEmit` exit 0; `npm run build` GREEN (236 pages); parity 2264 = 2264. Live CDP `scripts/peer-verification/course-detail-e2e.mjs` — **20/20 PASS, exit 0**, re-run clean on a fresh dev server after the build: hero (title/breadcrumb/stats/instructor deep-link), sticky enroll card (price 200 EGP, anonymous `/sign-in` CTA, money-back), degraded tab set for the empty-data baseline (About/Modules/Testimonials/Recommendations — no Outcomes), every tab verified from real data (2 modules, 2 reviews, 4 recommendation cards), a **temporary java-course enrichment** (outcomes/prereq/audience/tags/faqs/est-hours) exercised About Requirements/audience/FAQs + Outcomes + enroll-card estimated-hours/tags, then **restored to baseline** (idempotent baseline-forcing at start recovers from aborted runs), html-css-js empty-testimonials state, Arabic RTL with localized tabs + working tab switch, zero console/page errors across all scenarios (Runtime.exceptionThrown + console.error capture — this caught a React list-key warning on the unkeyed panels, fixed with `Fragment key`). `next lint` still broken pre-existing (tsc + build are the gates).
+
+## 27. Addendum (2026-08-11) — Diplomas (instructor bundles: BUNDLE_ONLY / BUNDLE_OR_SEPARATE, atomic wallet purchase with owned-course credit, admin review, auto-issued completion certificates)
+
+### 27.1 Problem
+Instructors could only sell courses individually; there was no "diploma" / bundle concept, no mixed bundle+separate pricing policy, no admin review step before a bundle goes live, and no way for a student who already owns some component courses to buy the bundle at a discounted price. This addendum adds the full lifecycle: instructor creates a diploma (pick components, choose pricing policy, set price ≤ component sum) → submits for review → admin publishes from the approval queue → public `/diplomas/[slug]` page → atomic single-debit purchase that credits owned components → component completion auto-issues a diploma certificate (PDF + verify code + notification + audit).
+
+### 27.2 Data model (migration `20260811105924_add_diplomas`, applied + client regenerated)
+- `Diploma` — `slug` (unique), `title`, `description`, `coverImageUrl?`, `instructorId` (Restrict), `price Decimal(10,2)?`, `pricingPolicy` `DiplomaPricingPolicy` (`BUNDLE_ONLY` | `BUNDLE_OR_SEPARATE`), `status` `DiplomaStatus` (`DRAFT` | `PENDING_REVIEW` | `PUBLISHED` | `ARCHIVED`), `publishedAt?`, `certificateAvailable` (default true). Indexes: `[slug]`, `[instructorId]`, `[status]`, `[status, publishedAt]`.
+- `DiplomaCourse` — join row, `sortOrder`, `@@unique([diplomaId, courseId])`, both FKs Cascade.
+- `DiplomaCertificate` — `@@unique([userId, diplomaId])`, `verificationCode` unique, `pdfUrl?`, `certificateTemplateId?`, cascade FKs.
+- `Enrollment.diplomaId?` — optional FK (SetNull) so a component enrollment can be associated with the diploma that granted it; `@@index([diplomaId])`.
+
+### 27.3 Actions (`src/actions/diploma.ts`, 1096 lines — new)
+- **Instructor CRUD + workflow**: `createDiploma`/`updateDiploma` (validation via `diploma.ts` schemas, owned-course only, `assertDiplomaPriceValid` enforces **price ≤ sum of component prices** so owned credit can always cover a fully-owned bundle), `submitDiplomaForReview`, `publishDiploma` (admin-only, sets `publishedAt`), `archiveDiploma`, `deleteDiploma`, list/get loaders, `getMyPublishedCoursesForDiploma` (returns owned PUBLISHED courses for the picker — **serializes `price` to `Number`** so no Prisma `Decimal` leaks to client components and breaks hydration).
+- **Purchase** (`purchaseDiploma`): rate-limited; computes `ownedComponentCount`/`ownedCredit` from existing ACTIVE/COMPLETED component enrollments, `finalPrice = max(0, price − ownedCredit)` with optional promo; single atomic wallet debit (`INSUFFICIENT_FUNDS` guard), then enrollments for the not-yet-owned components, commission settlement (shared `commission` service), instructor-earning notification, badge recompute + recommendation recompute (best-effort). Returns `{ enrollments, charged }`.
+- **Already-owns-everything case** (today's bug fix): previously threw `CONFLICT: You are already enrolled in all courses in this diploma` with HTTP 500 — but a student who owns all components (e.g. bought them individually or via another diploma) must still be able to acquire the bundle for its certificate. Now that path is a **zero-charge grant**: links the existing ACTIVE/COMPLETED component enrollments' `diplomaId` to the diploma, writes an audit `diploma.purchase` with `alreadyOwnedAll: true` / `finalPrice: 0`, recomputes badges, returns `{ enrollments: [], charged: 0 }`. Safe because the price guard means owned credit always covers a bundle whose components are all owned.
+- `getDiplomaPurchaseContext` — the buy-card loader (`diploma`, `ownedComponentCount`, `ownedCredit`, `alreadyEnrolled`, `finalPrice`, `promoSummary`, per-course owned breakdown).
+
+### 27.4 Certificate auto-issue (`src/actions/diploma-certificates.ts`, 190 lines — new)
+`tryIssueDiplomaCertificate(userId, diplomaId)` — idempotent (returns existing cert if present). Issues only when the diploma is PUBLISHED, the student **owns the diploma** (≥1 component enrollment linked via `diplomaId` with ACTIVE/COMPLETED status), and **all** component courses are COMPLETED. Writes the PDF to `certificates/diploma/{id}.pdf` via the shared storage + `certificatePdfBuffer` renderer, sets `pdfUrl`, logs audit `certificate.diploma.issued`, sends notification `diploma_certificate_issued` linking to `/verify/{code}`. **Concurrency-hardened today**: the check-then-create previously raced (two component completions → the fire-and-forget hook and a second completion both passed the pre-check, and the loser died on the unique `[userId, diplomaId]` constraint) — the create is now wrapped so a `P2002` reuses the row created by the winning call instead of crashing. Hooked from `src/actions/certificate.ts` `issueCertificate`: after a course certificate issues, every PUBLISHED diploma containing that course is probed best-effort.
+
+### 27.5 UI + routing
+- Instructor: `/dashboard/instructor/diplomas` (list), `new` (component picker from owned published courses + pricing policy + price), `[id]` (editor + "Save & Submit for Review").
+- Admin: published via the existing `/dashboard/admin/approval-queue` (DIPLOMA_REVIEW filter).
+- Public: `/diplomas/[slug]` detail page; `src/components/diplomas/` — `diploma-card.tsx`, `diploma-buy-card.tsx` (client state machine loading/idle/purchasing/enrolled/insufficient/error; shows owned-component credit applied; button label per `enrollFree` vs `purchase`), `course-diploma-banner.tsx`. `enroll-button.tsx` / `course-diploma-banner` block individual enrollment on BUNDLE_ONLY course pages and deep-link to the diploma; BUNDLE_OR_SEPARATE keeps the enroll button + a "also part of" callout.
+- i18n: `diploma.*` namespace en+ar. Bug fixed today: `diploma.ownedCredit` template requires `{currency}` and `DiplomaBuyCard` was not passing it — a next-intl throw killed the buy card for signed-in students; now passes `currency: "EGP"`.
+
+### 27.6 Verification (live, 2026-08-11)
+- `npx tsc --noEmit` exit 0; `npm run build` GREEN; i18n parity **2313 = 2313**.
+- Live CDP `scripts/peer-verification/diploma-e2e.mjs` — **6/6 steps PASS** on a clean state: (1) price>sum guard blocks create, diploma A created (BUNDLE_ONLY 150) + submitted; (2) diploma B (BUNDLE_OR_SEPARATE 800) submitted; (3) admin publishes both from the DIPLOMA_REVIEW queue; (4) public diploma pages render, java BUNDLE_ONLY course page has NO enroll button + diploma panel, lists diploma B under "also part of", dev-verify keeps enroll + callout; (5) student buy card shows **600 EGP after 200 EGP owned credit** (java), diploma B purchased as a single atomic −600 debit (wallet 925→325); (6) student enrolls in bundle-only diploma A at **0 EGP** (owned credit), java page still blocks individual enrollment. Test harness notes: fills only after hydration + course-load complete (the courses-loaded re-render otherwise wipes pre-hydration input state), uses `form.requestSubmit()` for submit-type buttons and `clickByText` for `type="button"`+onClick (editor "Save & Submit for Review", admin "Publish").
+- DB + certificate `scripts/peer-verification/diploma-complete.mts` — **18/18 checks PASS**: purchase invariants (wallet 325, single −600 `ENROLLMENT_PURCHASE` ledger entry naming the diploma, audit `finalPrice=600`/`ownedCredit=200`, instructor earning notification), then the real `issueCertificate` action completes java (COMPLETED by the real action), simulated final component completion, `tryIssueDiplomaCertificate` issues diploma A (PDF URL + notification `/verify/{code}` + audit `certificate.diploma.issued`, idempotent repeat, diploma B withheld until its 3rd component completes). Zero console/page errors; no P2002 stragglers after the concurrency hardening.

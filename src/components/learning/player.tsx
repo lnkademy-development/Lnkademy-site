@@ -14,6 +14,7 @@ import { AiAssistantPanel } from "@/components/learning/ai-assistant-panel";
 import { CourseCompletionPrompt } from "@/components/learning/course-completion-prompt";
 import { sanitize } from "@/lib/sanitize";
 import Link from "next/link";
+import { cn } from "@/lib/utils";
 
 // ─── Types ─────────────────────────────────────────────
 
@@ -62,6 +63,8 @@ interface PlayerProps {
   isOwner: boolean;
   userId: string;
   hasReviewed?: boolean;
+  /** Render inside the course hub shell: bounded height, no own top bar. */
+  embedded?: boolean;
 }
 
 // ─── Ping Interval ─────────────────────────────────────
@@ -71,7 +74,7 @@ const NOTES_STORAGE_KEY_PREFIX = "lnkademy-notes-";
 
 // ─── Player Component ──────────────────────────────────
 
-export function Player({ course, modules, activeLessonId: initialLessonId, isOwner, userId, hasReviewed }: PlayerProps) {
+export function Player({ course, modules, activeLessonId: initialLessonId, isOwner, userId, hasReviewed, embedded }: PlayerProps) {
   const t = useTranslations();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -257,8 +260,9 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
   ];
 
   return (
-    <div className="min-h-screen bg-surface-alt flex flex-col">
+    <div className={cn("bg-surface-alt flex flex-col", embedded ? "h-full" : "min-h-screen")}>
       {/* ─── Top Bar ────────────────────────────────── */}
+      {!embedded && (
       <header className="bg-surface border-b border-border px-4 py-3 flex items-center gap-4">
         <Link
           href={`/courses/${course.slug}`}
@@ -283,6 +287,7 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
           </div>
         </div>
       </header>
+      )}
 
       <div className="flex flex-1 overflow-hidden">
         {/* ─── Main Pane ──────────────────────────────── */}

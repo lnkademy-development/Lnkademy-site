@@ -18,6 +18,7 @@ import {
   Clock,
   Archive,
   Eye,
+  ClipboardList,
 } from "lucide-react";
 import { getCourseForInstructor, toggleCourseAiAssistant, toggleCourseCommunity, submitForReview } from "@/actions/course";
 
@@ -299,6 +300,19 @@ export default function CourseControlCenter({
               </div>
             </button>
           )}
+
+          <Link
+            href={`/dashboard/instructor/courses/${course.id}/reviews`}
+            className="flex items-center gap-3 p-4 border border-border rounded-lg hover:bg-surface-muted transition-colors"
+          >
+            <div className="w-10 h-10 rounded-lg bg-warning/10 flex items-center justify-center">
+              <ClipboardList className="w-5 h-5 text-warning" />
+            </div>
+            <div>
+              <p className="font-medium text-text">Peer Reviews & Rubric</p>
+              <p className="text-xs text-text-muted">Review submissions, assign reviewers, edit rubric</p>
+            </div>
+          </Link>
 
           <Link
             href={`/courses/${course.slug}/learn`}

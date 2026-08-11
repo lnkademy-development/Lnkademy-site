@@ -36,7 +36,14 @@ export async function getRubric(courseId: string) {
 
 // ─── Create Criterion ──────────────────────────────────
 
-export async function createCriterion(input: { courseId: string; title: string; maxScore?: number; sortOrder?: number }) {
+export async function createCriterion(input: {
+  courseId: string;
+  title: string;
+  maxScore?: number;
+  type?: "NUMERIC" | "PASS_FAIL" | "TEXT";
+  required?: boolean;
+  sortOrder?: number;
+}) {
   const { userId } = await requireInstructorSession();
   const parsed = createRubricCriterionSchema.parse(input);
 
@@ -57,6 +64,8 @@ export async function createCriterion(input: { courseId: string; title: string; 
       courseId: parsed.courseId,
       title: parsed.title,
       maxScore: parsed.maxScore ?? 5,
+      type: parsed.type,
+      required: parsed.required,
       sortOrder: parsed.sortOrder ?? 0,
     },
   });
@@ -66,7 +75,12 @@ export async function createCriterion(input: { courseId: string; title: string; 
     action: "rubric.criterion.create",
     targetType: "RubricCriterion",
     targetId: criterion.id,
-    details: { courseId: parsed.courseId, title: parsed.title },
+    details: {
+      courseId: parsed.courseId,
+      title: parsed.title,
+      type: criterion.type,
+      required: criterion.required,
+    },
   });
 
   return criterion;
@@ -74,7 +88,14 @@ export async function createCriterion(input: { courseId: string; title: string; 
 
 // ─── Update Criterion ──────────────────────────────────
 
-export async function updateCriterion(input: { id: string; title?: string; maxScore?: number; sortOrder?: number }) {
+export async function updateCriterion(input: {
+  id: string;
+  title?: string;
+  maxScore?: number;
+  type?: "NUMERIC" | "PASS_FAIL" | "TEXT";
+  required?: boolean;
+  sortOrder?: number;
+}) {
   const { userId } = await requireInstructorSession();
   const parsed = updateRubricCriterionSchema.parse(input);
 
@@ -100,6 +121,8 @@ export async function updateCriterion(input: { id: string; title?: string; maxSc
     data: {
       ...(parsed.title !== undefined && { title: parsed.title }),
       ...(parsed.maxScore !== undefined && { maxScore: parsed.maxScore }),
+      ...(parsed.type !== undefined && { type: parsed.type }),
+      ...(parsed.required !== undefined && { required: parsed.required }),
       ...(parsed.sortOrder !== undefined && { sortOrder: parsed.sortOrder }),
     },
   });

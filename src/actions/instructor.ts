@@ -661,6 +661,50 @@ export async function getInstructorDashboardSummary() {
   };
 }
 
+export interface CourseWithPendingSubmissions {
+  id: string;
+  title: string;
+  slug: string;
+  pendingCount: number;
+  totalSubmissions: number;
+}
+
+export async function getMyCoursesWithPendingSubmissions(): Promise<CourseWithPendingSubmissions[]> {
+  const { userId } = await requireInstructorSession();
+
+  const courses = await db.course.findMany({
+    where: { instructorId: userId },
+    select: { id: true, title: true, slug: true },
+    orderBy: { title: "asc" },
+  });
+
+  const submissions = await db.projectSubmission.groupBy({
+    by: ["courseId", "status"],
+    where: { courseId: { in: courses.map((c) => c.id) } },
+    _count: { _all: true },
+  });
+
+  const byCourse = new Map<string, { pendingCount: number; totalCount: number }>();
+  for (const row of submissions) {
+    const entry = byCourse.get(row.courseId) ?? { pendingCount: 0, totalCount: 0 };
+    entry.totalCount += row._count._all;
+    if (row.status === "SUBMITTED" || row.status === "UNDER_REVIEW") {
+      entry.pendingCount += row._count._all;
+    }
+    byCourse.set(row.courseId, entry);
+  }
+
+  return courses
+    .map((c) => ({
+      id: c.id,
+      title: c.title,
+      slug: c.slug,
+      pendingCount: byCourse.get(c.id)?.pendingCount ?? 0,
+      totalSubmissions: byCourse.get(c.id)?.totalCount ?? 0,
+    }))
+    .filter((c) => c.totalSubmissions > 0);
+}
+
 export interface MyBadgeStanding {
   points: number;
   maxAchievablePoints: number;
