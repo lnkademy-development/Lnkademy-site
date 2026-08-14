@@ -3,10 +3,18 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
+import type { Prisma } from "@prisma/client";
 import { can, getUserWithRoles, hasRole, type UserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { getWithdrawableBalance } from "@/lib/services/wallet";
+import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { setSetting } from "@/lib/services/settings";
+import { buildFormAnswerSchema } from "@/lib/validations/dynamic-forms";
+import {
+  INSTRUCTOR_INTAKE_SETTING_KEY,
+  getInstructorIntakeFields,
+} from "@/lib/services/instructor-intake";
 import {
   BADGE_TITLE_TIERS,
   computeBadgeMetricValue,
@@ -18,12 +26,13 @@ import {
   appointAssistantSchema,
   revokeAssistantSchema,
   updateInstructorHubPolicySchema,
+  instructorIntakeConfigSchema,
   type ApplyAsInstructorInput,
   type ReviewInstructorApplicationInput,
   type AppointAssistantInput,
   type RevokeAssistantInput,
   type UpdateInstructorHubPolicyInput,
-  type HubIntake,
+  type InstructorIntakeConfigInput,
 } from "@/lib/validations/instructor";
 import {
   computeHubTrack,
@@ -74,6 +83,10 @@ export async function applyAsInstructor(input: ApplyAsInstructorInput) {
   const { userId } = await requireStudentSession();
   const parsed = applyAsInstructorSchema.parse(input);
 
+  const intakeFields = await getInstructorIntakeFields();
+  const intakeSchema = buildFormAnswerSchema(intakeFields);
+  const intake = intakeSchema.parse(parsed.hubIntake);
+
   const existing = await db.roleApplication.findUnique({
     where: { userId_targetRole: { userId, targetRole: "INSTRUCTOR" } },
   });
@@ -92,7 +105,7 @@ export async function applyAsInstructor(input: ApplyAsInstructorInput) {
         domains: parsed.domains,
         cvUrl: parsed.cvUrl,
         socialLinks: parsed.socialLinks,
-        hubIntake: parsed.hubIntake,
+        hubIntake: intake as Prisma.InputJsonValue,
       },
     },
   });
@@ -181,7 +194,8 @@ export async function reviewInstructorApplication(input: ReviewInstructorApplica
     });
 
     const profilePayload = application.payload as Record<string, unknown>;
-    const intake = (profilePayload.hubIntake as HubIntake) ?? null;
+    const intake =
+      (profilePayload.hubIntake as Record<string, unknown> | undefined) ?? null;
 
     let hubTrack: "BEGINNER" | "ADVANCED" | "EXEMPT" | null = null;
     let hubTrackReason: string | null = null;
@@ -285,6 +299,51 @@ export async function updateInstructorHubPolicy(input: UpdateInstructorHubPolicy
   });
 
   return policy;
+}
+
+// ─── Instructor Intake Questions ──────────────────────
+
+export async function getPublicInstructorIntakeConfig() {
+  return getInstructorIntakeFields();
+}
+
+export async function getInstructorIntakeConfig() {
+  await requireAdminHubSession();
+  const {
+    INSTRUCTOR_INTAKE_ALLOWED_TYPES,
+    getDefaultInstructorIntakeFields,
+  } = await import("@/lib/services/instructor-intake");
+  return {
+    fields: await getInstructorIntakeFields(),
+    defaultFields: getDefaultInstructorIntakeFields(),
+    allowedTypes: [...INSTRUCTOR_INTAKE_ALLOWED_TYPES],
+  };
+}
+
+export async function updateInstructorIntakeConfig(input: InstructorIntakeConfigInput) {
+  const { userId } = await requireAdminHubSession();
+  const parsed = instructorIntakeConfigSchema.parse(input);
+
+  const { allowed } = await checkRateLimit(`instructor-intake:${userId}`, RATE_LIMITS.ADMIN_ACTION);
+  if (!allowed) throw new Error("RATE_LIMITED: Too many requests. Please wait.");
+
+  await setSetting(
+    INSTRUCTOR_INTAKE_SETTING_KEY,
+    parsed.fields,
+    "JSON",
+    "Instructor application intake questions rendered on /apply/instructor",
+    userId
+  );
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "instructor.intake.update",
+    targetType: "PlatformSetting",
+    targetId: INSTRUCTOR_INTAKE_SETTING_KEY,
+    details: { fieldCount: parsed.fields.length },
+  });
+
+  return parsed.fields;
 }
 
 // ─── Instructor: Get Analytics ─────────────────────────

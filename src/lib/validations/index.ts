@@ -218,3 +218,14 @@ export type {
   DynamicFormInput,
   FormAnswerInput,
 } from "./dynamic-forms";
+
+export {
+  applyAsAffiliateSchema,
+  reviewAffiliateApplicationSchema,
+  updateAffiliateProgramSchema,
+} from "./affiliate";
+export type {
+  ApplyAsAffiliateInput,
+  ReviewAffiliateApplicationInput,
+  UpdateAffiliateProgramInput,
+} from "./affiliate";

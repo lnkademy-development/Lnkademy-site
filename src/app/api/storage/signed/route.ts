@@ -27,12 +27,19 @@ const MIME_BY_EXT: Record<string, string> = {
   ".wav": "audio/wav",
   ".ogg": "audio/ogg",
   ".m4a": "audio/mp4",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
+  ".m4v": "video/mp4",
+  ".ogv": "video/ogg",
   ".ai": "application/pdf",
   ".fig": "application/octet-stream",
   ".psd": "application/octet-stream",
 };
 
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"]);
+const VIDEO_EXTS = new Set([".mp4", ".webm", ".mov", ".m4v", ".ogv"]);
+const INLINE_EXTS = new Set([...IMAGE_EXTS, ...VIDEO_EXTS]);
 
 function isSafeKey(key: string): boolean {
   if (!key) return false;
@@ -72,7 +79,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const file = await fs.readFile(resolved);
-    const disposition = IMAGE_EXTS.has(ext)
+    const disposition = INLINE_EXTS.has(ext)
       ? "inline"
       : `attachment; filename="${encodeURIComponent(path.basename(key))}"`;
     return new NextResponse(new Uint8Array(file), {

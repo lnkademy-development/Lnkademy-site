@@ -45,6 +45,7 @@ import {
   ChevronDown,
   Flag,
   Layers,
+  ClipboardCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -190,6 +191,7 @@ const ADMIN_GROUPS: NavGroup[] = [
     items: [
       { labelKey: "instructorHubOverview", href: "/dashboard/admin/instructor-hub", icon: Compass, actions: ["instructor.hub.manage"] },
       { labelKey: "instructorHubPolicy", href: "/dashboard/admin/instructor-hub-policy", icon: Compass, actions: ["instructor.hub.manage"] },
+      { labelKey: "instructorIntakeQuestions", href: "/dashboard/admin/instructor-intake", icon: ClipboardCheck, actions: ["instructor.hub.manage"] },
       { labelKey: "instructorHubPrograms", href: "/dashboard/admin/instructor-hub-programs", icon: Library, actions: ["instructor.hub.manage"] },
       { labelKey: "hubAssistantRules", href: "/dashboard/admin/hub-assistant", icon: Bot, actions: ["instructor.hub.manage"] },
       { labelKey: "partnerServices", href: "/dashboard/admin/partner-services", icon: Puzzle, actions: ["instructor.hub.manage"] },

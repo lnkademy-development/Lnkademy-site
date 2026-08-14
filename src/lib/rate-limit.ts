@@ -88,4 +88,5 @@ export const RATE_LIMITS = {
   FORM_SUBMIT: { points: 10, duration: 60 } as RateLimitConfig,
   QUIZ_SUBMIT: { points: 10, duration: 60 } as RateLimitConfig,
   QUIZ_REVIEW: { points: 20, duration: 60 } as RateLimitConfig,
+  CODE_EXECUTION: { points: 10, duration: 60 } as RateLimitConfig,
 } as const;

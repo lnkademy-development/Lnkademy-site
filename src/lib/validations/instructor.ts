@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { nonFileDynamicFormFieldSchema } from "@/lib/validations/dynamic-forms";
 
 export const hubTeachingChannelSchema = z.enum([
   "PLATFORM",
@@ -33,8 +34,19 @@ export const applyAsInstructorSchema = z.object({
       website: z.string().url().optional(),
     })
     .optional(),
-  hubIntake: hubIntakeSchema,
+  hubIntake: z.record(z.string(), z.unknown()),
 });
+
+export const instructorIntakeConfigSchema = z.object({
+  fields: nonFileDynamicFormFieldSchema
+    .array()
+    .max(50)
+    .refine(
+      (fields) => new Set(fields.map((f) => f.id)).size === fields.length,
+      "Each intake question must have a unique id"
+    ),
+});
+export type InstructorIntakeConfigInput = z.infer<typeof instructorIntakeConfigSchema>;
 
 export const reviewInstructorApplicationSchema = z.object({
   applicationId: z.string().min(1),
@@ -77,26 +89,63 @@ export const deleteModuleSchema = z.object({
   id: z.string().min(1),
 });
 
+export const storageUrlSchema = z.string().refine(
+  (v) => v.startsWith("/api/storage/signed?key=") || /^https?:\/\//.test(v),
+  "Must be a valid storage or http(s) URL"
+);
+
+export const codeExerciseLanguageSchema = z.enum(["javascript", "python"]);
+
+export const codeExerciseSchema = z.object({
+  language: codeExerciseLanguageSchema.default("javascript"),
+  instructions: z.string().max(30000).default(""),
+  starterCode: z.string().max(20000).default(""),
+  expectedOutput: z.string().max(20000).optional(),
+});
+export type CodeExercise = z.infer<typeof codeExerciseSchema>;
+
+export const assignmentSchema = z.object({
+  submissionRequirements: z.string().max(30000).optional(),
+  dueDate: z.string().max(40).optional(),
+  gradingNotes: z.string().max(10000).optional(),
+});
+export type AssignmentConfig = z.infer<typeof assignmentSchema>;
+
+export const lessonTypeSchema = z.enum([
+  "VIDEO",
+  "TEXT",
+  "ATTACHMENT",
+  "ASSIGNMENT",
+  "QUIZ",
+  "CODE_EXERCISE",
+]);
+
 export const createLessonSchema = z.object({
   moduleId: z.string().min(1),
   title: z.string().min(1).max(200),
-  type: z.enum(["VIDEO", "TEXT", "ATTACHMENT", "ASSIGNMENT", "QUIZ"]).default("VIDEO"),
+  type: lessonTypeSchema.default("VIDEO"),
   content: z.string().max(50000).optional(),
-  videoUrl: z.string().url().optional(),
+  videoUrl: storageUrlSchema.optional(),
   videoDurationSec: z.number().int().min(0).optional(),
   sortOrder: z.number().int().min(0).default(0),
   isPreview: z.boolean().default(false),
+  videoTranscript: z.string().max(100000).optional(),
+  codeExercise: codeExerciseSchema.optional(),
+  assignment: assignmentSchema.optional(),
 });
 
 export const updateLessonSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1).max(200).optional(),
-  type: z.enum(["VIDEO", "TEXT", "ATTACHMENT", "ASSIGNMENT", "QUIZ"]).optional(),
+  type: lessonTypeSchema.optional(),
   content: z.string().max(50000).optional(),
-  videoUrl: z.string().url().optional(),
+  videoUrl: storageUrlSchema.optional(),
   videoDurationSec: z.number().int().min(0).optional(),
   sortOrder: z.number().int().min(0).optional(),
   isPreview: z.boolean().optional(),
+  videoTranscript: z.string().max(100000).optional(),
+  codeExercise: codeExerciseSchema.optional(),
+  assignment: assignmentSchema.optional(),
 });
 
 export const deleteLessonSchema = z.object({
@@ -106,8 +155,9 @@ export const deleteLessonSchema = z.object({
 export const addAttachmentSchema = z.object({
   lessonId: z.string().min(1),
   fileName: z.string().min(1).max(255),
-  fileUrl: z.string().url(),
+  fileUrl: storageUrlSchema,
   fileSize: z.number().int().min(0),
+  description: z.string().max(2000).optional(),
 });
 
 export const removeAttachmentSchema = z.object({

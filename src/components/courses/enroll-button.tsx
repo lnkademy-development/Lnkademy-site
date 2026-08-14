@@ -6,6 +6,7 @@ import { useSession } from "@/lib/auth-client";
 import Link from "next/link";
 import { enrollCourse, isEnrolledInCourse } from "@/actions/enrollment";
 import { getMyWalletBalance } from "@/actions/wallet";
+import { PromoInput, type AppliedPromo } from "@/components/checkout/promo-input";
 
 interface EnrollButtonProps {
   courseId: string;
@@ -21,6 +22,8 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
   const [error, setError] = useState<string>("");
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
   const [bundleOnlyDiplomaSlug, setBundleOnlyDiplomaSlug] = useState<string | null>(null);
+  const [promoCode, setPromoCode] = useState<string | undefined>(undefined);
+  const [appliedPromo, setAppliedPromo] = useState<AppliedPromo | null>(null);
 
   useEffect(() => {
     if (!session) {
@@ -97,6 +100,24 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
         >
           {t('course.topUpWallet')}
         </Link>
+        <PromoInput
+          scopeKey={courseId}
+          appliedPromo={appliedPromo}
+          onPromoApplied={(promo) => {
+            setAppliedPromo(promo);
+            setPromoCode(promo?.code);
+            if (walletBalance === null) return;
+            if (promo) {
+              const d =
+                promo.discountType === "PERCENTAGE"
+                  ? Math.round((price * promo.discountValue) / 100)
+                  : Math.min(promo.discountValue, price);
+              if (walletBalance >= Math.max(0, price - d)) setState("idle");
+            } else if (walletBalance < price) {
+              setState("insufficient_balance");
+            }
+          }}
+        />
       </div>
     );
   }
@@ -125,7 +146,7 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
     setError("");
 
     try {
-      await enrollCourse({ courseId });
+      await enrollCourse({ courseId, promoCode });
       setState("enrolled");
     } catch (e: unknown) {
       let msg = t('course.enrollmentFailed');
@@ -162,13 +183,46 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
     );
   }
 
+  const discountAmount = appliedPromo
+    ? appliedPromo.discountType === "PERCENTAGE"
+      ? Math.round((price * appliedPromo.discountValue) / 100)
+      : Math.min(appliedPromo.discountValue, price)
+    : 0;
+  const finalPrice = Math.max(0, price - discountAmount);
+
   return (
-    <button
-      onClick={handleEnroll}
-      disabled={state === "enrolling"}
-      className="w-full py-3 px-4 bg-primary text-white rounded-lg font-semibold text-center hover:bg-primary-light transition-colors disabled:opacity-50"
-    >
-      {state === "enrolling" ? t('course.enrolling') : t('course.enrollPrice', { price: price.toLocaleString(), currency: 'EGP' })}
-    </button>
+    <div className="space-y-3">
+      <button
+        onClick={handleEnroll}
+        disabled={state === "enrolling"}
+        className="w-full py-3 px-4 bg-primary text-white rounded-lg font-semibold text-center hover:bg-primary-light transition-colors disabled:opacity-50"
+      >
+        {state === "enrolling" ? t('course.enrolling') : t('course.enrollPrice', { price: finalPrice.toLocaleString(), currency: 'EGP' })}
+      </button>
+      {discountAmount > 0 && (
+        <p className="text-xs text-text-muted text-center line-through">
+          {t('course.enrollPrice', { price: price.toLocaleString(), currency: 'EGP' })}
+        </p>
+      )}
+      <PromoInput
+        scopeKey={courseId}
+        disabled={state === "enrolling"}
+        appliedPromo={appliedPromo}
+        onPromoApplied={(promo) => {
+          setAppliedPromo(promo);
+          setPromoCode(promo?.code);
+          if (walletBalance === null) return;
+          if (promo) {
+            const d =
+              promo.discountType === "PERCENTAGE"
+                ? Math.round((price * promo.discountValue) / 100)
+                : Math.min(promo.discountValue, price);
+            if (walletBalance >= Math.max(0, price - d)) setState("idle");
+          } else if (walletBalance < price) {
+            setState("insufficient_balance");
+          }
+        }}
+      />
+    </div>
   );
 }

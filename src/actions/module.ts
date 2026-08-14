@@ -185,6 +185,9 @@ export async function createLesson(input: CreateLessonInput) {
       videoDurationSec: parsed.videoDurationSec,
       sortOrder: parsed.sortOrder ?? (maxSort._max.sortOrder ?? 0) + 1,
       isPreview: parsed.isPreview,
+      videoTranscript: parsed.videoTranscript,
+      codeExercise: parsed.codeExercise as unknown as object | undefined,
+      assignment: parsed.assignment as unknown as object | undefined,
     },
   });
 
@@ -215,6 +218,11 @@ export async function updateLesson(input: UpdateLessonInput) {
       ...(parsed.videoDurationSec !== undefined && { videoDurationSec: parsed.videoDurationSec }),
       ...(parsed.sortOrder !== undefined && { sortOrder: parsed.sortOrder }),
       ...(parsed.isPreview !== undefined && { isPreview: parsed.isPreview }),
+      ...(parsed.videoTranscript !== undefined && { videoTranscript: parsed.videoTranscript }),
+      ...(parsed.codeExercise !== undefined && {
+        codeExercise: parsed.codeExercise as unknown as object,
+      }),
+      ...(parsed.assignment !== undefined && { assignment: parsed.assignment as unknown as object }),
     },
   });
 
@@ -277,6 +285,7 @@ export async function addAttachment(input: {
   fileName: string;
   fileUrl: string;
   fileSize: number;
+  description?: string;
 }) {
   const { userId, user } = await requireInstructorSession();
   const parsed = addAttachmentSchema.parse(input);
@@ -289,6 +298,7 @@ export async function addAttachment(input: {
       fileName: parsed.fileName,
       fileUrl: parsed.fileUrl,
       fileSize: parsed.fileSize,
+      description: parsed.description,
     },
   });
 
@@ -357,11 +367,14 @@ export async function getModulesForCourse(courseId: string) {
           content: true,
           videoUrl: true,
           videoDurationSec: true,
+          videoTranscript: true,
+          codeExercise: true,
+          assignment: true,
           sortOrder: true,
           isPreview: true,
           quiz: true,
           attachments: {
-            select: { id: true, fileName: true, fileUrl: true, fileSize: true },
+            select: { id: true, fileName: true, fileUrl: true, fileSize: true, description: true },
           },
         },
       },

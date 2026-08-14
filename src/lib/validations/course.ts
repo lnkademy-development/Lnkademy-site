@@ -67,7 +67,7 @@ export const createModuleSchema = z.object({
 export const createLessonSchema = z.object({
   moduleId: z.string().min(1),
   title: z.string().min(1, "Title is required").max(200),
-  type: z.enum(["VIDEO", "TEXT", "ATTACHMENT", "ASSIGNMENT"]),
+  type: z.enum(["VIDEO", "TEXT", "ATTACHMENT", "ASSIGNMENT", "QUIZ", "CODE_EXERCISE"]),
   content: z.string().nullable().optional(),
   videoUrl: z.string().url().nullable().optional(),
   videoDurationSec: z.number().int().positive().nullable().optional(),

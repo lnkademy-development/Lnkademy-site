@@ -55,6 +55,10 @@ export function DynamicFormRenderer({
         next[field.id] = t("required");
         continue;
       }
+      if (field.required && field.type === "boolean" && v !== true) {
+        next[field.id] = t("required");
+        continue;
+      }
       if (field.type === "email" && typeof v === "string" && v.trim() && !/.+@.+\..+/.test(v.trim())) {
         next[field.id] = t("invalidEmail");
       }
@@ -181,7 +185,7 @@ export function DynamicFormRenderer({
             {field.label}
             {field.required && <span className="text-red-500 ml-1">*</span>}
           </label>
-          {field.helperText && (
+          {field.helperText && field.type !== "boolean" && (
             <p className="text-xs text-text-muted mb-3">{field.helperText}</p>
           )}
 
@@ -324,6 +328,20 @@ export function DynamicFormRenderer({
                 {t("acceptedExtensions", { extensions: field.accept.join(", ") })}
               </p>
             </div>
+          )}
+
+          {field.type === "boolean" && (
+            <label className="flex items-center gap-2 cursor-pointer select-none">
+              <input
+                id={`form-field-${field.id}`}
+                type="checkbox"
+                checked={(values[field.id] as boolean) ?? false}
+                disabled={pending}
+                onChange={(e) => setValue(field.id, e.target.checked)}
+                className="accent-primary"
+              />
+              <span className="text-sm text-text">{field.helperText ?? t("yesNo")}</span>
+            </label>
           )}
 
           {errors[field.id] && (

@@ -50,7 +50,10 @@ export async function Footer() {
       },
       {
         title: t("company"),
-        links: [{ label: t("forInstructors"), href: "/for-instructors", external: false }],
+        links: [
+          { label: t("forInstructors"), href: "/for-instructors", external: false },
+          { label: t("applyInstructor"), href: "/apply/instructor", external: false },
+        ],
       },
       {
         title: t("support"),

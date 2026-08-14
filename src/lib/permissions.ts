@@ -45,6 +45,10 @@ export type Action =
   | "instructor.analytics.view"
   | "instructor.earnings.view"
   | "instructor.assistant.appoint"
+  // Affiliate
+  | "affiliate.apply"
+  | "affiliate.application.review"
+  | "affiliate.program.manage"
   // Admin
   | "admin.settings.edit"
   | "admin.users.manage"
@@ -185,6 +189,10 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
   "instructor.analytics.view": { roles: ["INSTRUCTOR"] },
   "instructor.earnings.view": { roles: ["INSTRUCTOR"] },
   "instructor.assistant.appoint": { roles: ["INSTRUCTOR"], requireScope: "COURSE" },
+  // Affiliate
+  "affiliate.apply": { roles: ["STUDENT"] },
+  "affiliate.application.review": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "affiliate.program.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
 
   "admin.settings.edit": { roles: ["ADMIN", "SUPER_ADMIN"] },
   "admin.users.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
@@ -284,6 +292,7 @@ export const ADMIN_PAGES: AdminPage[] = [
   { href: "/dashboard/admin/commission", label: "Commission", actions: ["commission.manage"] },
   { href: "/dashboard/admin/instructor-applications", label: "Instructor Applications", actions: ["instructor.application.review"] },
   { href: "/dashboard/admin/instructor-hub-policy", label: "Instructor Hub Policy", actions: ["instructor.hub.manage"] },
+  { href: "/dashboard/admin/instructor-intake", label: "Instructor Intake Questions", actions: ["instructor.hub.manage"] },
   { href: "/dashboard/admin/instructor-hub", label: "Instructor Hub Overview", actions: ["instructor.hub.manage"] },
   { href: "/dashboard/admin/hub-assistant", label: "Hub Assistant Rules", actions: ["instructor.hub.manage"] },
   { href: "/dashboard/admin/instructor-hub-programs", label: "Instructor Hub Programs", actions: ["instructor.hub.manage"] },

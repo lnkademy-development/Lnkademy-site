@@ -654,6 +654,14 @@ export async function getInstructorsByIds(ids: string[]) {
 export async function saveHomepageLayout(sections: Section[], locale: string = "en") {
   const { userId } = await requireAdminSession();
   const parsed = saveLayoutSchema.parse({ sections, locale });
+  const normalizedSections: Section[] = parsed.sections.map((s) => ({
+    id: s.id,
+    type: s.type,
+    title: s.title ?? "",
+    visible: s.visible,
+    ...(s.subtitle !== undefined ? { subtitle: s.subtitle } : {}),
+    ...(s.config ? { config: s.config } : {}),
+  }));
 
   const { allowed } = await checkRateLimit(`homepage:${userId}`, RATE_LIMITS.HOMEPAGE_LAYOUT);
   if (!allowed) throw new Error("RATE_LIMITED: Too many layout save requests. Please wait.");
@@ -661,12 +669,12 @@ export async function saveHomepageLayout(sections: Section[], locale: string = "
   const saved = await db.homepageLayoutConfig.upsert({
     where: { locale: parsed.locale },
     update: {
-      sections: parsed.sections as unknown as object,
+      sections: normalizedSections as unknown as object,
       updatedByUserId: userId,
     },
     create: {
       locale: parsed.locale,
-      sections: parsed.sections as unknown as object,
+      sections: normalizedSections as unknown as object,
       updatedByUserId: userId,
     },
   });
@@ -676,13 +684,13 @@ export async function saveHomepageLayout(sections: Section[], locale: string = "
     action: "homepage.layout.update",
     targetType: "HomepageLayoutConfig",
     targetId: saved.id,
-    details: { locale: parsed.locale, sectionCount: parsed.sections.length, sectionTypes: parsed.sections.map((s) => s.type) },
+    details: { locale: parsed.locale, sectionCount: normalizedSections.length, sectionTypes: normalizedSections.map((s) => s.type) },
   });
 
   return {
     id: saved.id,
     locale: saved.locale,
-    sections: parsed.sections,
+    sections: normalizedSections,
     updatedAt: saved.updatedAt,
   };
 }

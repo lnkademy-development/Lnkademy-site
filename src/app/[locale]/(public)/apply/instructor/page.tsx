@@ -10,7 +10,8 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { applyAsInstructor, getMyApplication } from "@/actions/instructor";
+import { applyAsInstructor, getMyApplication, getPublicInstructorIntakeConfig } from "@/actions/instructor";
+import type { NonFileDynamicFormField } from "@/lib/validations/dynamic-forms";
 
 interface Application {
   id: string;
@@ -35,23 +36,22 @@ export default function ApplyInstructorPage() {
   const [cvUrl, setCvUrl] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
-  const [priorTeachingYears, setPriorTeachingYears] = useState("");
-  const [priorTeachingDetail, setPriorTeachingDetail] = useState("");
-  const [hasPriorCourseCreation, setHasPriorCourseCreation] = useState(false);
-  const [priorCourseCreationDetail, setPriorCourseCreationDetail] = useState("");
-  const [teachingChannel, setTeachingChannel] = useState("ONLINE");
-  const [portfolioUrl, setPortfolioUrl] = useState("");
-  const [hasPriorStudentTraining, setHasPriorStudentTraining] = useState(false);
-  const [priorStudentTrainingDetail, setPriorStudentTrainingDetail] = useState("");
+  const [intakeConfig, setIntakeConfig] = useState<NonFileDynamicFormField[]>([]);
+  const [intakeValues, setIntakeValues] = useState<Record<string, unknown>>({});
 
   useEffect(() => {
-    getMyApplication()
-      .then((app) => {
+    Promise.all([getMyApplication(), getPublicInstructorIntakeConfig()])
+      .then(([app, config]) => {
         if (app) setExistingApplication(app as Application);
+        if (config) setIntakeConfig(config);
       })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
+
+  function setIntakeValue(fieldId: string, value: unknown) {
+    setIntakeValues((prev) => ({ ...prev, [fieldId]: value }));
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,6 +64,43 @@ export default function ApplyInstructorPage() {
         .map((d) => d.trim())
         .filter(Boolean);
 
+      for (const field of intakeConfig) {
+        if (!field.required) continue;
+        const v = intakeValues[field.id];
+        const empty =
+          v == null ||
+          (typeof v === "string" && !v.trim()) ||
+          (Array.isArray(v) && v.length === 0);
+        if (empty || (field.type === "boolean" && v !== true)) {
+          setError(t("intakeRequired"));
+          setSubmitting(false);
+          return;
+        }
+      }
+
+      const hubIntake: Record<string, unknown> = {};
+      for (const field of intakeConfig) {
+        const v = intakeValues[field.id];
+        if (
+          v == null ||
+          (typeof v === "string" && !v.trim()) ||
+          (Array.isArray(v) && v.length === 0)
+        ) {
+          continue;
+        }
+        if (field.type === "number" && typeof v === "string") {
+          const num = parseFloat(v);
+          if (Number.isNaN(num)) {
+            setError(t("invalidNumber"));
+            setSubmitting(false);
+            return;
+          }
+          hubIntake[field.id] = num;
+        } else {
+          hubIntake[field.id] = v;
+        }
+      }
+
       await applyAsInstructor({
         bio,
         experience: experience || undefined,
@@ -73,21 +110,7 @@ export default function ApplyInstructorPage() {
           linkedin: linkedinUrl || undefined,
           website: websiteUrl || undefined,
         },
-        hubIntake: {
-          priorTeachingYears: Number(priorTeachingYears) || 0,
-          priorTeachingDetail: priorTeachingDetail || undefined,
-          hasPriorCourseCreation,
-          priorCourseCreationDetail: priorCourseCreationDetail || undefined,
-          teachingChannel: teachingChannel as
-            | "PLATFORM"
-            | "ONLINE"
-            | "IN_PERSON"
-            | "CORPORATE"
-            | "NONE",
-          portfolioUrl: portfolioUrl || undefined,
-          hasPriorStudentTraining,
-          priorStudentTrainingDetail: priorStudentTrainingDetail || undefined,
-        },
+        hubIntake,
       });
       setSuccess(true);
     } catch (err) {
@@ -96,6 +119,107 @@ export default function ApplyInstructorPage() {
       setSubmitting(false);
     }
   };
+
+  function renderIntakeField(field: NonFileDynamicFormField) {
+    const v = intakeValues[field.id];
+    const common = {
+      id: `intake-${field.id}`,
+      disabled: submitting,
+      className:
+        "w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary",
+    };
+
+    switch (field.type) {
+      case "short_text":
+      case "email":
+        return (
+          <input
+            {...common}
+            type={field.type === "email" ? "email" : "text"}
+            value={(v as string) ?? ""}
+            onChange={(e) => setIntakeValue(field.id, e.target.value)}
+            placeholder={field.placeholder ?? ""}
+            maxLength={field.type === "short_text" ? field.maxLength : 254}
+          />
+        );
+      case "long_text":
+        return (
+          <textarea
+            {...common}
+            rows={3}
+            value={(v as string) ?? ""}
+            onChange={(e) => setIntakeValue(field.id, e.target.value)}
+            placeholder={field.placeholder ?? ""}
+            maxLength={field.maxLength}
+          />
+        );
+      case "number":
+        return (
+          <input
+            {...common}
+            type="number"
+            value={(v as string) ?? ""}
+            onChange={(e) => setIntakeValue(field.id, e.target.value)}
+            placeholder={field.placeholder ?? ""}
+            min={field.min}
+            max={field.max}
+            step={field.step}
+          />
+        );
+      case "single_select":
+        return (
+          <select
+            {...common}
+            value={(v as string) ?? ""}
+            onChange={(e) => setIntakeValue(field.id, e.target.value)}
+          >
+            <option value="">{t("selectChannel")}</option>
+            {field.options.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+        );
+      case "multi_select":
+        return (
+          <div className="space-y-2">
+            {field.options.map((opt) => {
+              const selected = ((v as string[]) ?? []).includes(opt);
+              return (
+                <label key={opt} className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={selected}
+                    onChange={(e) => {
+                      const current = (v as string[]) ?? [];
+                      const next = e.target.checked
+                        ? [...current, opt]
+                        : current.filter((x) => x !== opt);
+                      setIntakeValue(field.id, next);
+                    }}
+                    className="accent-primary"
+                  />
+                  <span className="text-sm text-text">{opt}</span>
+                </label>
+              );
+            })}
+          </div>
+        );
+      case "boolean":
+        return (
+          <label className="flex items-center gap-2 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={v === true}
+              onChange={(e) => setIntakeValue(field.id, e.target.checked)}
+              className="accent-primary"
+            />
+            <span className="text-sm text-text">{field.helperText ?? t("yes")}</span>
+          </label>
+        );
+    }
+  }
 
   if (loading) {
     return (
@@ -227,116 +351,24 @@ export default function ApplyInstructorPage() {
           <h3 className="text-sm font-semibold text-text mb-3">{t("hubIntakeTitle")}</h3>
           <p className="text-xs text-text-muted mb-4">{t("hubIntakeSubtitle")}</p>
 
-          <div className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-text mb-1">
-                {t("priorTeachingYears")}
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={60}
-                value={priorTeachingYears}
-                onChange={(e) => setPriorTeachingYears(e.target.value)}
-                className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary"
-                placeholder={t("priorTeachingYearsPlaceholder")}
-              />
+          {intakeConfig.length === 0 ? (
+            <p className="text-xs text-text-muted">{t("hubIntakeLoading")}</p>
+          ) : (
+            <div className="space-y-4">
+              {intakeConfig.map((field) => (
+                <div key={field.id}>
+                  <label className="block text-sm font-medium text-text mb-1">
+                    {field.label}
+                    {field.required && <span className="text-red-500 ml-1">*</span>}
+                  </label>
+                  {field.helperText && field.type !== "boolean" && (
+                    <p className="text-xs text-text-muted mb-2">{field.helperText}</p>
+                  )}
+                  {renderIntakeField(field)}
+                </div>
+              ))}
             </div>
-
-            <div>
-              <label className="block text-sm font-medium text-text mb-1">
-                {t("priorTeachingDetail")}
-              </label>
-              <textarea
-                value={priorTeachingDetail}
-                onChange={(e) => setPriorTeachingDetail(e.target.value)}
-                maxLength={1000}
-                rows={2}
-                className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary"
-                placeholder={t("priorTeachingDetailPlaceholder")}
-              />
-            </div>
-
-            <label className="flex items-start gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={hasPriorCourseCreation}
-                onChange={(e) => setHasPriorCourseCreation(e.target.checked)}
-                className="mt-1"
-              />
-              <span className="text-sm text-text">{t("hasPriorCourseCreation")}</span>
-            </label>
-
-            {hasPriorCourseCreation && (
-              <div>
-                <label className="block text-sm font-medium text-text mb-1">
-                  {t("priorCourseCreationDetail")}
-                </label>
-                <textarea
-                  value={priorCourseCreationDetail}
-                  onChange={(e) => setPriorCourseCreationDetail(e.target.value)}
-                  maxLength={1000}
-                  rows={2}
-                  className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary"
-                  placeholder={t("priorCourseCreationDetailPlaceholder")}
-                />
-              </div>
-            )}
-
-            <div>
-              <label className="block text-sm font-medium text-text mb-1">
-                {t("teachingChannel")}
-              </label>
-              <select
-                value={teachingChannel}
-                onChange={(e) => setTeachingChannel(e.target.value)}
-                className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary"
-              >
-                {(["PLATFORM", "ONLINE", "IN_PERSON", "CORPORATE", "NONE"] as const).map((c) => (
-                  <option key={c} value={c}>
-                    {t(`channel_${c}`)}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-text mb-1">{t("portfolioUrl")}</label>
-              <input
-                type="url"
-                value={portfolioUrl}
-                onChange={(e) => setPortfolioUrl(e.target.value)}
-                className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary"
-                placeholder={t("portfolioUrlPlaceholder")}
-              />
-            </div>
-
-            <label className="flex items-start gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={hasPriorStudentTraining}
-                onChange={(e) => setHasPriorStudentTraining(e.target.checked)}
-                className="mt-1"
-              />
-              <span className="text-sm text-text">{t("hasPriorStudentTraining")}</span>
-            </label>
-
-            {hasPriorStudentTraining && (
-              <div>
-                <label className="block text-sm font-medium text-text mb-1">
-                  {t("priorStudentTrainingDetail")}
-                </label>
-                <textarea
-                  value={priorStudentTrainingDetail}
-                  onChange={(e) => setPriorStudentTrainingDetail(e.target.value)}
-                  maxLength={1000}
-                  rows={2}
-                  className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary"
-                  placeholder={t("priorStudentTrainingDetailPlaceholder")}
-                />
-              </div>
-            )}
-          </div>
+          )}
         </div>
 
         <div>

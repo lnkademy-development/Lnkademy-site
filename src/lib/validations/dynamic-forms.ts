@@ -8,6 +8,7 @@ export const FORM_FIELD_TYPES = [
   "single_select",
   "multi_select",
   "file",
+  "boolean",
 ] as const;
 
 export type FormFieldType = (typeof FORM_FIELD_TYPES)[number];
@@ -73,6 +74,11 @@ const fileFieldSchema = z.object({
   accept: z.array(z.enum(FORM_UPLOAD_EXTENSIONS)).min(1).max(20).default([...FORM_UPLOAD_EXTENSIONS]),
 });
 
+const booleanFieldSchema = z.object({
+  ...baseFieldSchema,
+  type: z.literal("boolean"),
+});
+
 export const dynamicFormFieldSchema = z.discriminatedUnion("type", [
   shortTextFieldSchema,
   longTextFieldSchema,
@@ -81,9 +87,21 @@ export const dynamicFormFieldSchema = z.discriminatedUnion("type", [
   singleSelectFieldSchema,
   multiSelectFieldSchema,
   fileFieldSchema,
+  booleanFieldSchema,
+]);
+
+export const nonFileDynamicFormFieldSchema = z.discriminatedUnion("type", [
+  shortTextFieldSchema,
+  longTextFieldSchema,
+  emailFieldSchema,
+  numberFieldSchema,
+  singleSelectFieldSchema,
+  multiSelectFieldSchema,
+  booleanFieldSchema,
 ]);
 
 export type DynamicFormField = z.infer<typeof dynamicFormFieldSchema>;
+export type NonFileDynamicFormField = z.infer<typeof nonFileDynamicFormFieldSchema>;
 export type DynamicFormFieldType = DynamicFormField["type"];
 
 export const FORM_PATH_REGEX =
@@ -162,6 +180,11 @@ export function buildFormAnswerSchema(fields: DynamicFormField[]) {
             size: z.number().int().nonnegative().max((field.maxSizeMb ?? 10) * 1024 * 1024),
           })
           .strict();
+        break;
+      case "boolean":
+        schema = field.required
+          ? z.boolean().refine((v) => v === true, "REQUIRED")
+          : z.boolean({ error: "INVALID_BOOLEAN" });
         break;
     }
 

@@ -6,13 +6,14 @@ import { useTranslations } from "next-intl";
 import {
   Play, CheckCircle, ChevronDown, ChevronRight,
   FileText, Paperclip, ArrowLeft, BookOpen, Clock, HelpCircle,
-  MessageSquare, StickyNote, PanelRightOpen, PanelRightClose,
+  MessageSquare, StickyNote, PanelRightOpen, PanelRightClose, Code2,
 } from "lucide-react";
 import { recordWatchPing, markLessonComplete } from "@/actions/learning";
 import { DiscussionThread } from "@/components/community/discussion-thread";
 import { AiAssistantPanel } from "@/components/learning/ai-assistant-panel";
 import { CourseCompletionPrompt } from "@/components/learning/course-completion-prompt";
 import { QuizPlayer } from "@/components/learning/quiz-player";
+import { CodeExercisePlayer } from "@/components/learning/code-exercise-player";
 import { sanitize } from "@/lib/sanitize";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
@@ -24,6 +25,7 @@ interface Attachment {
   fileName: string;
   fileUrl: string;
   fileSize: string | number | null;
+  description?: string | null;
 }
 
 interface Lesson {
@@ -33,6 +35,9 @@ interface Lesson {
   content: string | null;
   videoUrl: string | null;
   videoDurationSec: number | null;
+  videoTranscript: string | null;
+  codeExercise?: unknown | null;
+  assignment?: unknown | null;
   isPreview: boolean;
   sortOrder: number;
   quiz?: unknown | null;
@@ -317,20 +322,32 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
         <main className="flex-1 overflow-y-auto">
           {/* Video / Text Content */}
           {currentLesson && currentLesson.type === "VIDEO" && currentLesson.videoUrl ? (
-            <div className="aspect-video bg-neutral-900 relative">
-              <video
-                ref={videoRef}
-                src={currentLesson.videoUrl}
-                className="w-full h-full"
-                controls
-                onPlay={() => setIsPlaying(true)}
-                onPause={() => setIsPlaying(false)}
-                onEnded={() => {
-                  setIsPlaying(false);
-                  handleMarkComplete();
-                }}
-              />
-            </div>
+            <>
+              <div className="aspect-video bg-neutral-900 relative">
+                <video
+                  ref={videoRef}
+                  src={currentLesson.videoUrl}
+                  className="w-full h-full"
+                  controls
+                  onPlay={() => setIsPlaying(true)}
+                  onPause={() => setIsPlaying(false)}
+                  onEnded={() => {
+                    setIsPlaying(false);
+                    handleMarkComplete();
+                  }}
+                />
+              </div>
+              {currentLesson.videoTranscript?.trim() && (
+                <div className="max-w-3xl mx-auto p-6">
+                  <div className="bg-surface rounded-xl border border-border p-6">
+                    <h3 className="text-sm font-semibold text-text mb-3">{t('learning.transcript')}</h3>
+                    <div className="text-sm text-text whitespace-pre-wrap break-words leading-relaxed">
+                      {currentLesson.videoTranscript}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
           ) : currentLesson && currentLesson.type === "TEXT" ? (
             <div className="max-w-3xl mx-auto p-8">
               <h2 className="text-2xl font-bold text-text mb-6">{currentLesson.title}</h2>
@@ -348,6 +365,49 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
               completed={lessonStates[currentLesson.id]?.completed ?? false}
               onPassed={handleQuizPassed}
             />
+          ) : currentLesson && currentLesson.type === "CODE_EXERCISE" ? (
+            <CodeExercisePlayer
+              lessonId={currentLesson.id}
+              lessonTitle={currentLesson.title}
+              instructionsHtml={currentLesson.content ?? ""}
+              rawDefinition={currentLesson.codeExercise}
+            />
+          ) : currentLesson && currentLesson.type === "ASSIGNMENT" ? (
+            <div className="max-w-3xl mx-auto p-8">
+              <h2 className="text-2xl font-bold text-text mb-6">{currentLesson.title}</h2>
+              {currentLesson.content && (
+                <div
+                  className="prose prose-slate max-w-none text-text mb-6"
+                  dangerouslySetInnerHTML={{ __html: sanitize(currentLesson.content) }}
+                />
+              )}
+              {(() => {
+                const a = (currentLesson.assignment ?? null) as {
+                  submissionRequirements?: string;
+                  dueDate?: string;
+                  gradingNotes?: string;
+                } | null;
+                return (
+                  <div className="bg-surface rounded-xl border border-border p-6 space-y-4">
+                    {a?.dueDate && (
+                      <p className="text-sm text-text">
+                        {t('learning.assignmentDueDate', { date: a.dueDate })}
+                      </p>
+                    )}
+                    {a?.submissionRequirements && (
+                      <div>
+                        <h3 className="text-sm font-semibold text-text mb-2">
+                          {t('learning.assignmentRequirements')}
+                        </h3>
+                        <p className="text-sm text-text whitespace-pre-wrap break-words">
+                          {a.submissionRequirements}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
           ) : currentLesson ? (
             <div className="flex items-center justify-center h-64">
               <div className="text-center">
@@ -450,6 +510,11 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
                                 {formatFileSize(Number(att.fileSize))}
                               </div>
                             )}
+                            {att.description && (
+                              <div className="text-xs text-text-muted mt-1 whitespace-pre-wrap break-words">
+                                {att.description}
+                              </div>
+                            )}
                           </div>
                         </a>
                       ))}
@@ -537,6 +602,8 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
                                 <Play className="w-4 h-4 text-text-muted" />
                               ) : lesson.type === "QUIZ" ? (
                                 <HelpCircle className="w-4 h-4 text-text-muted" />
+                              ) : lesson.type === "CODE_EXERCISE" ? (
+                                <Code2 className="w-4 h-4 text-text-muted" />
                               ) : (
                                 <FileText className="w-4 h-4 text-text-muted" />
                               )}

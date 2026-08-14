@@ -1,6 +1,5 @@
 import { db } from "@/lib/db";
 import type { InstructorHubTrack, InstructorHubPolicy } from "@prisma/client";
-import type { HubIntake } from "@/lib/validations/instructor";
 
 export const HUB_TRACKS: InstructorHubTrack[] = ["BEGINNER", "ADVANCED", "EXEMPT"];
 
@@ -35,7 +34,7 @@ export interface TrackDecision {
  * All thresholds are read from the DB policy, never hardcoded here.
  */
 export function computeHubTrack(
-  intake: HubIntake,
+  intake: Record<string, unknown>,
   policy: Pick<
     InstructorHubPolicy,
     | "minYearsForAdvanced"
@@ -52,16 +51,21 @@ export function computeHubTrack(
     };
   }
 
+  const priorTeachingYears =
+    typeof intake.priorTeachingYears === "number"
+      ? intake.priorTeachingYears
+      : Number(intake.priorTeachingYears ?? 0) || 0;
+  const hasPriorCourseCreation = intake.hasPriorCourseCreation === true;
+
   const hasTeaching =
     !policy.priorTeachingRequiredForAdvanced ||
-    intake.priorTeachingYears >= policy.minYearsForAdvanced;
-  const hasCreation =
-    !policy.courseCreationRequiredForAdvanced || intake.hasPriorCourseCreation;
+    priorTeachingYears >= policy.minYearsForAdvanced;
+  const hasCreation = !policy.courseCreationRequiredForAdvanced || hasPriorCourseCreation;
 
   if (hasTeaching && hasCreation) {
     return {
       track: "ADVANCED",
-      reason: `Meets advanced thresholds (${intake.priorTeachingYears} teaching year(s) vs min ${policy.minYearsForAdvanced}; prior course creation: ${intake.hasPriorCourseCreation ? "yes" : "no"})`,
+      reason: `Meets advanced thresholds (${priorTeachingYears} teaching year(s) vs min ${policy.minYearsForAdvanced}; prior course creation: ${hasPriorCourseCreation ? "yes" : "no"})`,
     };
   }
 

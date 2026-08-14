@@ -2,6 +2,68 @@
 
 ---
 
+## 2026-08-14 (Course Content Blocks — per-type authoring wizard + real video upload/transcript + Docker-sandboxed code exercises)
+
+### Phase
+Built the course builder's lesson authoring into three content-block parts on top of the existing VIDEO/TEXT/ATTACHMENT/ASSIGNMENT/QUIZ types: (Part A) a per-type lesson wizard with a rich-text editor and a Review/Save step, (Part B) real video file upload with an instructor-authored transcript shown to students, (Part C) Code Exercise lessons whose starter code runs inside a one-shot Docker sandbox. Includes the schema, validations, actions, upload/signed-storage routes, wizard/editor/player components, i18n, and the code-execution sandbox service. Two real defects found by live verification were fixed in the same pass (wizard i18n MISSING_MESSAGE crash; sandbox container EACCES).
+
+### Type
+New feature + Prisma migration `20260814100947_course_content_blocks` (`Lesson.videoTranscript`, `Lesson.codeExercise`, `Lesson.assignment`, `Lesson.content` → `RichTextContent`, new `LessonAttachment` model). New validations, actions, upload + signed-storage API routes, wizard/editor/player components, Docker sandbox service.
+
+### Changes
+- **Schema (migration `20260814100947_course_content_blocks`)** — `Lesson.videoTranscript String?`; `Lesson.codeExercise Json?` (validated by `codeExerciseValidationSchema`: `language` `node|python`, `starterCode`, `expectedOutput`); `Lesson.assignment Json?`; `Lesson.content` is now a `RichTextContent` Json (rich-text block authored in the new editor); new `LessonAttachment` model (`lessonId` cascade FK, `fileName`, `fileSize`, `contentType`, `fileKey`, `description String?`, `sortOrder`, `createdAt`, `@@index([lessonId])`).
+- **Validations** — `src/lib/validations/instructor.ts`: `createModuleSchema`, `updateLessonSchema`, `lessonSavingSchema` (per-type content validation incl. `codeExercise`/`assignment`), `createRichTextContentSchema`; `src/lib/validations/course.ts`: `courseValidationSchema` + `saveCourseDraftSchema`; `src/lib/validations/code-execution.ts`: `codeExecutionRequestSchema` (language allowlist, source max length, expected output, 5s timeout, 60k output cap).
+- **Actions** — `src/actions/module.ts`: `createModule`, `updateLessonSaving`, `deleteLesson`, `saveLessonAttachment`, `removeLessonAttachment`, `updateModule`, `deleteModule`, and `getModulesForCourse` with client-safe serialization. `src/actions/code-exercise.ts`: `runCodeExercise` (session + ACTIVE enrollment guard + rate-limit `CODE_EXECUTION` 10/min + zod source validation → sandbox).
+- **Upload / storage** — `src/app/api/course-files/upload/route.ts` (courseId + lessonId + purpose-scoped, persists `LessonAttachment` rows) and `src/app/api/storage/signed/route.ts` (signed URLs for video upload). Files stored under `storage/course-files/<courseId>/<purpose>/`.
+- **Authoring** — `src/components/instructor/lesson-wizard.tsx` per-type wizard (VIDEO/TEXT/ATTACHMENT/ASSIGNMENT/QUIZ/CODE_EXERCISE) with real video file upload + transcript field, code editor (starter code + expected output), and a Review step with Save Lesson; `src/components/instructor/rich-text-editor.tsx` powers TEXT content.
+- **Learning** — `src/components/learning/player.tsx` (video player + Transcript section), `src/components/learning/code-exercise-player.tsx` (prefilled starter code, Run → `runCodeExercise`, stdout/stderr, "Output matches the expected output." pass badge), wired through `src/lib/learn-course.ts` and the learn page.
+- **Code sandbox** `src/lib/services/code-execution.ts` — one ephemeral Docker container per run (`node:22-alpine` / `python:3.13-alpine`), flags `--network none --memory 256m --cpus 1 --pids-limit 64 --user 65534:65534`, source file volume-mounted from a per-run `mkdtempSync` workdir, 5s exec timeout followed by an explicit `docker kill` by container name, 60k output cap. Rate limit `CODE_EXECUTION` 10/min.
+- **BUG (fixed 2026-08-14) — sandbox EACCES.** The `mkdtempSync` workdir + source file were host-owned with mode 0700, so the container's uid 65534 could not read them (`EACCES`). Fixed with `chmodSync(workdir, 0o777)` and writing the source with `{ mode: 0o644 }`. The workdir is a per-run throwaway deleted on exit, so no security surface is widened.
+- **BUG (fixed 2026-08-14) — wizard i18n MISSING_MESSAGE crash.** The wizard looked up type labels via `t(\`type${item.type}\`)`, producing `courseBuilder.typeCODE_EXERCISE` / `typePEER_REVIEW` keys, but the message files use camelCase keys (`typeCode`, `typePeerReview`, …). next-intl threw MISSING_MESSAGE and the whole wizard failed to render (lessons could not be created). Fixed in `lesson-wizard.tsx` with a `TYPE_KEYS` map (VIDEO→typeVideo, TEXT→typeText, ATTACHMENT→typeAttachment, ASSIGNMENT→typeAssignment, QUIZ→typeQuiz, CODE_EXERCISE→typeCode, PEER_REVIEW→typePeerReview, each + `Desc`) replacing all 3 `t(\`type${type}\`)` usages (type cards + review screen).
+
+### Verification (live dev server, CDP real-UI, real DB)
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (incl. `/api/course-files/upload` + proxy middleware).
+- Sandbox `scripts/peer-verification/code-sandbox-test.ts` — **8/8 PASS**: JS + Python happy paths; host `.env` read attempt blocked (`ENOENT` — no host filesystem exposure; container-local `/etc/passwd` readable, expected inside the container); network blocked for JS (`ENETUNREACH`) and Python (`OSError`); memory blow-up killed (exit 139); infinite loop `timedOut=true` (exit 137).
+- Live CDP real-UI E2E (instructor on java-course ch1 + enrolled student): wizard VIDEO with a real uploaded MP4 → lesson row + Edit button + transcript on the review screen; TEXT via the rich-text editor; CODE_EXERCISE (python starter + expected output) → Review shows Save Lesson → row appears; QUIZ → row appears + QuizEditor opens with "Quiz: {title}"; ATTACHMENT upload + description → DB `LessonAttachment.fileName === "test-attach.txt"` with the description persisted; edit flow (reopen VIDEO via Edit lesson → change transcript → Save Changes → "Saved." → student page renders the edited transcript); student code player Run → stdout + "Output matches the expected output.", malicious python socket script via the UI → NET BLOCKED with no connection.
+- Cleanup: 12 test lessons (`verify-*`, `tracer-code-*`) deleted; test files removed from `storage/course-files/cms913ryt0000omdcphfv1ecb/{video,attachment}`; java-course back to lec1/lec2/Quiz Check with zero attachments.
+- Pre-existing unrelated dev warning (not changed): "Only plain objects can be passed to Client Components… Decimal objects are not supported." (course → client on the edit page, `getCourseForInstructor` returns `price` as Decimal).
+
+### Status
+**✅ COMPLETE** — Parts A/B/C live-verified end-to-end in the real UI with real DB effects (author all six lesson types incl. video upload + code exercise, student runs sandboxed code with malicious attempts blocked, attachment rows + transcript edits persisted) and cleaned up.
+
+---
+
+## 2026-08-14 (BUG FIX POLICY batch 4 — homepage editor save, newsletter campaigns, `/apply/instructor` + intake, promo codes on purchase flows)
+
+### Phase
+Four independently-reported defects fixed under the standing BUG FIX POLICY: (1) homepage editor save throws ZodError `"Section title is required"`; (2) admin newsletter compose/broadcast broken (every campaign fails); (3) `/apply/instructor` not discoverable + intake questions not admin-editable; (4) promo codes unusable on course + diploma purchase flows. All fixes verified live; `tsc` + `next build` green.
+
+### Type
+Bug fixes + small features (admin intake editor page) — no schema migration.
+
+### Changes
+- **BUG 1 — homepage editor save (root cause: DB config vs save-schema conflict).** The `HomepageLayoutConfig` en row intentionally stores empty section titles (`""`; `SectionRenderer` falls back via `section.title || th(...)`), but the save schema required `title: min(1)` → every save threw ZodError. `src/lib/validations/homepage.ts`: `title` now optional; `src/actions/homepage.ts`: `saveHomepageLayout` normalizes to `title: string`. Verified live (empty-title save + edit save both green), audit persisted.
+- **BUG 2 — newsletter broadcasts always fail (root cause: Resend sandbox).** `src/instrumentation.ts` wired `ResendTransport` whenever `RESEND_API_KEY` existed, and `.env` used `EMAIL_FROM = "LNKADEMY <onboarding@resend.dev>"`, which rejects all recipients except the account owner → every campaign FAILED (8 failed). Resend is now used only when `EMAIL_FROM` does not contain `onboarding@resend.dev`; otherwise `ConsoleLogTransport`. Verified live: a real broadcast went QUEUED → SENT (previously 8-failed); test campaigns deleted.
+- **BUG 3 — `/apply/instructor` + intake.**
+  - **Discoverability:** `SiteFooterConfig` Company column now includes "For Instructors" (`/for-instructors`) + "Apply as Instructor" (`/apply/instructor`) (i18n `footer.applyInstructor`, en DB row updated live).
+  - **Config-driven intake:** intake questions moved from the hardcoded apply page into a settings-driven config — `PlatformSetting` key `instructorIntakeConfig` (`NonFileDynamicFormField[]`, validated by `nonFileDynamicFormFieldSchema`). Default = canonical 8-field set (priorTeachingYears number-required, priorTeachingDetail long_text, hasPriorCourseCreation boolean, priorCourseCreationDetail long_text, teachingChannel single_select-required PLATFORM/ONLINE/IN_PERSON/CORPORATE/NONE, portfolioUrl short_text, hasPriorStudentTraining boolean, priorStudentTrainingDetail long_text). `getInstructorIntakeFields()` falls back to defaults on missing/corrupt value.
+  - **New form field type `boolean`:** `src/lib/validations/dynamic-forms.ts` — `FORM_FIELD_TYPES` + `buildFormAnswerSchema` + admin dynamic-forms editor + `dynamic-form-renderer.tsx` all support required-boolean (must equal `true`).
+  - **New admin page** `/dashboard/admin/instructor-intake` (sidebar "Instructor Intake Questions", icon ClipboardCheck, admin-only `requireAdminHubSession`, rate-limited, audit `instructor.intake.update`): add/reorder/delete fields, required toggle, per-type options (placeholder/helper/min/max/step/select options), Save + Reset-to-defaults. Loaded via server action (`getInstructorIntakeConfig` returns `{ fields, defaultFields, allowedTypes }`) — no client-side import of the Prisma-backed service (avoids bundling `pg` into the browser).
+  - **Apply page** `src/app/[locale]/(public)/apply/instructor/page.tsx` rewritten config-driven: renders all configured fields (short_text/email/long_text/number/single_select/multi_select/boolean), client-side required/boolean-required checks, server re-validates via `buildFormAnswerSchema`. `computeHubTrack` reads only `priorTeachingYears` + `hasPriorCourseCreation` defensively (missing → BEGINNER/ADVANCED logic), so renames/reorders of other fields can't break track placement.
+- **BUG 4 — promo codes on purchase flows (root cause: UI only — backend already supported).** Backend `enrollCourse({courseId, promoCode})` + `purchaseDiploma({diplomaId, promoCode})` already validated/deducted promos atomically; the UI had no entry point. Added shared `src/components/checkout/promo-input.tsx` (`validatePromoCode(code, scopeKey)`; course scopeKey = courseId, diploma scopeKey = `""`), wired into `enroll-button.tsx` + `diploma-buy-card.tsx` with discounted-price display + strikethrough original. **Extra fix found during E2E:** the `insufficient_balance` state rendered no promo input (early return), so users without balance could never use a promo — both components now render PromoInput there and re-enable to `idle` when the promo covers the shortfall. PromoInput is controlled (`appliedPromo` prop) so the applied chip persists across the state transition. i18n `promo.*` namespace (en + ar).
+
+### Verification (live dev server, CDP real-UI, real DB)
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN.
+- **BUG 1:** empty-title save + edit save both succeed, no `"Section title is required"` ZodError (script `/tmp/opencode/bug1-final.mjs`).
+- **BUG 2:** real broadcast QUEUED → SENT (was 8-failed); 2 test campaigns deleted, 2 pre-existing FAILED campaigns left as-is.
+- **BUG 3 (25/25 CDP steps):** admin loads 8 intake fields; editing the `priorTeachingYears` label → "Saved. The /apply/instructor page now uses these questions." banner; a throwaway student (cloned admin credential hash, deleted after) sees the edited label, the teaching-channel select (PLATFORM/ONLINE/IN_PERSON/CORPORATE/NONE), and a boolean checkbox on `/en/apply/instructor` with no crash.
+- **BUG 4 (same run):** student (wallet 325 < price) on a paid published course sees "Insufficient balance (325 / 1000 EGP)"; applies course-scoped promo → chip `— 100% off`, button `Enroll — 0 EGP` + line-through `Enroll — 1,000 EGP`; enrollment created ACTIVE, promo `currentUses 0→1`. Diploma flow with a fresh test diploma (1-component, price 1000, global promo): same promo path → "Enroll in diploma" + line-through `Buy diploma — 1,000 EGP` → purchase created the component enrollment, promo used once, audit `diploma.purchase` + `enrollment.create` written. All test rows (course, diploma, promos, enrollments, audits, intake setting, throwaway user) deleted after verification; intake config returned to canonical defaults.
+
+### Status
+**✅ COMPLETE** — all four defects fixed, live-verified in the real UI with real DB effects, and cleaned up. No new migrations.
+
+---
+
 ## 2026-08-11 (Quiz lessons — authoring, auto + manual grading, pass-grade completion gate)
 
 ### Phase

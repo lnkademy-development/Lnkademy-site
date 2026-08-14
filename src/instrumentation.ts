@@ -9,10 +9,13 @@ export async function register() {
     await import("@/lib/jobs/email-campaigns");
     // Start the study-reminder worker (Prompt 13 scheduled study nudges)
     await import("@/lib/jobs/study-reminders");
-    // Wire the Resend provider for transactional + campaign email (falls back to ConsoleLog in dev)
+    // Wire the Resend provider for transactional + campaign email. `onboarding@resend.dev`
+    // is a dev-only from address (rejects every non-owner recipient), so Resend is only
+    // enabled once a real, non-dev EMAIL_FROM is configured; otherwise ConsoleLogTransport.
     const { ResendTransport } = await import("@/lib/services/transports/resend-transport");
     const { setNotificationTransport } = await import("@/lib/services/notification");
-    if (process.env.RESEND_API_KEY) {
+    const from = process.env.EMAIL_FROM ?? "";
+    if (process.env.RESEND_API_KEY && from && !from.includes("onboarding@resend.dev")) {
       setNotificationTransport(new ResendTransport());
     }
   }

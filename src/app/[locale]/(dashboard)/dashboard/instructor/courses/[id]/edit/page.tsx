@@ -19,16 +19,19 @@ import {
   CheckCircle,
   HelpCircle,
   ListChecks,
+  Code2,
 } from "lucide-react";
-import { getModulesForCourse, createModule, updateModule, deleteModule, createLesson, updateLesson, deleteLesson } from "@/actions/module";
-import { submitForReview } from "@/actions/course";
+import { getModulesForCourse, createModule, updateModule, deleteModule, deleteLesson } from "@/actions/module";
+import { submitForReview, getCourseForInstructor } from "@/actions/course";
 import { QuizEditor } from "@/components/instructor/quiz-editor";
+import { LessonWizard } from "@/components/instructor/lesson-wizard";
 
 interface Attachment {
   id: string;
   fileName: string;
   fileUrl: string;
   fileSize: number;
+  description: string | null;
 }
 
 interface Lesson {
@@ -38,6 +41,9 @@ interface Lesson {
   content: string | null;
   videoUrl: string | null;
   videoDurationSec: number | null;
+  videoTranscript: string | null;
+  codeExercise: unknown | null;
+  assignment: unknown | null;
   sortOrder: number;
   isPreview: boolean;
   quiz: unknown | null;
@@ -72,24 +78,41 @@ export default function CourseBuilderPage() {
   const [newModuleTitle, setNewModuleTitle] = useState("");
   const [editingModuleId, setEditingModuleId] = useState<string | null>(null);
   const [editingModuleTitle, setEditingModuleTitle] = useState("");
-  const [addingLessonToModule, setAddingLessonToModule] = useState<string | null>(null);
-  const [newLessonTitle, setNewLessonTitle] = useState("");
-  const [newLessonType, setNewLessonType] = useState<"VIDEO" | "TEXT" | "ATTACHMENT" | "ASSIGNMENT" | "QUIZ">("VIDEO");
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardModuleId, setWizardModuleId] = useState<string | null>(null);
+  const [wizardLesson, setWizardLesson] = useState<Lesson | null>(null);
   const [quizEditingLesson, setQuizEditingLesson] = useState<Lesson | null>(null);
 
-  const loadData = async () => {
+  const loadData = async (): Promise<Module[]> => {
     try {
       const data = await getModulesForCourse(courseId);
       setModules(data as Module[]);
+      return data as Module[];
     } catch (err) {
       setError(String(err));
+      return [];
     } finally {
       setLoading(false);
     }
   };
 
+  const loadCourse = async () => {
+    try {
+      const courseData = await getCourseForInstructor(courseId);
+      setCourse({
+        id: courseData.id,
+        title: courseData.title,
+        status: courseData.status,
+        slug: courseData.slug,
+      });
+    } catch {
+      // course metadata is best-effort on the builder page
+    }
+  };
+
   useEffect(() => {
     loadData();
+    loadCourse();
   }, [courseId]);
 
   const toggleModule = (id: string) => {
@@ -136,28 +159,24 @@ export default function CourseBuilderPage() {
     }
   };
 
-  const handleCreateLesson = async (moduleId: string) => {
-    if (!newLessonTitle.trim()) return;
-    try {
-      const lesson = await createLesson({
-        moduleId,
-        title: newLessonTitle.trim(),
-        type: newLessonType,
-        sortOrder: 0,
-        isPreview: false,
-      }) as unknown as Lesson;
-      setModules((prev) =>
-        prev.map((m) =>
-          m.id === moduleId
-            ? { ...m, lessons: [...m.lessons, { ...lesson, attachments: [] }] }
-            : m
-        )
-      );
-      setNewLessonTitle("");
-      setAddingLessonToModule(null);
-    } catch (err) {
-      setError(String(err));
-    }
+  const openCreateWizard = (moduleId: string) => {
+    setWizardLesson(null);
+    setWizardModuleId(moduleId);
+    setWizardOpen(true);
+  };
+
+  const openEditWizard = (lesson: Lesson, moduleId: string) => {
+    setWizardLesson(lesson);
+    setWizardModuleId(moduleId);
+    setWizardOpen(true);
+  };
+
+  const handleQuizLessonCreated = async (lessonId: string) => {
+    const data = await loadData();
+    const found = data
+      .flatMap((m) => m.lessons)
+      .find((l) => l.id === lessonId);
+    if (found) setQuizEditingLesson(found);
   };
 
   const handleDeleteLesson = async (lessonId: string, moduleId: string) => {
@@ -193,6 +212,8 @@ export default function CourseBuilderPage() {
         return <Paperclip className="w-4 h-4" />;
       case "QUIZ":
         return <HelpCircle className="w-4 h-4" />;
+      case "CODE_EXERCISE":
+        return <Code2 className="w-4 h-4" />;
       default:
         return <FileText className="w-4 h-4" />;
     }
@@ -336,6 +357,13 @@ export default function CourseBuilderPage() {
                       </span>
                     )}
                     <button
+                      onClick={() => openEditWizard(lesson, mod.id)}
+                      className="text-text-muted hover:text-text"
+                      title="Edit lesson"
+                    >
+                      <Edit className="w-4 h-4" />
+                    </button>
+                    <button
                       onClick={() => handleDeleteLesson(lesson.id, mod.id)}
                       className="text-text-muted hover:text-red-500"
                     >
@@ -344,53 +372,13 @@ export default function CourseBuilderPage() {
                   </div>
                 ))}
 
-                {addingLessonToModule === mod.id ? (
-                  <div className="flex items-center gap-2 p-3 bg-surface-alt rounded-lg">
-                    <input
-                      type="text"
-                      value={newLessonTitle}
-                      onChange={(e) => setNewLessonTitle(e.target.value)}
-                      placeholder="Lesson title"
-                      className="flex-1 px-2 py-1 border border-border rounded text-sm bg-surface text-text"
-                      autoFocus
-                      onKeyDown={(e) => e.key === "Enter" && handleCreateLesson(mod.id)}
-                    />
-                    <select
-                      value={newLessonType}
-                      onChange={(e) => setNewLessonType(e.target.value as typeof newLessonType)}
-                      className="px-2 py-1 border border-border rounded text-sm bg-surface text-text"
-                    >
-                      <option value="VIDEO">Video</option>
-                      <option value="TEXT">Text</option>
-                      <option value="ATTACHMENT">Attachment</option>
-                      <option value="ASSIGNMENT">Assignment</option>
-                      <option value="QUIZ">Quiz</option>
-                    </select>
-                    <button
-                      onClick={() => handleCreateLesson(mod.id)}
-                      className="text-xs text-primary hover:underline"
-                    >
-                      Add
-                    </button>
-                    <button
-                      onClick={() => {
-                        setAddingLessonToModule(null);
-                        setNewLessonTitle("");
-                      }}
-                      className="text-xs text-text-muted hover:underline"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    onClick={() => setAddingLessonToModule(mod.id)}
-                    className="flex items-center gap-2 text-sm text-primary hover:underline p-2"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Add Lesson
-                  </button>
-                )}
+                <button
+                  onClick={() => openCreateWizard(mod.id)}
+                  className="flex items-center gap-2 text-sm text-primary hover:underline p-2"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add Lesson
+                </button>
               </div>
             )}
           </div>
@@ -422,6 +410,21 @@ export default function CourseBuilderPage() {
           open
           onClose={() => setQuizEditingLesson(null)}
           onSaved={loadData}
+        />
+      )}
+
+      {wizardOpen && wizardModuleId && (
+        <LessonWizard
+          moduleId={wizardModuleId}
+          courseId={courseId}
+          open
+          lesson={wizardLesson}
+          onClose={() => setWizardOpen(false)}
+          onSaved={() => {
+            loadData();
+            loadCourse();
+          }}
+          onQuizLessonCreated={handleQuizLessonCreated}
         />
       )}
     </div>

@@ -8,6 +8,9 @@ export interface LearnCourseLesson {
   content: string | null;
   videoUrl: string | null;
   videoDurationSec: number | null;
+  videoTranscript: string | null;
+  codeExercise: unknown | null;
+  assignment: unknown | null;
   isPreview: boolean;
   sortOrder: number;
   quiz: unknown | null;
@@ -26,7 +29,7 @@ export interface LearnCourseLesson {
       }
     | null
     | undefined;
-  attachments: { id: string; fileName: string; fileUrl: string; fileSize: number | null }[];
+  attachments: { id: string; fileName: string; fileUrl: string; fileSize: number | null; description: string | null }[];
   completed: boolean;
   watchedDurationSec: number;
 }
@@ -132,6 +135,9 @@ export async function loadLearnCourse(slug: string): Promise<LearnCourseData> {
               videoUrl: true,
               content: true,
               videoDurationSec: true,
+              videoTranscript: true,
+              codeExercise: true,
+              assignment: true,
               isPreview: true,
               sortOrder: true,
               quiz: true,
@@ -151,7 +157,7 @@ export async function loadLearnCourse(slug: string): Promise<LearnCourseData> {
                   reviewedAt: true,
                 },
               },
-              attachments: { select: { id: true, fileName: true, fileUrl: true, fileSize: true } },
+              attachments: { select: { id: true, fileName: true, fileUrl: true, fileSize: true, description: true } },
               progress: {
                 where: { userId },
                 take: 1,
@@ -203,6 +209,9 @@ export async function loadLearnCourse(slug: string): Promise<LearnCourseData> {
         content: l.content,
         videoUrl: l.videoUrl,
         videoDurationSec: l.videoDurationSec,
+        videoTranscript: l.videoTranscript,
+        codeExercise: l.codeExercise,
+        assignment: l.assignment,
         isPreview: l.isPreview,
         sortOrder: l.sortOrder,
         quiz: l.quiz,

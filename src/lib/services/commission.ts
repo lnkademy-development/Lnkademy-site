@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 
-export type CommissionScopeType = "GLOBAL" | "INSTRUCTOR" | "REFERRAL";
+export type CommissionScopeType = "GLOBAL" | "INSTRUCTOR" | "REFERRAL" | "AFFILIATE";
 
 export interface CommissionRateResult {
   rate: number;

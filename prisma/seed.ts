@@ -23,6 +23,8 @@ const PLATFORM_SETTINGS = [
   { key: "payout_sla_days", value: "7", valueType: "NUMBER" as const, description: "SLA window in days for admin to process payout requests" },
   { key: "admin_max_commission_rate", value: "0.5", valueType: "NUMBER" as const, description: "Maximum commission rate (0-1) that Admins can set for per-instructor overrides" },
   { key: "instructor_badge_weight", value: "0.05", valueType: "NUMBER" as const, description: "Weight (0-1) of instructor badge standing inside the Phase 11 recommendation composite score" },
+  { key: "affiliate_program_enabled", value: "true", valueType: "BOOLEAN" as const, description: "Whether the affiliate program is active platform-wide (paused disables new commission attribution)" },
+  { key: "affiliate_attribution_window_days", value: "7", valueType: "NUMBER" as const, description: "Attribution window in days: a referred user's first purchase must happen within this window to earn the affiliate commission" },
   { key: "default_homepage_layout", value: JSON.stringify([
     { type: "search_hero", enabled: true, order: 0, config: {} },
     { type: "category_pills", enabled: true, order: 1, config: {} },
@@ -1007,6 +1009,7 @@ async function main() {
   const defaultCommissionRules = [
     { scope: "GLOBAL" as const, instructorId: null, rate: 0.30 },
     { scope: "REFERRAL" as const, instructorId: null, rate: 0.15 },
+    { scope: "AFFILIATE" as const, instructorId: null, rate: 0.05 },
   ];
   for (const rule of defaultCommissionRules) {
     const existing = await prisma.commissionRule.findFirst({

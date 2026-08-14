@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { purchaseDiploma } from "@/actions/diploma";
 import { getMyWalletBalance } from "@/actions/wallet";
+import { PromoInput, type AppliedPromo } from "@/components/checkout/promo-input";
 
 interface DiplomaBuyCardProps {
   diplomaId: string;
@@ -39,8 +40,16 @@ export function DiplomaBuyCard({
   const [state, setState] = useState<ButtonState>("loading");
   const [error, setError] = useState<string>("");
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [promoCode, setPromoCode] = useState<string | undefined>(undefined);
+  const [appliedPromo, setAppliedPromo] = useState<AppliedPromo | null>(null);
 
   const finalPrice = Math.max(0, price - ownedCredit);
+  const discountAmount = appliedPromo
+    ? appliedPromo.discountType === "PERCENTAGE"
+      ? Math.round((finalPrice * appliedPromo.discountValue) / 100)
+      : Math.min(appliedPromo.discountValue, finalPrice)
+    : 0;
+  const payablePrice = Math.max(0, finalPrice - discountAmount);
 
   useEffect(() => {
     if (!session) {
@@ -122,6 +131,24 @@ export function DiplomaBuyCard({
         >
           {t("course.topUpWallet")}
         </Link>
+        <PromoInput
+          scopeKey=""
+          appliedPromo={appliedPromo}
+          onPromoApplied={(promo) => {
+            setAppliedPromo(promo);
+            setPromoCode(promo?.code);
+            if (walletBalance === null) return;
+            if (promo) {
+              const d =
+                promo.discountType === "PERCENTAGE"
+                  ? Math.round((finalPrice * promo.discountValue) / 100)
+                  : Math.min(promo.discountValue, finalPrice);
+              if (walletBalance >= Math.max(0, finalPrice - d)) setState("idle");
+            } else if (walletBalance < finalPrice) {
+              setState("insufficient_balance");
+            }
+          }}
+        />
       </div>
     );
   }
@@ -138,7 +165,7 @@ export function DiplomaBuyCard({
     setState("purchasing");
     setError("");
     try {
-      await purchaseDiploma({ diplomaId });
+      await purchaseDiploma({ diplomaId, promoCode });
       setState("enrolled");
       router.refresh();
     } catch (e: unknown) {
@@ -172,13 +199,40 @@ export function DiplomaBuyCard({
       >
         {state === "purchasing"
           ? t("diploma.purchasing")
-          : finalPrice === 0
+          : payablePrice === 0
             ? t("diploma.enrollFree")
             : t("diploma.purchasePrice", {
-                price: finalPrice.toLocaleString(),
+                price: payablePrice.toLocaleString(),
                 currency: "EGP",
               })}
       </button>
+      {discountAmount > 0 && (
+        <p className="text-xs text-text-muted text-center line-through">
+          {t("diploma.purchasePrice", {
+            price: finalPrice.toLocaleString(),
+            currency: "EGP",
+          })}
+        </p>
+      )}
+      <PromoInput
+        scopeKey=""
+        disabled={state === "purchasing"}
+        appliedPromo={appliedPromo}
+        onPromoApplied={(promo) => {
+          setAppliedPromo(promo);
+          setPromoCode(promo?.code);
+          if (walletBalance === null) return;
+          if (promo) {
+            const d =
+              promo.discountType === "PERCENTAGE"
+                ? Math.round((finalPrice * promo.discountValue) / 100)
+                : Math.min(promo.discountValue, finalPrice);
+            if (walletBalance >= Math.max(0, finalPrice - d)) setState("idle");
+          } else if (walletBalance < finalPrice) {
+            setState("insufficient_balance");
+          }
+        }}
+      />
       {price > 0 && finalPrice < price && (
         <p className="text-xs text-text-muted text-center line-through">
           {t("diploma.originalPrice", { price: price.toLocaleString(), currency: "EGP" })}

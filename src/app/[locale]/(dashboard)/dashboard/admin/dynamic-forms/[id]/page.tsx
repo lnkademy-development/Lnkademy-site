@@ -18,6 +18,7 @@ import {
   List,
   ListChecks,
   Paperclip,
+  CheckSquare,
   ExternalLink,
   Inbox,
 } from "lucide-react";
@@ -37,6 +38,7 @@ const FIELD_TYPES: {
   { type: "single_select", label: "Single select", icon: List },
   { type: "multi_select", label: "Multi select", icon: ListChecks },
   { type: "file", label: "File upload", icon: Paperclip },
+  { type: "boolean", label: "Yes/No", icon: CheckSquare },
 ];
 
 function emptyField(type: FormFieldType): DynamicFormField {
@@ -55,6 +57,8 @@ function emptyField(type: FormFieldType): DynamicFormField {
       return { ...base, type: "multi_select", options: ["", ""] } as DynamicFormField;
     case "file":
       return { ...base, type: "file", maxSizeMb: 10, accept: [...FORM_UPLOAD_EXTENSIONS] } as DynamicFormField;
+    case "boolean":
+      return { ...base, type: "boolean" } as DynamicFormField;
   }
 }
 
@@ -348,23 +352,26 @@ export default function AdminDynamicFormEditor() {
                           />
                           {field.type !== "file" &&
                             field.type !== "single_select" &&
+                            field.type !== "multi_select" &&
+                            field.type !== "boolean" && (
+                              <input
+                                type="text"
+                                value={field.placeholder ?? ""}
+                                onChange={(e) => updateField(field.id, { placeholder: e.target.value })}
+                                placeholder="Placeholder (optional)"
+                                className={inputClass}
+                              />
+                            )}
+                          {field.type !== "file" &&
+                            field.type !== "single_select" &&
                             field.type !== "multi_select" && (
-                              <>
-                                <input
-                                  type="text"
-                                  value={field.placeholder ?? ""}
-                                  onChange={(e) => updateField(field.id, { placeholder: e.target.value })}
-                                  placeholder="Placeholder (optional)"
-                                  className={inputClass}
-                                />
-                                <input
-                                  type="text"
-                                  value={field.helperText ?? ""}
-                                  onChange={(e) => updateField(field.id, { helperText: e.target.value })}
-                                  placeholder="Helper text (optional)"
-                                  className={inputClass}
-                                />
-                              </>
+                              <input
+                                type="text"
+                                value={field.helperText ?? ""}
+                                onChange={(e) => updateField(field.id, { helperText: e.target.value })}
+                                placeholder="Helper text (optional)"
+                                className={inputClass}
+                              />
                             )}
                         </div>
 

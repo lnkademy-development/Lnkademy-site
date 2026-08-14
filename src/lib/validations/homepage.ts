@@ -12,7 +12,7 @@ const sectionConfigSchema = z
 const sectionSchema = z.object({
   id: z.string().min(1),
   type: z.string().min(1),
-  title: z.string().min(1, "Section title is required").max(120),
+  title: z.string().max(120).optional(),
   subtitle: z.string().max(200).optional(),
   visible: z.boolean(),
   config: sectionConfigSchema,
