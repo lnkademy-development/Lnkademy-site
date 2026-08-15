@@ -126,7 +126,9 @@ export type Action =
   | "superadmin.certificates.registry"
   | "superadmin.volunteer.oversight"
   // Feature Flags (Prompt C)
-  | "featureflag.manage";
+  | "featureflag.manage"
+  // Blog (Prompt F)
+  | "blog.manage";
 
 export interface UserWithRoles {
   id: string;
@@ -272,6 +274,7 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
   "superadmin.certificates.registry": { roles: ["SUPER_ADMIN"] },
   "superadmin.volunteer.oversight": { roles: ["SUPER_ADMIN"] },
   "featureflag.manage": { roles: ["SUPER_ADMIN"] },
+  "blog.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
 };
 
 export interface AdminPage {
@@ -319,6 +322,7 @@ export const ADMIN_PAGES: AdminPage[] = [
   { href: "/dashboard/admin/footer-editor", label: "Footer Editor", actions: ["admin.sitePages.manage"] },
   { href: "/dashboard/admin/nav-config", label: "Navigation", actions: ["admin.sitePages.manage"] },
   { href: "/dashboard/admin/newsletter", label: "Newsletter", actions: ["admin.sitePages.manage"] },
+  { href: "/dashboard/admin/blog", label: "Blog", actions: ["blog.manage"] },
   { href: "/dashboard/admin/advertising-plans", label: "Advertising Plans", actions: ["advertising.plan.manage"] },
   { href: "/dashboard/admin/advertising-purchases", label: "Advertising Purchases", actions: ["advertising.purchase.approve"] },
   { href: "/dashboard/admin/settings", label: "Settings", actions: ["admin.audit.view"] },

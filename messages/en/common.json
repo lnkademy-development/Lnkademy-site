@@ -101,6 +101,7 @@
     "goalsAndStreaks": "Goals & Streaks",
     "peerReviews": "Peer Reviews",
     "dynamicForms": "Dynamic Forms",
+    "blog": "Blog",
     "groups": {
       "account": "Account",
       "learning": "Learning",
@@ -2651,5 +2652,15 @@
     "errorAttachmentRequired": "Please add at least one attachment.",
     "errorCodeInstructions": "Instructions cannot be empty.",
     "saved": "Saved."
+  },
+  "blog": {
+    "title": "Blog",
+    "subtitle": "Articles and updates from the LNKADEMY team on education, research, and development.",
+    "all": "All",
+    "empty": "No articles published yet.",
+    "prev": "Previous",
+    "next": "Next",
+    "backToBlog": "Back to blog",
+    "readMore": "Read more"
   }
 }

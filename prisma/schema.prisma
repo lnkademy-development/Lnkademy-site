@@ -310,6 +310,11 @@ enum DynamicFormStatus {
   PUBLISHED
 }
 
+enum BlogStatus {
+  DRAFT
+  PUBLISHED
+}
+
 enum EmailCampaignStatus {
   QUEUED
   PROCESSING
@@ -387,8 +392,8 @@ model User {
   sponsoredUpdated             SponsoredPlacementRate[]
   ledgerEntriesCreated         WalletLedgerEntry[]
   lessonProgress               LessonProgress[]
-  quizAttempts                 QuizAttempt[]               @relation("QuizAttemptUser")
-  quizReviewed                 QuizAttempt[]               @relation("QuizReviewer")
+  quizAttempts                 QuizAttempt[]             @relation("QuizAttemptUser")
+  quizReviewed                 QuizAttempt[]             @relation("QuizReviewer")
   recommendationScores         RecommendationScore[]
   referralEnrollments          Enrollment[]              @relation("ReferralEnrollments")
   referralsReceived            ReferralTracking[]        @relation("ReferredUser")
@@ -420,6 +425,8 @@ model User {
   serviceRequestHandled        ServiceRequest[]          @relation("ServiceRequestHandler")
   hubPolicyUpdates             InstructorHubPolicy[]     @relation("HubPolicyUpdater")
   courseNotes                  CourseNote[]
+  blogArticles                 BlogArticle[]             @relation("BlogAuthor")
+  blogArticlesUpdated          BlogArticle[]             @relation("BlogUpdater")
 }
 
 model Session {
@@ -522,37 +529,37 @@ model Category {
 }
 
 model Course {
-  id                   String         @id @default(cuid())
-  slug                 String         @unique
-  title                String
-  description          String
-  categoryId           String
-  category             Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  instructorId         String
-  instructor           User           @relation("InstructorCourses", fields: [instructorId], references: [id], onDelete: Restrict)
-  price                Decimal?       @db.Decimal(10, 2)
-  level                CourseLevel    @default(BEGINNER)
-  language             CourseLanguage @default(EN)
-  thumbnailUrl         String?
-  previewVideoUrl      String?
-  status               CourseStatus   @default(DRAFT)
-  publishedAt          DateTime?
-  isFeatured           Boolean        @default(false)
-  aiAssistantEnabled   Boolean        @default(true)
-  communityEnabled     Boolean        @default(true)
-  enrolledCount        Int            @default(0)
-  averageRating        Float          @default(0)
-  learningOutcomes     String[]       @default([])
-  prerequisites        String         @default("")
-  targetAudience       String         @default("")
-  estimatedHours       Int?
-  certificateAvailable Boolean        @default(true)
-  certificateIncludeInstructorLogo Boolean @default(false)
-  certificateLogoKey             String?
-  tags                 String[]       @default([])
-  faqs                 Json?
-  createdAt            DateTime       @default(now())
-  updatedAt            DateTime       @updatedAt
+  id                               String         @id @default(cuid())
+  slug                             String         @unique
+  title                            String
+  description                      String
+  categoryId                       String
+  category                         Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  instructorId                     String
+  instructor                       User           @relation("InstructorCourses", fields: [instructorId], references: [id], onDelete: Restrict)
+  price                            Decimal?       @db.Decimal(10, 2)
+  level                            CourseLevel    @default(BEGINNER)
+  language                         CourseLanguage @default(EN)
+  thumbnailUrl                     String?
+  previewVideoUrl                  String?
+  status                           CourseStatus   @default(DRAFT)
+  publishedAt                      DateTime?
+  isFeatured                       Boolean        @default(false)
+  aiAssistantEnabled               Boolean        @default(true)
+  communityEnabled                 Boolean        @default(true)
+  enrolledCount                    Int            @default(0)
+  averageRating                    Float          @default(0)
+  learningOutcomes                 String[]       @default([])
+  prerequisites                    String         @default("")
+  targetAudience                   String         @default("")
+  estimatedHours                   Int?
+  certificateAvailable             Boolean        @default(true)
+  certificateIncludeInstructorLogo Boolean        @default(false)
+  certificateLogoKey               String?
+  tags                             String[]       @default([])
+  faqs                             Json?
+  createdAt                        DateTime       @default(now())
+  updatedAt                        DateTime       @updatedAt
 
   modules              Module[]
   enrollments          Enrollment[]
@@ -582,22 +589,22 @@ model Course {
 // ─── DIPLOMAS ───────────────────────────────────────────
 
 model Diploma {
-  id                  String                 @id @default(cuid())
-  slug                String                 @unique
-  title               String
-  description         String
-  coverImageUrl       String?
-  instructorId        String
-  instructor          User                   @relation("InstructorDiplomas", fields: [instructorId], references: [id], onDelete: Restrict)
-  price               Decimal?               @db.Decimal(10, 2)
-  pricingPolicy       DiplomaPricingPolicy   @default(BUNDLE_OR_SEPARATE)
-  status              DiplomaStatus          @default(DRAFT)
-  publishedAt         DateTime?
-  certificateAvailable Boolean               @default(true)
-  certificateIncludeInstructorLogo Boolean   @default(false)
-  certificateLogoKey             String?
-  createdAt           DateTime               @default(now())
-  updatedAt           DateTime               @updatedAt
+  id                               String               @id @default(cuid())
+  slug                             String               @unique
+  title                            String
+  description                      String
+  coverImageUrl                    String?
+  instructorId                     String
+  instructor                       User                 @relation("InstructorDiplomas", fields: [instructorId], references: [id], onDelete: Restrict)
+  price                            Decimal?             @db.Decimal(10, 2)
+  pricingPolicy                    DiplomaPricingPolicy @default(BUNDLE_OR_SEPARATE)
+  status                           DiplomaStatus        @default(DRAFT)
+  publishedAt                      DateTime?
+  certificateAvailable             Boolean              @default(true)
+  certificateIncludeInstructorLogo Boolean              @default(false)
+  certificateLogoKey               String?
+  createdAt                        DateTime             @default(now())
+  updatedAt                        DateTime             @updatedAt
 
   courses      DiplomaCourse[]
   enrollments  Enrollment[]         @relation("DiplomaEnrollments")
@@ -669,8 +676,8 @@ model Lesson {
   codeExercise     Json?
   assignment       Json?
 
-  attachments LessonAttachment[]
-  progress    LessonProgress[]
+  attachments  LessonAttachment[]
+  progress     LessonProgress[]
   quizAttempts QuizAttempt[]
 
   @@index([moduleId])
@@ -841,24 +848,24 @@ model LessonProgress {
 }
 
 model QuizAttempt {
-  id           String           @id @default(cuid())
-  userId       String
-  user         User             @relation("QuizAttemptUser", fields: [userId], references: [id], onDelete: Cascade)
-  lessonId     String
-  lesson       Lesson           @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  answers      Json
-  autoScore    Int              @default(0)
-  manualScore  Int              @default(0)
-  totalScore   Int              @default(0)
-  totalPoints  Int              @default(0)
-  gradePercent Int              @default(0)
-  passed       Boolean          @default(false)
-  status       QuizAttemptStatus @default(PENDING_REVIEW)
-  attemptNumber Int             @default(1)
+  id               String            @id @default(cuid())
+  userId           String
+  user             User              @relation("QuizAttemptUser", fields: [userId], references: [id], onDelete: Cascade)
+  lessonId         String
+  lesson           Lesson            @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  answers          Json
+  autoScore        Int               @default(0)
+  manualScore      Int               @default(0)
+  totalScore       Int               @default(0)
+  totalPoints      Int               @default(0)
+  gradePercent     Int               @default(0)
+  passed           Boolean           @default(false)
+  status           QuizAttemptStatus @default(PENDING_REVIEW)
+  attemptNumber    Int               @default(1)
   reviewedByUserId String?
-  reviewedBy    User?           @relation("QuizReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
-  reviewedAt    DateTime?
-  createdAt     DateTime        @default(now())
+  reviewedBy       User?             @relation("QuizReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  reviewedAt       DateTime?
+  createdAt        DateTime          @default(now())
 
   @@unique([userId, lessonId, attemptNumber])
   @@index([lessonId, status])
@@ -1158,6 +1165,7 @@ model Task {
   completedAt      DateTime?
 
   pointsLedger PointsLedgerEntry[]
+  blogArticle  BlogArticle?
 
   @@index([committeeId])
   @@index([assignedToUserId])
@@ -1357,6 +1365,69 @@ model SitePage {
   @@index([locale, status])
 }
 
+// ─── BLOG (Prompt F) ─────────────────────────────────────
+
+model BlogCategory {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  articles BlogArticle[]
+
+  @@index([sortOrder])
+}
+
+model BlogTag {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+
+  articleLinks BlogArticleTag[]
+}
+
+model BlogArticle {
+  id              String           @id @default(cuid())
+  slug            String           @unique
+  title           String
+  summary         String           @default("")
+  coverImageUrl   String?
+  content         Json
+  categoryId      String?
+  category        BlogCategory?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  tags            BlogArticleTag[]
+  authorId        String?
+  author          User?            @relation("BlogAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  status          BlogStatus       @default(DRAFT)
+  featured        Boolean          @default(false)
+  publishedAt     DateTime?
+  taskId          String?          @unique
+  task            Task?            @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  seoTitle        String?
+  seoDescription  String?
+  updatedAt       DateTime         @updatedAt
+  updatedByUserId String
+  updatedBy       User             @relation("BlogUpdater", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  createdAt       DateTime         @default(now())
+
+  @@index([status, publishedAt])
+  @@index([categoryId])
+  @@index([featured, status])
+}
+
+model BlogArticleTag {
+  id        String      @id @default(cuid())
+  articleId String
+  article   BlogArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  tagId     String
+  tag       BlogTag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([articleId, tagId])
+  @@index([tagId])
+}
+
 model SiteFooterConfig {
   id              String   @id @default(cuid())
   locale          String   @default("en")
@@ -1522,15 +1593,15 @@ model PlatformSetting {
 }
 
 model FeatureFlag {
-  key             String    @id
+  key             String   @id
   label           String
   description     String
-  enabled         Boolean   @default(true)
-  defaultValue    Boolean   @default(true)
+  enabled         Boolean  @default(true)
+  defaultValue    Boolean  @default(true)
   updatedByUserId String?
-  updatedBy       User?     @relation(fields: [updatedByUserId], references: [id], onDelete: SetNull)
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  updatedBy       User?    @relation(fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   @@index([enabled])
 }

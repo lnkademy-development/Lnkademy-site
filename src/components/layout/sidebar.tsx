@@ -47,6 +47,7 @@ import {
   Layers,
   ClipboardCheck,
   ToggleLeft,
+  Newspaper,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -199,6 +200,7 @@ const ADMIN_GROUPS: NavGroup[] = [
       { labelKey: "navConfig", href: "/dashboard/admin/nav-config", icon: Compass, actions: ["admin.sitePages.manage"] },
       { labelKey: "newsletter", href: "/dashboard/admin/newsletter", icon: Mail, actions: ["admin.sitePages.manage"] },
       { labelKey: "dynamicForms", href: "/dashboard/admin/dynamic-forms", icon: ClipboardList, actions: ["admin.sitePages.manage"] },
+      { labelKey: "blog", href: "/dashboard/admin/blog", icon: Newspaper, actions: ["blog.manage"] },
     ],
   },
   {

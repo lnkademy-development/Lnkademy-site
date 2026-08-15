@@ -90,7 +90,9 @@ export type NotificationType =
   | "service_request_completed"
   | "service_request_closed"
   | "service_request_rejected"
-  | "service_request_cancelled";
+  | "service_request_cancelled"
+  | "blog_published"
+  | "blog_featured";
 
 interface CreateNotificationParams {
   userId: string;

@@ -229,3 +229,16 @@ export type {
   ReviewAffiliateApplicationInput,
   UpdateAffiliateProgramInput,
 } from "./affiliate";
+
+export {
+  blogArticleSchema,
+  updateBlogArticleSchema,
+  blogCategorySchema,
+  blogTagSchema,
+} from "./blog";
+export type {
+  BlogArticleInput,
+  UpdateBlogArticleInput,
+  BlogCategoryInput,
+  BlogTagInput,
+} from "./blog";

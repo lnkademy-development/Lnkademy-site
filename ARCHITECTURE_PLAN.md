@@ -1679,3 +1679,40 @@ Two platform-layer changes. **Part A** generalizes the payout/withdrawal flow fr
 - `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (incl. `/locale/diplomas`, `/api/certificate-logo/instructor`, `/api/certificate-logo/platform`).
 - `scripts/peer-verification/diploma-catalog-verify.mts`: ALL GREEN — both published diplomas, zero leakage into `/courses` (structural + search + category + direct-query bypass), all new `/diplomas` filters work.
 - `scripts/peer-verification/certificate-logos-verify.mts`: ALL GREEN — opted-in PDF (platform + instructor logos) 5511 bytes, default no-logo PDF 4879 bytes, all 4 certificate types inherit the platform logo via the live storage→dataURL path, absent key → no instructor logo. The `certificate_platform_logo` setting was restored to its original value after the test.
+
+## 33. Addendum (2026-08-15) — Blog system (Prompt F): authorship, volunteer-task awards, notifications
+
+### 33.1 Overview
+Full blogging system for EdTech education/R&D content: `BlogArticle` with content blocks (reuses the existing `sitePageBlockSchema` discriminated union + `BlocksRenderer`), custom slugs with route-collision protection, categories/tags, real authorship (any platform user), volunteer-task publish awards + author credit, publish/feature notifications, JSON-LD `Article` schema, Admin CRUD, and sitemap entries.
+
+### 33.2 Schema (`prisma/schema.prisma`, migration `20260815163800_add_blog`)
+- `enum BlogStatus` (`DRAFT`/`PUBLISHED`).
+- `BlogCategory` (id, name, slug @@unique, sortOrder, createdAt).
+- `BlogTag` (id, name, slug @@unique, createdAt).
+- `BlogArticle` (id, slug @@unique, title, summary, coverImageUrl?, content Json, categoryId? SetNull, authorId? `@relation("BlogAuthor")` SetNull, status, featured, publishedAt?, taskId String? @@unique → Task SetNull, seoTitle?, seoDescription?, updatedByUserId → User `@relation("BlogUpdater")` Restrict, updatedAt, createdAt; indexes on `[status,publishedAt]`, `[categoryId]`, `[featured,status]`).
+- `BlogArticleTag` join (articleId/tagId, both Cascade, @@unique([articleId,tagId])).
+- Back-relations: `User.blogArticles` ("BlogAuthor") + `User.blogArticlesUpdated` ("BlogUpdater"); `Task.blogArticle?`.
+
+### 33.3 Slug collision protection (`src/actions/blog.ts`)
+`checkBlogSlugAvailable` reuses `getRoutePrefixes()`/`normalizeFormPath` from `src/lib/dynamic-form-paths.ts` but **filters to static routes only**: blog articles are served by the dynamic `/blog/[slug]` route, so matching `[slug]` is the normal case — a slug is rejected only when it would shadow a **static** route at or under `/blog/<slug>` (e.g. `/blog/archive`). Uniqueness is additionally enforced by the DB `@@unique` slug constraint. This deliberately differs from `findRouteConflict` (used for form paths, where dynamic-route shadowing IS the conflict).
+
+### 33.4 Actions / permissions / notifications
+- `src/actions/blog.ts` (`"use server"`): `getBlogCategories`, `getBlogTags`, `getPublishedBlogArticles({page,pageSize,categorySlug})`, `getPublishedBlogArticleBySlug`, category/tag CRUD, `listBlogArticles`, `getBlogArticle`, `createBlogArticle`, `updateBlogArticle`, `deleteBlogArticle`, `searchBlogAuthors`, and the auth-free cores `publishArticleCore` / `applyTaskCompletionAward` / `toggleFeaturedCore` (exported so `scripts/peer-verification/blog-verify.mts` exercises them without a session).
+- Permission `blog.manage` (ADMIN, SUPER_ADMIN) added to the `Action` union + `ACTION_ROLE_MAP` + `ADMIN_PAGES`; sidebar entry (content group, `Newspaper` icon).
+- Volunteer-task integration: on first publish of a task-linked article, `applyTaskCompletionAward` completes the task (status DONE + completedAt), writes a `PointsLedgerEntry` (TASK_COMPLETION, task.pointValue), updates `pointsBalance`, and credits the assignee as author if none was set.
+- Notifications: new types `blog_published` + `blog_featured`; publish notifies the author (link `/blog/<slug>`), featuring notifies the author, and `sendBlogArticleNotification` (admin "send as notification" feature action) pushes an article to any chosen user.
+
+### 33.5 Public & Admin UI
+- `src/app/[locale]/(public)/blog/page.tsx` — paginated listing (9/page), category filter pills, featured ordering.
+- `src/app/[locale]/(public)/blog/[slug]/page.tsx` — article page with breadcrumbs, author/date meta, tags, `BlocksRenderer`, and JSON-LD `Article` schema.
+- `src/components/blog/blog-card.tsx` — listing card (cover, category, title, summary, author, date, Featured badge).
+- Admin: `dashboard/admin/blog/page.tsx` (articles table with publish/feature/notify/delete + categories & tags tabs) and `dashboard/admin/blog/[id]/page.tsx` (editor with the same drag-and-drop block editor as site-pages, plus author search, category select, tag pills, task link, cover URL, SEO fields, publish + featured toggles).
+- `src/app/sitemap.ts` — adds `/blog` and every published article.
+
+### 33.6 i18n
+`messages/en|ar/common.json` — `sidebar.blog` label + top-level `blog` namespace (`title`, `subtitle`, `all`, `empty`, `prev`, `next`, `backToBlog`, `readMore`).
+
+### 33.7 Verification (live, 2026-08-15)
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (routes `/[locale]/blog`, `/[locale]/blog/[slug]`, `/[locale]/dashboard/admin/blog`, `/[locale]/dashboard/admin/blog/[id]`).
+- `scripts/peer-verification/blog-verify.mts`: ALL GREEN — slug `archive` rejected against a temporarily-created real `/blog/archive` route (route removed after test); safe slug accepted; draft hidden; publish completes task + awards 25 pts (ledger entry, balance 10→35) + credits volunteer author; article live at custom slug; real author name surfaces; category-filter listing shows it; `blog_published` + `blog_featured` notifications are real rows; full DB cleanup.
+- Live dev server: `/en/blog` (listing with title, real author "Dr. Sarah Mahmoud", category, Featured badge), `/en/blog/why-edtech-matters` (blocks + JSON-LD `Article` + real author), `/ar/blog` (Arabic), `/sitemap.xml` includes `/blog` + article, admin route redirects when unauthenticated, missing slug → 404. Demo article `why-edtech-matters` kept as sample content.

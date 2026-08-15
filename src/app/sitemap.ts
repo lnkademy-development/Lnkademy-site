@@ -121,6 +121,32 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.5,
   }));
 
+  // Published blog articles
+  const blogArticles = await db.blogArticle.findMany({
+    where: { status: "PUBLISHED", publishedAt: { not: null } },
+    select: {
+      slug: true,
+      publishedAt: true,
+      updatedAt: true,
+    },
+    orderBy: { publishedAt: "desc" },
+  });
+
+  const blogEntries: MetadataRoute.Sitemap = [
+    {
+      url: `${BASE_URL}/blog`,
+      lastModified: now,
+      changeFrequency: "daily" as const,
+      priority: 0.7,
+    },
+    ...blogArticles.map((article) => ({
+      url: `${BASE_URL}/blog/${article.slug}`,
+      lastModified: article.updatedAt ?? article.publishedAt ?? now,
+      changeFrequency: "monthly" as const,
+      priority: 0.6,
+    })),
+  ];
+
   return [
     ...staticPages,
     ...coursePages,
@@ -128,5 +154,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...studentPages,
     ...certPages,
     ...sitePageEntries,
+    ...blogEntries,
   ];
 }

@@ -547,6 +547,21 @@ All prior-round DoD criteria verified against the current build:
 
 ---
 
+### Round 8h: Blog system — Prompt F (2026-08-15)
+| Criterion | Status | Evidence |
+|---|---|---|
+| Article live at custom slug with collision protection verified against a real route-name attempt | ✅ PASS | `checkBlogSlugAvailable` (reuses `getRoutePrefixes` filtered to static routes — the dynamic `/blog/[slug]` route is the normal serving path, not a conflict) + DB `@@unique` slug. `blog-verify.mts` temporarily created a REAL `/blog/archive` route and asserted slug `archive` is rejected (`SLUG_TAKEN`), a safe slug is accepted, then removed the route. Live: `/en/blog/why-edtech-matters` 200; missing slug → 404 |
+| Assigned author shows real name | ✅ PASS | `getPublishedBlogArticleBySlug` joins `author.name`; script asserts author "Blog Verify Author" surfaces; live page shows "Dr. Sarah Mahmoud" in meta + listing |
+| Volunteer-task article awards points on completion + credits volunteer | ✅ PASS | First publish of a task-linked article: task → DONE + completedAt, `PointsLedgerEntry` TASK_COMPLETION (task.pointValue), `pointsBalance` bumped (10→35 in script), assignee auto-credited as author when none set. Script asserts all fields + `awarded=true` |
+| Featuring generates a real working notification | ✅ PASS | New `blog_featured` NotificationType; `toggleFeaturedCore` writes a real `Notification` row to the author (script asserts existence + link `/blog/<slug>`). Publish likewise writes `blog_published`. `sendBlogArticleNotification` is the admin "send as notification" action |
+| Public blog listing + detail with JSON-LD Article | ✅ PASS | `/blog` (paginated 9/page, category filter pills, featured-first) + `/blog/[slug]` (breadcrumb, author/date, tags, `BlocksRenderer`, JSON-LD `Article` schema). Live HTML contains `"@type":"Article"` + real author + rendered blocks |
+| Admin CRUD + category/tag management | ✅ PASS | `/dashboard/admin/blog` (articles table with publish/feature/notify/delete, status filter, pagination; categories & tags tabs with inline CRUD) + `/dashboard/admin/blog/[id]` (drag-and-drop block editor + author search, category select, tag pills, volunteer task link, cover URL, SEO, publish/featured toggles). Gated by `blog.manage` (ADMIN, SUPER_ADMIN); unauthenticated → redirect |
+| No regressions: typecheck, build, migration, i18n parity | ✅ PASS | `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (`/locale/blog`, `/locale/blog/[slug]`, `/dashboard/admin/blog`, `/dashboard/admin/blog/[id]`); migration `20260815163800_add_blog` applied + client regenerated; `blog-verify.mts` ALL GREEN with full cleanup (0 leftover rows: no `blog-verify-*` users/articles/committees/notifications); sitemap includes `/blog` + article; en/ar JSON validated; `/ar/blog` renders Arabic |
+
+**Overall Regression (Round 8h):** ✅ **ALL PRIOR DoD CRITERIA PASS**
+
+---
+
 ## 5. Known Gaps Reconciliation
 
 After this round, the known gaps in `PROJECT_MAP.md` have been reorganized into two categories:

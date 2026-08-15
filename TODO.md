@@ -3,6 +3,22 @@
 
 ---
 
+## Blog system — Prompt F (2026-08-15, migration `20260815163800_add_blog`) — COMPLETE
+
+- [x] **Schema** — migration `add_blog`: `enum BlogStatus`; `BlogCategory` (name, slug @@unique, sortOrder); `BlogTag` (name, slug @@unique); `BlogArticle` (slug @@unique, title, summary, coverImageUrl?, content Json, categoryId?, authorId? "BlogAuthor", status, featured, publishedAt?, taskId String? @@unique → Task, seoTitle?, seoDescription?, updatedByUserId → User "BlogUpdater", timestamps; indexes `[status,publishedAt]`/`[categoryId]`/`[featured,status]`); `BlogArticleTag` join @@unique([articleId,tagId]); `User.blogArticles`/`User.blogArticlesUpdated`/`Task.blogArticle` back-relations. Client regenerated.
+- [x] **Validations** — `src/lib/validations/blog.ts` (`blogArticleSchema` reuses `sitePageBlockSchema`, `blogCategorySchema`, `blogTagSchema`, slug regex `^[a-z0-9]+(?:-[a-z0-9]+)*$`, content max 60 blocks, tags max 20) + index exports.
+- [x] **Permissions/nav** — `blog.manage` action (ADMIN, SUPER_ADMIN) in `Permission` union + `ACTION_ROLE_MAP` + `ADMIN_PAGES`; sidebar content-group entry (Newspaper icon, `sidebar.blog` label).
+- [x] **Server actions** — `src/actions/blog.ts`: public `getBlogCategories`/`getBlogTags`/`getPublishedBlogArticles({page,pageSize,categorySlug})`/`getPublishedBlogArticleBySlug`; admin category/tag CRUD, `listBlogArticles`, `getBlogArticle`, `create/update/deleteBlogArticle`, `searchBlogAuthors`; auth-free cores `publishArticleCore`/`applyTaskCompletionAward`/`toggleFeaturedCore` (testable without a session). Slug collision `checkBlogSlugAvailable` reuses `getRoutePrefixes` but filters to **static** routes (dynamic `[slug]` is the normal case — differs from form-path `findRouteConflict`).
+- [x] **Volunteer-task publish** — first publish of a task-linked article: task → DONE + completedAt, `PointsLedgerEntry` TASK_COMPLETION (task.pointValue), `pointsBalance` updated, assignee credited as author when none set, `blog_published` notification.
+- [x] **Notifications** — `blog_published` + `blog_featured` types; publish notifies author; featuring notifies author; `sendBlogArticleNotification` admin "send as notification" action.
+- [x] **Public UI** — `/blog` listing (pagination, category filter pills, featured-first ordering) + `/blog/[slug]` (breadcrumb, author/date, tags, `BlocksRenderer`, JSON-LD `Article` schema) + `src/components/blog/blog-card.tsx`.
+- [x] **Admin UI** — `/dashboard/admin/blog` (articles table: edit/view/feature/notify/publish/delete + status filter + pagination; categories & tags tabs with inline CRUD) + `/dashboard/admin/blog/[id]` (same drag-and-drop block editor as site-pages + author search, category select, tag pills, task link, cover URL, SEO fields, publish/featured toggles).
+- [x] **Sitemap/i18n** — `/sitemap.ts` adds `/blog` + every published article; `messages/en|ar/common.json` `sidebar.blog` + `blog.*` namespace (7 keys each), parity kept.
+- [x] **Verified** — `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (`/locale/blog`, `/locale/blog/[slug]`, `/dashboard/admin/blog`, `/dashboard/admin/blog/[id]`); `scripts/peer-verification/blog-verify.mts` ALL GREEN (slug `archive` rejected against real temporary `/blog/archive` route, safe slug accepted, draft hidden, publish completes task + awards 25 pts + credits volunteer author, article live at custom slug with real author name, category/tag attached, category-filter listing, `blog_published` + `blog_featured` notifications real, full cleanup); live `/en/blog` + `/en/blog/why-edtech-matters` (JSON-LD) + `/ar/blog` + sitemap verified; demo article kept. Note: existing dev server had a stale Prisma client (missing new models) → restarted.
+- [x] DOCS: ARCHITECTURE_PLAN Addendum §33; PROJECT_MAP Phase 6i; PRODUCTION_READINESS Round 8h; this TODO section.
+
+---
+
 ## Diplomas dedicated section + Certificate Logo System (2026-08-15, migration `20260815151047_add_certificate_logo_fields`) — COMPLETE
 
 - [x] **Part A data source** — `src/actions/diploma.ts`: `getCatalogDiplomas` extended to `{ diplomas, total, limit, offset }` with `DiplomaCatalogFilters { search, category, instructorId, instructor, sort: newest|popular|rating|price-low|price-high|title, limit, offset }` + `sortDiplomas` helper + `getDiplomaInstructors()` (distinct instructors of PUBLISHED diplomas). Category filter resolves the `Category` by slug then filters via the `DiplomaCourse` join (`where.courses.some.course.categoryId`) — no schema change.
