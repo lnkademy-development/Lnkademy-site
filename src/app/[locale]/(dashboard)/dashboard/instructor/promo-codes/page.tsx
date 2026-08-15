@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Tag, Plus, Loader2, ExternalLink, CheckCircle, XCircle, Clock } from "lucide-react";
 import { getMyPromoPurchases } from "@/actions/promo-purchase";
+import { getFeatureFlagStatus } from "@/actions/feature-flags";
 import { formatPrice } from "@/lib/format";
 import { useTranslations } from "next-intl";
 
@@ -26,8 +27,12 @@ export default function PromoCodesPage() {
   const [purchases, setPurchases] = useState<PromoPurchase[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [enabled, setEnabled] = useState(true);
 
   useEffect(() => {
+    getFeatureFlagStatus("promo_codes")
+      .then(setEnabled)
+      .catch(() => {});
     getMyPromoPurchases()
       .then(setPurchases)
       .catch((e) => setError(String(e)))
@@ -46,6 +51,16 @@ export default function PromoCodesPage() {
     return (
       <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-4">
         {error}
+      </div>
+    );
+  }
+
+  if (!enabled) {
+    return (
+      <div className="max-w-5xl mx-auto flex flex-col items-center justify-center py-20 text-center">
+        <Tag className="w-12 h-12 text-text-muted mb-3" />
+        <h2 className="text-xl font-bold text-text mb-2">{t("promoCodesUnavailable")}</h2>
+        <p className="text-sm text-text-muted max-w-md">{t("promoCodesUnavailableDesc")}</p>
       </div>
     );
   }

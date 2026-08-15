@@ -10,6 +10,7 @@
     "signOut": "Sign Out",
     "profile": "Profile",
     "settings": "Settings",
+    "featureFlags": "Feature Flags",
     "notifications": "Notifications",
     "wallet": "Wallet",
     "myCourses": "My Courses",
@@ -877,6 +878,8 @@
       "revokeConfirm": "Revoke this assistant's access?",
       "promoCodesTitle": "Promo Codes",
       "promoCodesDesc": "Purchase promo code packages for your courses",
+      "promoCodesUnavailable": "Promo codes are currently unavailable",
+      "promoCodesUnavailableDesc": "The promo code program has been disabled by the platform administrators.",
       "noPromoPurchases": "No promo purchases yet",
       "noPromoDesc": "Create a promo code package to offer discounts on your courses",
       "createFirstPromo": "Create Your First Promo Code",
@@ -919,6 +922,8 @@
       "advertisingStatusRejected": "Rejected",
       "advertisingStatusExpired": "Expired",
       "advertisingStatusPending": "Pending approval",
+      "advertisingUnavailable": "Advertising is currently unavailable",
+      "advertisingUnavailableDesc": "Advertising purchases have been disabled by the platform administrators.",
       "advertisingRunsUntil": "Runs until {date}",
       "advertisingBackToList": "Back to Advertising",
       "noPublishedCoursesAdvertising": "No Published Courses",
@@ -1104,6 +1109,8 @@
       "diplomasTotal": "Total diplomas: {count}",
       "newDiploma": "New Diploma",
       "noDiplomasCreate": "You haven't created any diplomas yet. Create your first one.",
+      "diplomasUnavailable": "Diplomas are currently unavailable",
+      "diplomasUnavailableDesc": "The diploma program has been disabled by the platform administrators.",
       "diplomaCoursesCount": "{count} courses",
       "viewPublic": "View public page",
       "submitForReview": "Submit for review"
@@ -1118,6 +1125,11 @@
       "promoCodes": "Promo Codes",
       "settings": "Settings",
       "auditLog": "Audit Log",
+      "featureFlagsTitle": "Feature Flags",
+      "featureFlagsSubtitle": "Platform-wide on/off switches. Toggling a flag off disables the feature for everyone with no data loss; toggling back on restores it instantly.",
+      "featureFlagsDefaultBadge": "default",
+      "featureFlagsOn": "On",
+      "featureFlagsOff": "Off",
       "instructorApplications": "Instructor Applications",
       "approvalQueue": "Approval Queue",
       "certificates": "Certificates",
@@ -1986,6 +1998,10 @@
     "yes": "Yes",
     "intakeRequired": "Please complete the required intake questions above.",
     "trackHint": "Based on your answers you will be assigned a beginner, advanced, or exempt track."
+  },
+  "applyAffiliate": {
+    "programUnavailable": "Affiliate Program Unavailable",
+    "programUnavailableDesc": "The affiliate program is currently disabled by the platform. Please check back later."
   },
   "instructorHub": {
     "title": "Instructor Success Hub",

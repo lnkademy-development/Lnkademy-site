@@ -17,7 +17,7 @@ export const ROLE_PRIORITY: Record<string, string> = {
   COMMITTEE_VICE_HEAD: "/dashboard/volunteer/leadership",
   INSTRUCTOR: "/dashboard/instructor",
   VOLUNTEER: "/dashboard/volunteer",
-  AFFILIATE: "/dashboard",
+  AFFILIATE: "/dashboard/affiliate",
   INSTRUCTOR_ASSOCIATE: "/dashboard",
   STUDENT: "/dashboard",
 };

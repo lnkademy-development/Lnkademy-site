@@ -10,6 +10,7 @@
     "signOut": "تسجيل الخروج",
     "profile": "الملف الشخصي",
     "settings": "الإعدادات",
+    "featureFlags": "مفاتيح الميزات",
     "notifications": "الإشعارات",
     "wallet": "المحفظة",
     "myCourses": "دوراتي",
@@ -971,6 +972,8 @@
       "advertisingStatusRejected": "مرفوض",
       "advertisingStatusExpired": "منتهية",
       "advertisingStatusPending": "بانتظار الموافقة",
+      "advertisingUnavailable": "الإعلانات غير متاحة حالياً",
+      "advertisingUnavailableDesc": "تم تعطيل شراء الإعلانات من قِبل إدارة المنصة.",
       "advertisingRunsUntil": "تعمل حتى {date}",
       "advertisingBackToList": "العودة إلى الإعلانات",
       "noPublishedCoursesAdvertising": "لا توجد دورات منشورة",
@@ -983,6 +986,8 @@
       "badgesInProgress": "{value} / {threshold}",
       "promoCodesDesc": "اشترِ باقات أكواد ترويجية لدوراتك",
       "promoCodesTitle": "الأكواد الترويجية",
+      "promoCodesUnavailable": "الأكواد الترويجية غير متاحة حالياً",
+      "promoCodesUnavailableDesc": "تم تعطيل برنامج الأكواد الترويجية من قِبل إدارة المنصة.",
       "published": "{count} منشور",
       "quickActions": "إجراءات سريعة",
       "askAssistant": "اسأل مساعد المركز",
@@ -1104,6 +1109,8 @@
       "diplomasTotal": "إجمالي الدبلومات: {count}",
       "newDiploma": "دبلومة جديدة",
       "noDiplomasCreate": "لم تنشئ أي دبلومات بعد. أنشئ أول دبلومة.",
+      "diplomasUnavailable": "الدبلومات غير متاحة حالياً",
+      "diplomasUnavailableDesc": "تم تعطيل برنامج الدبلومات من قِبل إدارة المنصة.",
       "diplomaCoursesCount": "{count} دورات",
       "viewPublic": "عرض الصفحة العامة",
       "submitForReview": "إرسال للمراجعة"
@@ -1118,6 +1125,11 @@
       "promoCodes": "أكواد الخصم",
       "settings": "الإعدادات",
       "auditLog": "سجل التدقيق",
+      "featureFlagsTitle": "مفاتيح الميزات",
+      "featureFlagsSubtitle": "مفاتيح تشغيل وإيقاف على مستوى المنصة. إيقاف ميزة يعطّلها للجميع دون فقدان أي بيانات؛ وإعادة تشغيلها تستعيدها فورًا.",
+      "featureFlagsDefaultBadge": "افتراضي",
+      "featureFlagsOn": "مفعّل",
+      "featureFlagsOff": "معطّل",
       "instructorApplications": "طلبات المدربين",
       "approvalQueue": "قائمة الموافقات",
       "certificates": "الشهادات",
@@ -1986,6 +1998,10 @@
     "yes": "نعم",
     "intakeRequired": "يرجى إكمال أسئلة الاستبيان الإلزامية أعلاه.",
     "trackHint": "بناءً على إجاباتك سيتم تخصيص مسار مبتدئ أو متقدم أو مستثنى."
+  },
+  "applyAffiliate": {
+    "programUnavailable": "برنامج التسويق بالعمولة غير متاح",
+    "programUnavailableDesc": "برنامج التسويق بالعمولة معطّل حاليًا من قِبل المنصة. يرجى المحاولة لاحقًا."
   },
   "instructorHub": {
     "title": "مركز نجاح المدربين",

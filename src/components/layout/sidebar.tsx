@@ -46,6 +46,7 @@ import {
   Flag,
   Layers,
   ClipboardCheck,
+  ToggleLeft,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -123,6 +124,19 @@ const INSTRUCTOR_GROUPS: NavGroup[] = [
   },
 ];
 
+const AFFILIATE_NAV: NavItem[] = [
+  { labelKey: "affiliateHome", href: "/dashboard/affiliate", icon: Share2, roles: ["AFFILIATE"] },
+];
+
+const AFFILIATE_GROUPS: NavGroup[] = [
+  {
+    labelKey: "groups.account",
+    items: [
+      { labelKey: "wallet", href: "/dashboard/wallet", icon: Wallet, roles: ["AFFILIATE"] },
+    ],
+  },
+];
+
 const VOLUNTEER_NAV: NavItem[] = [
   { labelKey: "volunteerHome", href: "/dashboard/volunteer", icon: ClipboardList, roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD"] },
   { labelKey: "profile", href: "/dashboard/volunteer/profile", icon: User, roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS"] },
@@ -145,6 +159,7 @@ const ADMIN_GROUPS: NavGroup[] = [
       { labelKey: "users", href: "/dashboard/admin/users", icon: Users, actions: ["admin.users.manage"] },
       { labelKey: "adminManagement", href: "/dashboard/admin/admin-management", icon: Shield, actions: ["admin.audit.view"] },
       { labelKey: "affiliates", href: "/dashboard/admin/affiliates", icon: Star, actions: ["admin.users.manage"] },
+      { labelKey: "affiliateProgram", href: "/dashboard/admin/affiliate-program", icon: Settings, actions: ["affiliate.program.manage"] },
       { labelKey: "instructorApps", href: "/dashboard/admin/instructor-applications", icon: GraduationCap, actions: ["instructor.application.review"] },
       { labelKey: "committees", href: "/dashboard/admin/committees", icon: Users, actions: ["admin.committee.manage"] },
       { labelKey: "volunteerOversight", href: "/dashboard/admin/volunteer-oversight", icon: Heart, actions: ["committee.view.all"] },
@@ -205,6 +220,7 @@ const ADMIN_GROUPS: NavGroup[] = [
     items: [
       { labelKey: "auditLog", href: "/dashboard/admin/audit-log", icon: Eye, actions: ["admin.audit.view"] },
       { labelKey: "settings", href: "/dashboard/admin/settings", icon: Settings, actions: ["admin.audit.view"] },
+      { labelKey: "featureFlags", href: "/dashboard/admin/feature-flags", icon: ToggleLeft, actions: ["featureflag.manage"] },
     ],
   },
 ];
@@ -230,6 +246,7 @@ export function Sidebar({ onNavigate }: SidebarProps) {
 
   const showStudent = true;
   const showInstructor = INSTRUCTOR_ROLES.some(hasRole);
+  const showAffiliate = hasRole("AFFILIATE");
   const showVolunteer = VOLUNTEER_ROLES.some(hasRole);
   const showAdmin = can("admin.users.manage");
 
@@ -346,6 +363,16 @@ export function Sidebar({ onNavigate }: SidebarProps) {
             {t("volunteer")}
           </h3>
           <div className="space-y-1">{VOLUNTEER_NAV.filter(roleVisible).map(renderLink)}</div>
+        </div>
+      )}
+
+      {showAffiliate && (
+        <div>
+          <h3 className="px-3 text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
+            {t("affiliate")}
+          </h3>
+          <div className="space-y-1">{AFFILIATE_NAV.filter(roleVisible).map(renderLink)}</div>
+          {AFFILIATE_GROUPS.map((group) => renderGroup(group, roleVisible))}
         </div>
       )}
 

@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, Tag, X } from "lucide-react";
 import { validatePromoCode } from "@/actions/promo";
+import { getFeatureFlagStatus } from "@/actions/feature-flags";
 
 export interface AppliedPromo {
   code: string;
@@ -24,6 +25,16 @@ export function PromoInput({ scopeKey, disabled, appliedPromo = null, onPromoApp
   const [code, setCode] = useState("");
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState("");
+  const [enabled, setEnabled] = useState(true);
+
+  useEffect(() => {
+    getFeatureFlagStatus("promo_codes")
+      .then((v) => {
+        setEnabled(v);
+        if (!v) onPromoApplied(null);
+      })
+      .catch(() => {});
+  }, []);
 
   function translateError(message: string): string {
     if (message.includes("NOT_FOUND")) return t("invalidCode");
@@ -61,6 +72,10 @@ export function PromoInput({ scopeKey, disabled, appliedPromo = null, onPromoApp
 
   function handleRemove() {
     onPromoApplied(null);
+  }
+
+  if (!enabled) {
+    return null;
   }
 
   if (appliedPromo) {

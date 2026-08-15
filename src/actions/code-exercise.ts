@@ -10,6 +10,7 @@ import {
   codeExecutionService,
   type CodeExecutionResult,
 } from "@/lib/services/code-execution";
+import { isFeatureEnabled } from "@/lib/services/feature-flags";
 
 const rateLimitKey = "codeExecution";
 
@@ -35,6 +36,10 @@ function toConfig(raw: unknown): CodeExercise {
 export async function runCodeExercise(
   input: RunCodeExerciseInput
 ): Promise<CodeExecutionResult> {
+  if (!(await isFeatureEnabled("code_execution"))) {
+    throw new Error("CONFLICT: Code execution is currently disabled.");
+  }
+
   const user = await requireSession();
   const parsed = runCodeExerciseSchema.parse(input);
 

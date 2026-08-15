@@ -38,6 +38,16 @@ const PLATFORM_SETTINGS = [
   ]), valueType: "JSON" as const, description: "Default homepage section layout" },
 ];
 
+const FEATURE_FLAGS_SEED = [
+  { key: "affiliate_program", label: "Affiliate Program", description: "Enables the affiliate program: referral links, commission attribution, and the affiliate dashboard platform-wide.", enabled: true, defaultValue: true },
+  { key: "ai_hub_assistant", label: "AI Hub Assistant", description: "Enables the instructor Hub Assistant AI chat and AI-assisted hub service requests.", enabled: true, defaultValue: true },
+  { key: "code_execution", label: "Code Execution", description: "Enables running student code in code exercises (sandboxed execution).", enabled: true, defaultValue: true },
+  { key: "diplomas", label: "Diplomas", description: "Enables diplomas platform-wide: creation, catalog pages, enrollment, and purchase.", enabled: true, defaultValue: true },
+  { key: "promo_codes", label: "Promo Codes", description: "Enables promo code redemption on course/diploma purchases and instructor promo-code package purchases.", enabled: true, defaultValue: true },
+  { key: "advertising_purchases", label: "Advertising / Boost Purchases", description: "Enables instructor purchases of sponsored placements and advertising campaigns.", enabled: true, defaultValue: true },
+  { key: "explore_menu", label: "Explore Menu", description: "Shows the Explore mega-menu in the main navigation.", enabled: true, defaultValue: true },
+];
+
 const DEFAULT_CATEGORIES = [
   { name: "Web Development", slug: "web-development", icon: "Globe", sortOrder: 0 },
   { name: "Mobile Development", slug: "mobile-development", icon: "Smartphone", sortOrder: 1 },
@@ -897,6 +907,15 @@ async function main() {
     });
   }
   console.log(`${PLATFORM_SETTINGS.length} platform settings seeded`);
+
+  for (const flag of FEATURE_FLAGS_SEED) {
+    await prisma.featureFlag.upsert({
+      where: { key: flag.key },
+      update: { enabled: flag.enabled, updatedByUserId: superAdmin.id },
+      create: { ...flag, updatedByUserId: superAdmin.id },
+    });
+  }
+  console.log(`${FEATURE_FLAGS_SEED.length} feature flags seeded`);
 
   for (const category of DEFAULT_CATEGORIES) {
     await prisma.category.upsert({

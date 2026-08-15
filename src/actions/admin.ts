@@ -391,7 +391,7 @@ export async function listAllPayoutRequests(statusFilter?: string, page: number 
   await requireAdminSession();
 
   const where = statusFilter && statusFilter !== "ALL"
-    ? { status: statusFilter as "PENDING_APPROVAL" | "APPROVED" | "REJECTED" }
+    ? { status: statusFilter as "PENDING_APPROVAL" | "APPROVED" | "PROCESSING" | "COMPLETED" | "REJECTED" }
     : {};
 
   const [requests, total] = await Promise.all([
@@ -622,7 +622,7 @@ export interface QueueItem {
 export async function getUnifiedApprovalQueue() {
   await requireAdminSession();
 
-  const [topUps, payouts, courses, instructorApps, promoPurchases, advertisingPurchases, diplomas] = await Promise.all([
+  const [topUps, payouts, courses, instructorApps, affiliateApps, promoPurchases, advertisingPurchases, diplomas] = await Promise.all([
     db.topUpRequest.findMany({
       where: { status: "PENDING_APPROVAL" },
       include: { user: { select: { id: true, name: true, email: true } } },
@@ -644,6 +644,11 @@ export async function getUnifiedApprovalQueue() {
     }),
     db.roleApplication.findMany({
       where: { status: { in: ["APPLIED", "PENDING_REVIEW"] }, targetRole: "INSTRUCTOR" },
+      include: { user: { select: { id: true, name: true, email: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    db.roleApplication.findMany({
+      where: { status: { in: ["APPLIED", "PENDING_REVIEW"] }, targetRole: "AFFILIATE" },
       include: { user: { select: { id: true, name: true, email: true } } },
       orderBy: { createdAt: "asc" },
     }),
@@ -734,6 +739,21 @@ export async function getUnifiedApprovalQueue() {
     });
   }
 
+  for (const a of affiliateApps) {
+    const payload = (typeof a.payload === "object" && a.payload !== null ? a.payload : {}) as Record<string, unknown>;
+    items.push({
+      type: "AFFILIATE_APPLICATION",
+      id: a.id,
+      title: `Affiliate Application — ${a.user.name ?? a.user.email}`,
+      description: `Motivation: ${((payload.motivation as string) ?? "N/A").slice(0, 80)}${((payload.motivation as string)?.length ?? 0) > 80 ? "…" : ""}`,
+      requesterName: a.user.name ?? a.user.email,
+      requesterEmail: a.user.email,
+      amount: null,
+      createdAt: a.createdAt,
+      meta: { userId: a.user.id, motivation: payload.motivation },
+    });
+  }
+
   for (const pp of promoPurchases) {
     items.push({
       type: "PROMO_PURCHASE",
@@ -787,6 +807,7 @@ export type QueueItemDetail =
   | { type: "COURSE_REVIEW"; course: unknown; modules: unknown[]; reviews: unknown[]; instructorProfile: unknown }
   | { type: "DIPLOMA_REVIEW"; diploma: unknown; courses: unknown[]; instructorProfile: unknown }
   | { type: "INSTRUCTOR_APPLICATION"; application: unknown; existingProfile: unknown }
+  | { type: "AFFILIATE_APPLICATION"; application: unknown; existingProfile: unknown }
   | { type: "PROMO_PURCHASE"; purchase: unknown; pricingBreakdown: unknown; instructorProfile: unknown }
   | { type: "ADVERTISING_PURCHASE"; purchase: unknown; instructorProfile: unknown };
 
@@ -903,6 +924,18 @@ export async function getQueueItemDetail(type: string, id: string): Promise<Queu
         where: { userId: application.user.id },
       });
       return { type: "INSTRUCTOR_APPLICATION", application, existingProfile };
+    }
+
+    case "AFFILIATE_APPLICATION": {
+      const application = await db.roleApplication.findUnique({
+        where: { id },
+        include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
+      });
+      if (!application) throw new Error("NOT_FOUND: Application not found");
+      const existingProfile = await db.affiliateProfile.findUnique({
+        where: { userId: application.user.id },
+      });
+      return { type: "AFFILIATE_APPLICATION", application, existingProfile };
     }
 
     case "PROMO_PURCHASE": {
@@ -1118,6 +1151,7 @@ export async function listAffiliates(page: number = 1, pageSize: number = 20) {
           email: true,
           createdAt: true,
           wallet: { select: { balance: true } },
+          affiliateProfile: { select: { id: true, referralCode: true, clicks: true, totalReferrals: true, totalCommission: true } },
           _count: { select: { enrollments: true, referralsReceived: true } },
         },
       },
@@ -1141,6 +1175,15 @@ export async function listAffiliates(page: number = 1, pageSize: number = 20) {
       walletBalance: ra.user.wallet ? Number(ra.user.wallet.balance) : 0,
       enrollmentCount: ra.user._count.enrollments,
       referralCount: ra.user._count.referralsReceived,
+      affiliateProfile: ra.user.affiliateProfile
+        ? {
+            id: ra.user.affiliateProfile.id,
+            referralCode: ra.user.affiliateProfile.referralCode,
+            clicks: ra.user.affiliateProfile.clicks,
+            totalReferrals: ra.user.affiliateProfile.totalReferrals,
+            totalCommission: ra.user.affiliateProfile.totalCommission,
+          }
+        : null,
       assignmentId: ra.id,
     })),
     total,

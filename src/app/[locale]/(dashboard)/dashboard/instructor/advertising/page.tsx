@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Megaphone, Plus, Loader2, ExternalLink, CheckCircle, XCircle, Clock } from "lucide-react";
 import { getMyAdvertisingPurchases } from "@/actions/advertising";
+import { getFeatureFlagStatus } from "@/actions/feature-flags";
 import { formatPrice } from "@/lib/format";
 import { useTranslations } from "next-intl";
 
@@ -31,8 +32,12 @@ export default function InstructorAdvertisingPage() {
   const [purchases, setPurchases] = useState<AdvertisingPurchaseRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [enabled, setEnabled] = useState(true);
 
   useEffect(() => {
+    getFeatureFlagStatus("advertising_purchases")
+      .then(setEnabled)
+      .catch(() => {});
     getMyAdvertisingPurchases()
       .then((data) => setPurchases(data as unknown as AdvertisingPurchaseRow[]))
       .catch((e) => setError(String(e)))
@@ -43,6 +48,16 @@ export default function InstructorAdvertisingPage() {
     return (
       <div className="flex items-center justify-center py-20">
         <Loader2 className="w-8 h-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!enabled) {
+    return (
+      <div className="max-w-5xl mx-auto flex flex-col items-center justify-center py-20 text-center">
+        <Megaphone className="w-12 h-12 text-text-muted mb-3" />
+        <h2 className="text-xl font-bold text-text mb-2">{t("advertisingUnavailable")}</h2>
+        <p className="text-sm text-text-muted max-w-md">{t("advertisingUnavailableDesc")}</p>
       </div>
     );
   }

@@ -2,14 +2,13 @@ import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { resolveCommissionRate } from "@/lib/services/commission";
-import { getBooleanSetting, getNumberSetting } from "@/lib/services/settings";
+import { getNumberSetting } from "@/lib/services/settings";
+import { isFeatureEnabled } from "@/lib/services/feature-flags";
 import { createWalletEntryTx, type WalletOperationParams } from "@/lib/services/wallet";
 
 // ─── Program settings (admin-editable, never hardcoded in the feature) ─────
-export const AFFILIATE_PROGRAM_ENABLED_KEY = "affiliate_program_enabled";
 export const AFFILIATE_ATTRIBUTION_WINDOW_DAYS_KEY = "affiliate_attribution_window_days";
 
-const DEFAULT_PROGRAM_ENABLED = true;
 const DEFAULT_WINDOW_DAYS = 7;
 
 // ─── Attribution cookie (explicit marker, same discipline as the instructor
@@ -22,7 +21,7 @@ export interface AffiliateAttributionCookie {
 }
 
 export async function getAffiliateProgramEnabled(): Promise<boolean> {
-  return getBooleanSetting(AFFILIATE_PROGRAM_ENABLED_KEY, DEFAULT_PROGRAM_ENABLED);
+  return isFeatureEnabled("affiliate_program");
 }
 
 export async function getAffiliateAttributionWindowDays(): Promise<number> {
@@ -212,7 +211,7 @@ export async function creditAffiliateCommission(params: {
   affiliateProfileId: string;
   affiliateUserId: string;
   referredUserId: string;
-  courseId: string;
+  courseId?: string | null;
   courseTitle: string;
   enrollmentId: string;
   finalPrice: number;

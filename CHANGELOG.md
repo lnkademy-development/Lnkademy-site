@@ -2,6 +2,73 @@
 
 ---
 
+## 2026-08-15 (Unified Payout Flow — instructors + affiliates share one withdraw flow with admin-visible earning source; Super-Admin Feature Flag Registry replaces ad-hoc boolean toggles)
+
+### Phase
+Two platform-layer changes that generalize money movement and platform toggling.
+
+**Part A — unified payout flow.** The withdrawal/payout flow, previously instructor-only (gated by a hardcoded role check on the wallet page), is now a single role-agnostic flow shared by every "earner" role (instructors, affiliate-commission earners, and any future earner type). It keeps the existing wallet ledger, the withdrawable-vs-non-withdrawable rule (`WITHDRAWABLE_LEDGER_TYPES`), and the manual admin-approval discipline. Each payout request snapshots its earning source via the new `PayoutSource` enum (`COURSE_SALES | AFFILIATE_COMMISSION | MIXED | WALLET_BALANCE`) so the single admin payout queue can show exactly where the money came from; payout notifications now deep-link to `/dashboard/wallet`, the wallet page gates the withdraw form on the `payout.request` permission (INSTRUCTOR + AFFILIATE) instead of a role string, and the affiliate sidebar gains a Wallet link.
+
+**Part B — Feature Flag registry.** Replaces ad-hoc boolean settings (e.g. `affiliate_program_enabled`, `exploreMenuConfig.enabled`) with a Super-Admin-managed `FeatureFlag` registry: `src/lib/services/feature-flags.ts` (`isFeatureEnabled` with a 15s cache + default-value fallback), a `FeatureFlag` Prisma model, and an Admin Panel toggle list at `/dashboard/admin/feature-flags`. Seven flags are registered, all default ON: `affiliate_program`, `ai_hub_assistant`, `code_execution`, `diplomas`, `promo_codes`, `advertising_purchases`, `explore_menu`. Toggling a flag off degrades that feature **gracefully** platform-wide (guards at every server entry point, hidden/disabled UI, no data loss, no mid-flow crash) and toggling back on restores it instantly.
+
+### Type
+Refactor + New feature + Prisma migrations `20260815141014_add_payout_source` (`PayoutSource` enum + `PayoutRequest.source`) + `20260815141316_add_feature_flags` (`FeatureFlag` model + `User.featureFlagsUpdated`). New service/actions/pages, permission `featureflag.manage`, sidebar items, i18n (en+ar).
+
+### Breaking Changes
+- `affiliate_program_enabled` platform setting is **replaced** by the `affiliate_program` feature flag (seed keeps both for back-compat; `getAffiliateProgramEnabled()` now reads the flag).
+- Wallet withdraw gate changed from `isInstructor` to `can("payout.request")` — functionally identical today (INSTRUCTOR + AFFILIATE) but role-agnostic by construction.
+
+### Key Changes
+- **Part A** — `schema.prisma`: `PayoutSource` enum + `PayoutRequest.source`. `src/lib/services/wallet.ts`: `resolvePayoutSource(walletId)`. `src/actions/payout.ts`: `requireEarnerSession`, `requestPayout` stores `source` + audit detail, notification links → `/dashboard/wallet`. `src/actions/admin.ts`: `listAllPayoutRequests` handles PROCESSING/COMPLETED. Wallet page: permission-gated withdraw form. Admin payouts page: source badge + PROCESSING/COMPLETED statuses. Sidebar: affiliate Wallet link.
+- **Part B** — `FeatureFlag` model; `src/lib/services/feature-flags.ts`; `src/actions/feature-flags.ts` (Super-Admin list/update + public `getFeatureFlagStatus`); `permissions.ts` `featureflag.manage`; admin page `/dashboard/admin/feature-flags`; sidebar item. Flag wiring: `affiliate.ts`/`actions/affiliate.ts`/`/a/[code]` route/apply page (`affiliate_program`), `hub-assistant.ts` (`ai_hub_assistant`), `code-exercise.ts` (`code_execution`), `diploma.ts` + instructor diplomas page (`diplomas`), `enrollment.ts`/`diploma.ts`/`promo.ts`/`promo-purchase.ts`/`promo-input.tsx`/instructor promo-codes page (`promo_codes`), `advertising.ts`/instructor advertising page (`advertising_purchases`), `nav-config.ts` (`explore_menu`).
+- **Seed** — upserts 7 `FeatureFlag` rows.
+- **Docs** — TODO.md, PROJECT_MAP.md Phase 6g, ARCHITECTURE_PLAN.md Addendum §31, PRODUCTION_READINESS.md Round 8f.
+
+### Files
+New: `src/lib/services/feature-flags.ts`, `src/actions/feature-flags.ts`, `src/app/[locale]/(dashboard)/dashboard/admin/feature-flags/page.tsx`, migrations `20260815141014_add_payout_source/` + `20260815141316_add_feature_flags/` (+ bootstrap `20260814151336_add_affiliate_program/migration.sql` empty file to fix local drift non-destructively). Modified: `prisma/schema.prisma`, `prisma/seed.ts`, `src/lib/permissions.ts`, `src/lib/services/wallet.ts`, `src/actions/{payout,admin,affiliate,enrollment,diploma,promo,promo-purchase,advertising,code-exercise,hub-assistant,nav-config}.ts`, wallet/admin-payouts/instructor-advertising/instructor-diplomas/instructor-promo-codes pages, `promo-input.tsx`, `sidebar.tsx`, `messages/{en,ar}/common.json`.
+
+### Verification
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (incl. `/locale/dashboard/admin/feature-flags`).
+- Seed re-run → "7 feature flags seeded"; migration drift resolved non-destructively (no data loss).
+- Money invariant still holds (wallet ledger sum === balance; `verify-financial-policy` 13/14, 1 pre-existing fail).
+
+---
+
+## 2026-08-14 (Affiliate Program — apply/review via RoleApplication, one unique tracking link, first-touch cookie attribution, one-time windowed commission, affiliate dashboard + admin program config)
+
+### Phase
+Built the first AFFILIATE program end-to-end on the shared platform primitives: students apply via the existing `RoleApplication` (targetRole AFFILIATE), admins approve/reject from the unified approval queue; approved affiliates get a single unique link (`/a/{code}`) with first-touch `aff_attribution` httpOnly-cookie attribution; an affiliate earns a **one-time commission on a referred user's first qualifying purchase**, enforced by the attribution window (admin-configurable days) and a per-pair closure (PAID/EXPIRED closes the pair). Commission rate comes from the `CommissionRule` engine (AFFILIATE scope), settlement credits the affiliate wallet via `AFFILIATE_COMMISSION` ledger entries, and PENDING→PAID/EXPIRED `ReferralTracking` rows plus `AffiliateProfile.clicks/totalReferrals/totalCommission` back the affiliate dashboard. The instructor referral system (`/r/[token]`, `ref_instructor_id`, `referredByUserId`, REFERRAL 15%) stays architecturally distinct — affiliate attribution no longer flips the instructor split. Settings are live-admin-editable (enabled toggle, window days, rate) with zero code changes.
+
+### Type
+New feature + Prisma migrations `20260814151500_add_affiliate_program` (`CommissionScope.AFFILIATE`, `AffiliateProfile`, `ReferralTracking`, `RoleApplication.targetRole` AFFILIATE support, `NotificationType` `affiliate_commission`/`application_approved`/`application_rejected`) + `20260814152000_add_affiliate_clicks` (`AffiliateProfile.clicks`). New actions, route, service, dashboard + admin pages, sidebar nav, i18n.
+
+### Changes
+- **Schema** — `CommissionScope` += `AFFILIATE`; new `AffiliateProfile` (`userId` unique FK, `referralCode` unique, `clicks Int` (second migration), `totalReferrals`, `totalCommission Decimal(10,2)`); new `ReferralTracking` (`affiliateId`/`referredUserId` FKs, `@@unique([affiliateId, referredUserId])`, `status` PENDING|PAID|EXPIRED, `courseId?`, `enrollmentId?`, `commissionAmount`); `RoleApplication.targetRole` accepts AFFILIATE.
+- **Service** `src/lib/services/affiliate.ts` (new) — `setAffiliateCookie`/`clearAffiliateCookie`/`getAffiliateAttributionCookie` (`aff_attribution` = `{affiliateProfileId, firstVisitAt}`, httpOnly, sameSite=lax, maxAge = window); `resolveAffiliateAttribution(referredUserId, manualReferralCode?)` — program-enabled gate → cookie (window-enforced via `firstVisitAt` vs `affiliate_attribution_window_days`, min 1) OR manual `referralCode` fallback (no window), self-referral guard, active-role check; expired attribution closes PENDING→EXPIRED + clears cookie; `recordAffiliateClick`; `upsertAffiliateTrackingPending` (first-touch PENDING row); `resolveAffiliateCommissionRate` (`resolveCommissionRate("AFFILIATE")`, fallback 0); `creditAffiliateCommission` — atomic `$transaction`: PAID/EXPIRED closure guard (no double credit), affiliate-wallet check, `AFFILIATE_COMMISSION` ledger entry (reason `${rate*100}% of ${finalPrice} EGP`, referenceType Enrollment|Diploma, referenceId = enrollment id, `createdByUserId` = referred user), tracking row PENDING→PAID (or created), profile `totalReferrals`/`totalCommission` increments; `courseId` optional (`string | null`) so diploma purchases settle too. P2002 concurrent double-credit race → no-op.
+- **Actions** `src/actions/affiliate.ts` (new) — `applyAsAffiliate` (STUDENT, `userId_targetRole` conflict check, payload `{motivation}`, audit `affiliate.apply`, notification `application_submitted`), `getMyAffiliateApplication`, `getAffiliateApplications` (admin), `reviewAffiliateApplication` (APPLIED-only, APPROVED → roleAssignment AFFILIATE + `AffiliateProfile.create` via `generateAffiliateCode` (name tag + 6 random hex), audit `affiliate.application.review`, notifications), `getMyAffiliateDashboard` (link `${origin}/a/{code}`, clicks, pending/paid counts + amounts via `getWithdrawableBalance`, recent 20 with Number()-normalized amounts, program enabled/window/rate), `getAffiliateProgramConfig`/`updateAffiliateProgramConfig` (admin, `affiliate.program.manage` audit; `setSetting` enabled BOOLEAN + window NUMBER; `createCommissionRule({scope:"AFFILIATE", rate})`).
+- **Enrollment/diploma rework** — `src/actions/enrollment.ts` + `src/actions/diploma.ts`: imports `resolveAffiliateAttribution`/`creditAffiliateCommission`/`clearAffiliateCookie`; affiliate resolution decoupled from the instructor-referral split (cookie or manual `referralCode`); settlement block runs AFTER the purchase `$transaction` resolves (own transaction, not atomic with enrollment but matches the prior manual block placement): commission credited when `finalPrice > 0` + notification `affiliate_commission` → `/dashboard/affiliate` + cookie cleared. Old hardcoded `referral_affiliate_percent` fallback + manual wallet/tracking/profile writes entirely removed. Diploma settles with `courseId: null`, `courseTitle: "diploma: …"`, referenceType "Diploma".
+- **Admin** `src/actions/admin.ts` — unified approval queue includes `affiliateApps` (targetRole AFFILIATE) as `AFFILIATE_APPLICATION` items (motivation in description/meta); `getQueueItemDetail` AFFILIATE_APPLICATION case (application + existingProfile); `listAffiliates` returns `affiliateProfile` (referralCode/clicks/totalReferrals/totalCommission) per affiliate.
+- **Route + UI** — `src/app/[locale]/a/[code]/route.ts` (GET redirect: set first-touch cookie, `recordAffiliateClick`, authenticated non-self visitor → `upsertAffiliateTrackingPending`; writes are awaited — fire-and-forget was killed after the redirect in dev); public `/apply/affiliate` (motivation form, approved/pending/rejected/success states); dashboard `/dashboard/affiliate` (layout guard `hasRole(user,"AFFILIATE")` else redirect; link copy/open, program info card, 4 stat cards, withdrawable CTA → wallet, recent referrals); admin `/dashboard/admin/affiliate-program` (enabled checkbox, windowDays 1–365, rate 0–1, saved/saving states); approval-queue pages (list + `[type]/[id]` detail) handle `AFFILIATE_APPLICATION` with a dedicated detail component; `sidebar.tsx` adds the AFFILIATE workspace item + admin Affiliate Program (Share2, `affiliate.program.manage`).
+- **Routes** `src/lib/routes.ts` — `AFFILIATE: "/dashboard/affiliate"`.
+- **i18n** en+ar (parity re-verified): `nav.affiliate*`, `dashboard.affiliate` (28 keys), `dashboard.admin` affiliate-program keys + `typeAffiliate`, `applyAffiliate` (18 keys).
+- **Seed** `prisma/seed.ts` — affiliate settings (`affiliate_program_enabled` true, `affiliate_attribution_window_days` 7) + AFFILIATE `CommissionRule` 0.05 for admin@lnkademy.com + demo affiliate role/profile for student@lnkademy.com (code `MOHA-VT9NKG`).
+
+### Verification (live dev server, CDP real-UI, real DB)
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (routes `/locale/apply/affiliate`, `/locale/dashboard/affiliate`, `/locale/dashboard/admin/affiliate-program`, `/locale/a/[code]` in output).
+- Live CDP E2E (affiliate student@lnkademy.com, code `MOHA-VT9NKG`, all demo data cleaned up afterwards):
+  - **Attribution + PENDING:** fresh CDP sign-up buyer hits `/a/MOHA-VT9NKG` → `aff_attribution` cookie set (firstVisitAt), `AffiliateProfile.clicks` incremented, PENDING `ReferralTracking` row created (route initially fire-and-forgot these writes in dev — fixed to await, then re-verified).
+  - **One-time commission:** buyer (wallet funded 1000 EGP) enrolls a standalone paid course (200 EGP) within the window → exactly **ONE** `AFFILIATE_COMMISSION` ledger entry **10.00 EGP** (5% of 200, referenceType Enrollment), tracking PENDING→**PAID** (courseId + enrollmentId set), affiliate wallet 325→335, profile totalReferrals 1 / totalCommission 10, cookie cleared; `Enrollment.referredByUserId` stays null (instructor-referral path untouched).
+  - **Affiliate dashboard UI:** link shown, Commission rate 5%, window 7 days, program Active, CLICKS 7, CONVERSIONS 1, PAID 10.00 EGP, withdrawable 335.00 EGP, recent referral "Paid • 10.00 EGP".
+  - **No double credit:** same buyer re-hits the link + buys a second course → still **exactly 1** ledger entry, tracking stays PAID, totals unchanged (clicks +1 only).
+  - **Post-window:** window live-edited to 1 day, second buyer's cookie backdated 2 days via CDP `Network.setCookie`, buys course → **no credit**, tracking PENDING→**EXPIRED**, totals unchanged.
+  - **Admin live-edit:** `/dashboard/admin/affiliate-program` changed rate 0.05→0.10 → new `CommissionRule` row; fresh buyer's purchase of a 150 EGP course credited exactly **15.00 EGP** (10%); enabled toggle OFF saved → buyer purchase produced **no credit** (tracking stayed PENDING); toggle restored ON.
+  - Cleanup: 4 test courses, 6 test buyers (users/wallets/ledgers/enrollments/tracking/audits), 2 test commission rules, 2 commission ledger entries all deleted; profile/wallet/settings restored (clicks 0, refs 0, comm 0, wallet 325, enabled true, window 7, single 0.05 rule).
+
+### Status
+**✅ COMPLETE** — attribution → one-time windowed commission → dashboard, second-purchase and post-window explicitly verified NOT to credit, settings live-editable (rate + enable/disable verified with fresh purchases), gates green, all test data cleaned.
+
+---
+
 ## 2026-08-14 (Course Content Blocks — per-type authoring wizard + real video upload/transcript + Docker-sandboxed code exercises)
 
 ### Phase

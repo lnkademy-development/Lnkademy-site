@@ -15,6 +15,7 @@ import {
   Eye,
 } from "lucide-react";
 import { getDiplomasForInstructor, deleteDiploma, submitDiplomaForReview } from "@/actions/diploma";
+import { getFeatureFlagStatus } from "@/actions/feature-flags";
 import { useTranslations } from "next-intl";
 
 interface Diploma {
@@ -34,6 +35,7 @@ export default function InstructorDiplomasPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [enabled, setEnabled] = useState(true);
 
   const load = useCallback(() => {
     getDiplomasForInstructor()
@@ -43,6 +45,9 @@ export default function InstructorDiplomasPage() {
   }, []);
 
   useEffect(() => {
+    getFeatureFlagStatus("diplomas")
+      .then(setEnabled)
+      .catch(() => {});
     load();
   }, [load]);
 
@@ -83,6 +88,16 @@ export default function InstructorDiplomasPage() {
     return (
       <div className="min-h-[50vh] flex items-center justify-center">
         <p className="text-text-muted">{error}</p>
+      </div>
+    );
+  }
+
+  if (!enabled) {
+    return (
+      <div className="min-h-[50vh] flex flex-col items-center justify-center text-center">
+        <Layers className="w-12 h-12 text-text-muted mb-3" />
+        <h2 className="text-xl font-bold text-text mb-2">{t("diplomasUnavailable")}</h2>
+        <p className="text-sm text-text-muted max-w-md">{t("diplomasUnavailableDesc")}</p>
       </div>
     );
   }

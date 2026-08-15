@@ -16,6 +16,7 @@ import {
   DEFAULT_SOCIAL_LINKS,
   DEFAULT_EXPLORE_CONFIG,
 } from "@/lib/nav-config";
+import { isFeatureEnabled } from "@/lib/services/feature-flags";
 import type {
   SocialLink,
   ExploreConfig,
@@ -41,6 +42,9 @@ export async function getSocialLinks(): Promise<SocialLink[]> {
 }
 
 export async function getExploreConfig(): Promise<ExploreConfig> {
+  if (!(await isFeatureEnabled("explore_menu"))) {
+    return { ...DEFAULT_EXPLORE_CONFIG, enabled: false };
+  }
   const raw = await getSettingValue<unknown>(EXPLORE_CONFIG_SETTING_KEY);
   if (raw == null) return DEFAULT_EXPLORE_CONFIG;
   const parsed = exploreConfigSchema.safeParse(raw);

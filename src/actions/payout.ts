@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles } from "@/lib/authorization";
-import { createWalletEntry, assertSufficientWithdrawableBalance } from "@/lib/services/wallet";
+import { createWalletEntry, assertSufficientWithdrawableBalance, resolvePayoutSource } from "@/lib/services/wallet";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { getNumberSetting } from "@/lib/services/settings";
@@ -13,12 +13,12 @@ import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 
 // ─── Session Helpers ───────────────────────────────────
 
-async function requireInstructorSession() {
+async function requireEarnerSession() {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
   const user = await getUserWithRoles(session.user.id);
   if (!user) throw new Error("UNAUTHORIZED: User not found");
-  if (!can(user, "payout.request")) throw new Error("FORBIDDEN: Instructor role required");
+  if (!can(user, "payout.request")) throw new Error("FORBIDDEN: Instructor or Affiliate role required");
   return { userId: session.user.id, user };
 }
 
@@ -34,7 +34,7 @@ async function requireAdminSession() {
 // ─── Instructor: Request Payout ────────────────────────
 
 export async function requestPayout(input: { amount: number; paymentMethod: string; paymentDetails: string }) {
-  const { userId } = await requireInstructorSession();
+  const { userId } = await requireEarnerSession();
   const parsed = requestPayoutSchema.parse(input);
 
   const { allowed } = await checkRateLimit(`payout:${userId}`, RATE_LIMITS.PAYOUT);
@@ -75,6 +75,7 @@ export async function requestPayout(input: { amount: number; paymentMethod: stri
       paymentMethod: parsed.paymentMethod,
       paymentDetails: parsed.paymentDetails,
       status: "PENDING_APPROVAL",
+      source: await resolvePayoutSource(wallet.id),
       dueBy,
     },
   });
@@ -84,7 +85,7 @@ export async function requestPayout(input: { amount: number; paymentMethod: stri
     action: "payout.request",
     targetType: "PayoutRequest",
     targetId: payoutRequest.id,
-    details: { amount: parsed.amount, paymentMethod: parsed.paymentMethod, dueBy: dueBy.toISOString() },
+    details: { amount: parsed.amount, paymentMethod: parsed.paymentMethod, source: payoutRequest.source, dueBy: dueBy.toISOString() },
   });
 
   await createNotification({
@@ -92,7 +93,7 @@ export async function requestPayout(input: { amount: number; paymentMethod: stri
     type: "payout_requested",
     title: "Payout Requested",
     body: `Your payout request for ${parsed.amount} EGP has been submitted. You will be notified once it is reviewed.`,
-    link: "/dashboard/instructor/earnings",
+    link: "/dashboard/wallet",
   });
 
   return payoutRequest;
@@ -146,7 +147,7 @@ export async function approvePayoutRequest(input: PayoutReviewInput) {
     type: "payout_approved",
     title: "Payout Approved",
     body: `Your payout request for ${Number(payoutRequest.amount)} EGP has been approved. The amount has been debited from your wallet.`,
-    link: "/dashboard/instructor/earnings",
+    link: "/dashboard/wallet",
   });
 
   return { payoutRequest, debitEntry };
@@ -191,7 +192,7 @@ export async function rejectPayoutRequest(input: PayoutReviewInput) {
     type: "payout_rejected",
     title: "Payout Rejected",
     body: `Your payout request for ${Number(payoutRequest.amount)} EGP has been rejected. Reason: ${parsed.reason}`,
-    link: "/dashboard/instructor/earnings",
+    link: "/dashboard/wallet",
   });
 
   return payoutRequest;
@@ -211,7 +212,7 @@ export async function getPendingPayoutRequests() {
 // ─── Instructor: Get Own Payout Requests ───────────────
 
 export async function getMyPayoutRequests() {
-  const { userId } = await requireInstructorSession();
+  const { userId } = await requireEarnerSession();
   return db.payoutRequest.findMany({
     where: { userId },
     orderBy: { createdAt: "desc" },

@@ -114,6 +114,13 @@ enum PayoutStatus {
   REJECTED
 }
 
+enum PayoutSource {
+  COURSE_SALES
+  AFFILIATE_COMMISSION
+  MIXED
+  WALLET_BALANCE
+}
+
 enum DiscountType {
   PERCENTAGE
   FIXED
@@ -367,6 +374,7 @@ model User {
   dynamicFormsUpdated          DynamicForm[]
   footerConfigsUpdated         SiteFooterConfig[]
   platformUpdated              PlatformSetting[]
+  featureFlagsUpdated          FeatureFlag[]
   courseCategories             Category[]                @relation("CategoryCreator")
   promoCodesCreated            PromoCode[]
   discussionMessages           DiscussionMessage[]
@@ -749,6 +757,7 @@ model PayoutRequest {
   paymentMethod    String
   paymentDetails   String
   status           PayoutStatus @default(PENDING_APPROVAL)
+  source           PayoutSource @default(COURSE_SALES)
   reviewedByUserId String?
   reviewedBy       User?        @relation("PayoutReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
   rejectionReason  String?
@@ -1506,6 +1515,20 @@ model PlatformSetting {
   updatedBy       User             @relation(fields: [updatedByUserId], references: [id], onDelete: Restrict)
 
   @@index([key])
+}
+
+model FeatureFlag {
+  key             String    @id
+  label           String
+  description     String
+  enabled         Boolean   @default(true)
+  defaultValue    Boolean   @default(true)
+  updatedByUserId String?
+  updatedBy       User?     @relation(fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([enabled])
 }
 
 // ─── COURSE REVIEWS ─────────────────────────────────────

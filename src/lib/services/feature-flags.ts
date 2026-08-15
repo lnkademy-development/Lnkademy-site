@@ -1,0 +1,126 @@
+import { db } from "@/lib/db";
+
+/**
+ * Central registry of platform feature flags. Every feature that can be toggled
+ * platform-wide by a Super Admin lives here. `isFeatureEnabled` is the single
+ * source of truth checked everywhere; toggling a flag off degrades the feature
+ * gracefully (never crashes mid-flow) and back on restores it instantly.
+ */
+export const FEATURE_FLAGS = {
+  affiliate_program: {
+    label: "Affiliate Program",
+    description:
+      "Enables the affiliate program: referral links, commission attribution, and the affiliate dashboard platform-wide.",
+    defaultValue: true,
+  },
+  ai_hub_assistant: {
+    label: "AI Hub Assistant",
+    description:
+      "Enables the instructor Hub Assistant AI chat and AI-assisted hub service requests.",
+    defaultValue: true,
+  },
+  code_execution: {
+    label: "Code Execution",
+    description: "Enables running student code in code exercises (sandboxed execution).",
+    defaultValue: true,
+  },
+  diplomas: {
+    label: "Diplomas",
+    description:
+      "Enables diplomas platform-wide: creation, catalog pages, enrollment, and purchase.",
+    defaultValue: true,
+  },
+  promo_codes: {
+    label: "Promo Codes",
+    description:
+      "Enables promo code redemption on course/diploma purchases and instructor promo-code package purchases.",
+    defaultValue: true,
+  },
+  advertising_purchases: {
+    label: "Advertising / Boost Purchases",
+    description:
+      "Enables instructor purchases of sponsored placements and advertising campaigns.",
+    defaultValue: true,
+  },
+  explore_menu: {
+    label: "Explore Menu",
+    description: "Shows the Explore mega-menu in the main navigation.",
+    defaultValue: true,
+  },
+} as const;
+
+export type FeatureFlagKey = keyof typeof FEATURE_FLAGS;
+
+export interface FeatureFlagState {
+  key: string;
+  label: string;
+  description: string;
+  enabled: boolean;
+  defaultValue: boolean;
+  updatedAt: Date | null;
+}
+
+const DEFAULT_TTL_MS = 15_000;
+
+interface CacheEntry {
+  value: boolean;
+  updatedAt: number;
+}
+
+const flagCache = new Map<FeatureFlagKey, CacheEntry>();
+
+function cachedValue(key: FeatureFlagKey): boolean | null {
+  const entry = flagCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.updatedAt > DEFAULT_TTL_MS) {
+    flagCache.delete(key);
+    return null;
+  }
+  return entry.value;
+}
+
+export async function isFeatureEnabled(key: FeatureFlagKey): Promise<boolean> {
+  const meta = FEATURE_FLAGS[key];
+  const cached = cachedValue(key);
+  if (cached !== null) return cached;
+
+  const flag = await db.featureFlag.findUnique({ where: { key } });
+  const enabled = flag?.enabled ?? meta.defaultValue;
+  flagCache.set(key, { value: enabled, updatedAt: Date.now() });
+  return enabled;
+}
+
+export async function getAllFeatureFlags(): Promise<FeatureFlagState[]> {
+  const rows = await db.featureFlag.findMany();
+
+  return (Object.keys(FEATURE_FLAGS) as FeatureFlagKey[]).map((key) => {
+    const meta = FEATURE_FLAGS[key];
+    const row = rows.find((r) => r.key === key);
+    return {
+      key,
+      label: meta.label,
+      description: meta.description,
+      enabled: row?.enabled ?? meta.defaultValue,
+      defaultValue: meta.defaultValue,
+      updatedAt: row?.updatedAt ?? null,
+    };
+  });
+}
+
+export async function setFeatureFlag(
+  key: FeatureFlagKey,
+  enabled: boolean,
+  updatedByUserId: string
+): Promise<void> {
+  const meta = FEATURE_FLAGS[key];
+  await db.featureFlag.upsert({
+    where: { key },
+    update: { enabled, updatedByUserId, updatedAt: new Date() },
+    create: { key, label: meta.label, description: meta.description, enabled, updatedByUserId },
+  });
+  flagCache.set(key, { value: enabled, updatedAt: Date.now() });
+}
+
+export function refreshFeatureFlags(): void {
+  flagCache.clear();
+}

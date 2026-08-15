@@ -7,6 +7,7 @@ import { can, getUserWithRoles } from "@/lib/authorization";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
+import { isFeatureEnabled } from "@/lib/services/feature-flags";
 import { enqueueAdvertisingBlast } from "@/lib/queue";
 import { serializeSegment } from "@/lib/services/advertising-segments";
 import {
@@ -55,6 +56,7 @@ async function assertInstructorCourseOwner(courseId: string, userId: string): Pr
 
 export async function getAdvertisingPlans() {
   const { userId } = await requireInstructorSession();
+  if (!(await isFeatureEnabled("advertising_purchases"))) return [];
 
   const plans = await db.advertisingPlan.findMany({
     where: { isActive: true },
@@ -101,6 +103,9 @@ export async function getAdvertisingTargetCategories() {
 // ─── Instructor: Purchase Request ───────────────────────
 
 export async function createAdvertisingPurchaseRequest(input: CreateAdvertisingPurchaseInput) {
+  if (!(await isFeatureEnabled("advertising_purchases"))) {
+    throw new Error("CONFLICT: Advertising purchases are currently disabled");
+  }
   const { userId } = await requireInstructorSession();
   const { allowed } = await checkRateLimit(`advertisingPurchase:${userId}`, RATE_LIMITS.ADVERTISING_PURCHASE);
   if (!allowed) throw new Error("RATE_LIMITED: Too many advertising requests. Please wait.");

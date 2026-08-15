@@ -7,6 +7,7 @@ import { getUserWithRoles, hasRole } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { getStringSetting } from "@/lib/services/settings";
+import { isFeatureEnabled } from "@/lib/services/feature-flags";
 import {
   computeUnlockedTracks,
   summarizeProgramCompletion,
@@ -154,6 +155,10 @@ export type ChatHubAssistantResult =
 
 export async function chatHubAssistant(raw: string): Promise<ChatHubAssistantResult> {
   try {
+    if (!(await isFeatureEnabled("ai_hub_assistant"))) {
+      return { ok: false, error: "FEATURE_DISABLED: The AI Hub Assistant is currently disabled." };
+    }
+
     const { userId } = await requireInstructorSession();
 
     await checkRateLimit(`hubAssistant:${userId}`, RATE_LIMITS.HUB_ASSISTANT);

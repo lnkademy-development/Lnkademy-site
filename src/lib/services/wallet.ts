@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import type { Prisma } from "@prisma/client";
+import type { PayoutSource, Prisma } from "@prisma/client";
 
 export const PLATFORM_REVENUE_EMAIL = "platform@lnkademy.com";
 
@@ -144,6 +144,29 @@ export async function assertSufficientWithdrawableBalance(walletId: string, amou
     );
   }
   return withdrawable;
+}
+
+/**
+ * Determines what the withdrawable balance is composed of at request time so the
+ * admin payout queue can show the earning SOURCE (course sales vs. affiliate
+ * commission vs. mixed vs. plain wallet top-up). The payout debits the pooled
+ * balance, so this is a snapshot taken when the request is created.
+ */
+export async function resolvePayoutSource(walletId: string): Promise<PayoutSource> {
+  const presentTypes = await db.walletLedgerEntry.findMany({
+    where: { walletId, type: { in: WITHDRAWABLE_LEDGER_TYPES } },
+    select: { type: true },
+    distinct: ["type"],
+  });
+
+  const present = new Set(presentTypes.map((t) => t.type));
+  const hasInstructorEarnings = present.has("INSTRUCTOR_EARNING");
+  const hasAffiliateCommission = present.has("AFFILIATE_COMMISSION");
+
+  if (hasInstructorEarnings && hasAffiliateCommission) return "MIXED";
+  if (hasAffiliateCommission) return "AFFILIATE_COMMISSION";
+  if (hasInstructorEarnings) return "COURSE_SALES";
+  return "WALLET_BALANCE";
 }
 
 export async function verifyWalletBalance(walletId: string): Promise<boolean> {

@@ -55,8 +55,8 @@ interface PayoutRequest {
 
 export default function WalletPage() {
   const t = useTranslations("wallet");
-  const { roles } = usePermission();
-  const isInstructor = roles.some((r) => r.role === "INSTRUCTOR");
+  const { can } = usePermission();
+  const canRequestPayout = can("payout.request");
   const [wallet, setWallet] = useState<WalletBalance | null>(null);
   const [requests, setRequests] = useState<TopUpRequest[]>([]);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
@@ -84,7 +84,7 @@ export default function WalletPage() {
       getMyWalletBalance().catch(() => null),
       getTopUpRequestsByUser().catch(() => []),
       getMyWalletLedger().catch(() => []),
-      isInstructor ? getMyPayoutRequests().catch(() => null) : Promise.resolve(null),
+      canRequestPayout ? getMyPayoutRequests().catch(() => null) : Promise.resolve(null),
     ]).then(([w, r, l, p]) => {
       setWallet(w);
       setRequests(r);
@@ -96,7 +96,7 @@ export default function WalletPage() {
 
   useEffect(() => {
     loadData().finally(() => setLoading(false));
-  }, [isInstructor]);
+  }, [canRequestPayout]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
+import { isFeatureEnabled } from "@/lib/services/feature-flags";
 import {
   createPromoCodeSchema,
   updatePromoCodeSchema,
@@ -132,6 +133,10 @@ export async function listPromoCodes() {
 export async function validatePromoCode(code: string, courseId: string) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+
+  if (!(await isFeatureEnabled("promo_codes"))) {
+    throw new Error("CONFLICT: Promo codes are currently disabled");
+  }
 
   const promoCode = await db.promoCode.findUnique({ where: { code } });
   if (!promoCode) throw new Error("NOT_FOUND: Promo code not found");

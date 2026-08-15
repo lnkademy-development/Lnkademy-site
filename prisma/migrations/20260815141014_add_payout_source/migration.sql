@@ -1,0 +1,5 @@
+-- CreateEnum
+CREATE TYPE "PayoutSource" AS ENUM ('COURSE_SALES', 'AFFILIATE_COMMISSION', 'MIXED', 'WALLET_BALANCE');
+
+-- AlterTable
+ALTER TABLE "PayoutRequest" ADD COLUMN     "source" "PayoutSource" NOT NULL DEFAULT 'COURSE_SALES';

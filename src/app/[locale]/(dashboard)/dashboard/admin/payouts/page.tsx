@@ -20,18 +20,28 @@ interface PayoutRequest {
   paymentMethod: string;
   paymentDetails: string;
   status: string;
+  source: string;
   rejectionReason: string | null;
   dueBy: Date | null;
   createdAt: Date;
   user: { id: string; name: string; email: string };
 }
 
-const STATUS_FILTERS = ["ALL", "PENDING_APPROVAL", "APPROVED", "REJECTED"];
+const STATUS_FILTERS = ["ALL", "PENDING_APPROVAL", "APPROVED", "PROCESSING", "COMPLETED", "REJECTED"];
 
 const STATUS_COLORS: Record<string, string> = {
   PENDING_APPROVAL: "bg-yellow-100 text-yellow-700",
   APPROVED: "bg-green-100 text-green-700",
+  PROCESSING: "bg-blue-100 text-blue-700",
+  COMPLETED: "bg-green-100 text-green-700",
   REJECTED: "bg-red-100 text-red-700",
+};
+
+const SOURCE_LABELS: Record<string, string> = {
+  COURSE_SALES: "Course sales",
+  AFFILIATE_COMMISSION: "Affiliate commission",
+  MIXED: "Course sales + Affiliate commission",
+  WALLET_BALANCE: "Wallet top-up",
 };
 
 export default function AdminPayoutsPage() {
@@ -162,6 +172,9 @@ export default function AdminPayoutsPage() {
                 <span>Method: {req.paymentMethod}</span>
                 <span>Details: {req.paymentDetails}</span>
               </div>
+              <span className="inline-block px-2 py-0.5 text-xs rounded bg-primary/10 text-primary font-medium mb-3">
+                Source: {SOURCE_LABELS[req.source] ?? req.source}
+              </span>
               {req.dueBy && (
                 <p className="text-xs text-text-muted mb-3">
                   Due by: {new Date(req.dueBy).toLocaleDateString()}

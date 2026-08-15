@@ -124,7 +124,9 @@ export type Action =
   | "superadmin.reports.generate"
   | "superadmin.analytics.view"
   | "superadmin.certificates.registry"
-  | "superadmin.volunteer.oversight";
+  | "superadmin.volunteer.oversight"
+  // Feature Flags (Prompt C)
+  | "featureflag.manage";
 
 export interface UserWithRoles {
   id: string;
@@ -269,6 +271,7 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
   "superadmin.analytics.view": { roles: ["SUPER_ADMIN"] },
   "superadmin.certificates.registry": { roles: ["SUPER_ADMIN"] },
   "superadmin.volunteer.oversight": { roles: ["SUPER_ADMIN"] },
+  "featureflag.manage": { roles: ["SUPER_ADMIN"] },
 };
 
 export interface AdminPage {
@@ -319,6 +322,7 @@ export const ADMIN_PAGES: AdminPage[] = [
   { href: "/dashboard/admin/advertising-plans", label: "Advertising Plans", actions: ["advertising.plan.manage"] },
   { href: "/dashboard/admin/advertising-purchases", label: "Advertising Purchases", actions: ["advertising.purchase.approve"] },
   { href: "/dashboard/admin/settings", label: "Settings", actions: ["admin.audit.view"] },
+  { href: "/dashboard/admin/feature-flags", label: "Feature Flags", actions: ["featureflag.manage"] },
   { href: "/dashboard/admin/enrollments", label: "Enrollments", actions: ["admin.users.manage"] },
   { href: "/dashboard/admin/reported-reviews", label: "Reported Peer Reviews", actions: ["review.report.resolve"] },
 ];

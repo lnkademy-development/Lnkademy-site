@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
   getAffiliateAttributionCookie,
+  getAffiliateProgramEnabled,
   recordAffiliateClick,
   setAffiliateCookie,
   upsertAffiliateTrackingPending,
@@ -14,6 +15,10 @@ export async function GET(
   { params }: { params: Promise<{ code: string }> },
 ) {
   const { code } = await params;
+
+  if (!(await getAffiliateProgramEnabled())) {
+    return NextResponse.redirect(new URL("/", req.url));
+  }
 
   const profile = await db.affiliateProfile.findUnique({
     where: { referralCode: code },
@@ -29,12 +34,12 @@ export async function GET(
     await setAffiliateCookie(profile.id);
   }
 
-  recordAffiliateClick(profile.id).catch(() => {});
+  await recordAffiliateClick(profile.id);
 
   // Authenticated visitors get a server-side PENDING attribution row immediately.
   const session = await auth.api.getSession({ headers: await headers() });
   if (session?.user?.id && session.user.id !== profile.userId) {
-    upsertAffiliateTrackingPending(profile.id, session.user.id).catch(() => {});
+    await upsertAffiliateTrackingPending(profile.id, session.user.id);
   }
 
   return NextResponse.redirect(new URL("/", req.url));

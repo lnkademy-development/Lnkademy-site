@@ -25,6 +25,7 @@ import { approvePayoutRequest, rejectPayoutRequest } from "@/actions/payout";
 import { publishCourse } from "@/actions/course";
 import { publishDiploma } from "@/actions/diploma";
 import { reviewInstructorApplication } from "@/actions/instructor";
+import { reviewAffiliateApplication } from "@/actions/affiliate";
 
 const TYPE_LABELS: Record<string, string> = {
   TOP_UP: "Top-Up Request",
@@ -32,6 +33,7 @@ const TYPE_LABELS: Record<string, string> = {
   COURSE_REVIEW: "Course Review",
   DIPLOMA_REVIEW: "Diploma Review",
   INSTRUCTOR_APPLICATION: "Instructor Application",
+  AFFILIATE_APPLICATION: "Affiliate Application",
   PROMO_PURCHASE: "Promo Purchase",
   ADVERTISING_PURCHASE: "Advertising Purchase",
 };
@@ -42,6 +44,7 @@ const TYPE_COLORS: Record<string, string> = {
   COURSE_REVIEW: "bg-purple-50 border-purple-200 text-purple-800",
   DIPLOMA_REVIEW: "bg-amber-50 border-amber-200 text-amber-800",
   INSTRUCTOR_APPLICATION: "bg-orange-50 border-orange-200 text-orange-800",
+  AFFILIATE_APPLICATION: "bg-teal-50 border-teal-200 text-teal-800",
   PROMO_PURCHASE: "bg-pink-50 border-pink-200 text-pink-800",
   ADVERTISING_PURCHASE: "bg-indigo-50 border-indigo-200 text-indigo-800",
 };
@@ -331,6 +334,48 @@ function InstructorApplicationDetail({ data }: { data: Extract<QueueItemDetail, 
   );
 }
 
+function AffiliateApplicationDetail({ data }: { data: Extract<QueueItemDetail, { type: "AFFILIATE_APPLICATION" }> }) {
+  const app = data.application as Record<string, unknown>;
+  const user = app.user as Record<string, unknown>;
+  const payload = (typeof app.payload === "object" && app.payload !== null ? app.payload : {}) as Record<string, unknown>;
+  const profile = data.existingProfile as Record<string, unknown> | null;
+  return (
+    <div className="space-y-6">
+      <div className="bg-surface border border-border rounded-xl p-6">
+        <h3 className="font-bold text-text mb-4 flex items-center gap-2">
+          <FileText className="w-5 h-5 text-teal-600" /> Application
+        </h3>
+        <div className="space-y-0">
+          <InfoRow label="Applicant" value={String(user.name)} />
+          <InfoRow label="Email" value={String(user.email)} />
+          <InfoRow label="User ID" value={<span className="font-mono text-xs">{String(user.id)}</span>} />
+          <InfoRow label="Status" value={<span className="px-2 py-0.5 rounded-full text-xs bg-yellow-100 text-yellow-700">{String(app.status)}</span>} />
+          <InfoRow label="Submitted" value={new Date(String(app.createdAt)).toLocaleString()} />
+        </div>
+      </div>
+
+      <div className="bg-surface border border-border rounded-xl p-6">
+        <h3 className="font-bold text-text mb-4">Motivation</h3>
+        <div className="text-sm text-text bg-surface-muted rounded-lg p-3 max-h-48 overflow-y-auto whitespace-pre-wrap">
+          {String(payload.motivation || "—")}
+        </div>
+      </div>
+
+      {profile && (
+        <div className="bg-surface border border-border rounded-xl p-6">
+          <h3 className="font-bold text-text mb-4">Existing Affiliate Profile</h3>
+          <div className="space-y-0">
+            <InfoRow label="Referral Code" value={<span className="font-mono text-xs">{String(profile.referralCode || "—")}</span>} />
+            <InfoRow label="Clicks" value={String(profile.clicks ?? 0)} />
+            <InfoRow label="Total Referrals" value={String(profile.totalReferrals ?? 0)} />
+            <InfoRow label="Total Commission" value={`${Number(profile.totalCommission ?? 0).toLocaleString()} EGP`} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PromoPurchaseDetail({
   data,
   editedCode,
@@ -581,6 +626,7 @@ export default function QueueItemDetailPage({
         case "COURSE_REVIEW": await publishCourse({ courseId: id }); break;
         case "DIPLOMA_REVIEW": await publishDiploma({ diplomaId: id }); break;
         case "INSTRUCTOR_APPLICATION": await reviewInstructorApplication({ applicationId: id, decision: "APPROVED" }); break;
+        case "AFFILIATE_APPLICATION": await reviewAffiliateApplication({ applicationId: id, decision: "APPROVED" }); break;
         case "PROMO_PURCHASE": await approvePromoPurchase({ promoPurchaseId: id, editedCode: editedCode || undefined }); break;
         case "ADVERTISING_PURCHASE": await approveAdvertisingPurchase({ advertisingPurchaseId: id }); break;
       }
@@ -598,6 +644,7 @@ export default function QueueItemDetailPage({
         case "TOP_UP": await rejectTopUpRequest({ topUpRequestId: id, reason: rejectReason || "Rejected by admin" }); break;
         case "PAYOUT": await rejectPayoutRequest({ payoutRequestId: id, reason: rejectReason || "Rejected by admin" }); break;
         case "INSTRUCTOR_APPLICATION": await reviewInstructorApplication({ applicationId: id, decision: "REJECTED", rejectionReason: rejectReason || undefined }); break;
+        case "AFFILIATE_APPLICATION": await reviewAffiliateApplication({ applicationId: id, decision: "REJECTED", rejectionReason: rejectReason || undefined }); break;
         case "PROMO_PURCHASE": await rejectPromoPurchase({ promoPurchaseId: id, reason: rejectReason || "Rejected by admin" }); break;
         case "ADVERTISING_PURCHASE": await rejectAdvertisingPurchase({ advertisingPurchaseId: id, reason: rejectReason || "Rejected by admin" }); break;
       }
@@ -675,7 +722,7 @@ export default function QueueItemDetailPage({
                   className="flex items-center gap-1.5 px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700 disabled:opacity-50 transition-colors"
                 >
                   {processing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                  {type === "INSTRUCTOR_APPLICATION" ? "Approve Application" : type === "PROMO_PURCHASE" ? "Approve Purchase" : type === "ADVERTISING_PURCHASE" ? "Approve & Activate" : "Approve"}
+                  {type === "INSTRUCTOR_APPLICATION" || type === "AFFILIATE_APPLICATION" ? "Approve Application" : type === "PROMO_PURCHASE" ? "Approve Purchase" : type === "ADVERTISING_PURCHASE" ? "Approve & Activate" : "Approve"}
                 </button>
                 <button
                   onClick={() => setRejecting(true)}
@@ -729,6 +776,7 @@ export default function QueueItemDetailPage({
       {data?.type === "COURSE_REVIEW" && <CourseReviewDetail data={data} />}
       {data?.type === "DIPLOMA_REVIEW" && <DiplomaReviewDetail data={data} />}
       {data?.type === "INSTRUCTOR_APPLICATION" && <InstructorApplicationDetail data={data} />}
+      {data?.type === "AFFILIATE_APPLICATION" && <AffiliateApplicationDetail data={data} />}
       {data?.type === "PROMO_PURCHASE" && <PromoPurchaseDetail data={data} editedCode={editedCode} onEditedCodeChange={setEditedCode} />}
       {data?.type === "ADVERTISING_PURCHASE" && <AdvertisingPurchaseDetail data={data} />}
     </div>

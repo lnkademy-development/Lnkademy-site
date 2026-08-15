@@ -4,13 +4,19 @@ import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
-import { createWalletEntry, settleCourseCommissionInTx } from "@/lib/services/wallet";
+import { settleCourseCommissionInTx } from "@/lib/services/wallet";
 import { resolveTransactionCommission } from "@/lib/services/commission";
 import { getReferralInstructorId, clearReferralCookie } from "@/lib/services/referral";
+import {
+  clearAffiliateCookie,
+  creditAffiliateCommission,
+  resolveAffiliateAttribution,
+} from "@/lib/services/affiliate";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { recomputeInstructorBadges } from "@/lib/services/badges";
 import { getNumberSetting } from "@/lib/services/settings";
+import { isFeatureEnabled } from "@/lib/services/feature-flags";
 import { generateSlug } from "@/lib/slug";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { enqueueRecommendationRecompute } from "@/lib/queue";
@@ -365,6 +371,7 @@ export async function unpublishDiploma(input: { diplomaId: string; reason?: stri
 // ─── Public: Read Actions ──────────────────────────────
 
 export async function getDiplomaBySlug(slug: string) {
+  if (!(await isFeatureEnabled("diplomas"))) return null;
   const diploma = await db.diploma.findUnique({
     where: { slug },
     include: {
@@ -513,6 +520,7 @@ export async function isEnrolledInDiploma(diplomaId: string): Promise<boolean> {
 
 // ─── Catalog: PUBLISHED diplomas with component summary ───
 export async function getCatalogDiplomas(options: { search?: string; limit?: number } = {}) {
+  if (!(await isFeatureEnabled("diplomas"))) return [];
   const { search, limit = 12 } = options;
 
   const where: Prisma.DiplomaWhereInput = { status: "PUBLISHED" };
@@ -594,6 +602,7 @@ export async function getCatalogDiplomas(options: { search?: string; limit?: num
 
 // ─── Course-page integration: PUBLISHED diplomas containing a course ───
 export async function getCourseDiplomas(courseId: string) {
+  if (!(await isFeatureEnabled("diplomas"))) return [];
   const diplomas = await db.diplomaCourse.findMany({
     where: {
       courseId,
@@ -643,6 +652,9 @@ function calculateDiscount(price: number, discountType: string, discountValue: n
 }
 
 export async function purchaseDiploma(input: { diplomaId: string; promoCode?: string; referralCode?: string }) {
+  if (!(await isFeatureEnabled("diplomas"))) {
+    throw new Error("CONFLICT: Diplomas are currently disabled.");
+  }
   const { userId } = await requireStudentSession();
   const parsed = purchaseDiplomaSchema.parse(input);
 
@@ -732,30 +744,19 @@ export async function purchaseDiploma(input: { diplomaId: string; promoCode?: st
     .reduce((sum, c) => sum + c.price, 0);
   let finalPrice = Math.max(0, diplomaPrice - ownedCredit);
 
-  // ─── Resolve referral (affiliate profile or instructor cookie) ────
-  let affiliateProfile: { id: string; userId: string } | null = null;
-  let isReferral = false;
+  // ─── Resolve affiliate attribution (cookie or manual code) ────
+  const affiliateAttribution = await resolveAffiliateAttribution(userId, parsed.referralCode);
+
+  // ─── Instructor referral cookie — independent of affiliate attribution ───
   let referringInstructorId: string | null = null;
+  let isReferral = false;
   let shouldClearReferralCookie = false;
 
-  if (parsed.referralCode) {
-    const profile = await db.affiliateProfile.findUnique({
-      where: { referralCode: parsed.referralCode },
-      select: { id: true, userId: true },
-    });
-    if (profile) {
-      affiliateProfile = profile;
-      isReferral = true;
-    }
-  }
-
-  if (!affiliateProfile) {
-    const cookieInstructorId = await getReferralInstructorId();
-    if (cookieInstructorId && cookieInstructorId === diploma.instructorId) {
-      referringInstructorId = cookieInstructorId;
-      isReferral = true;
-      shouldClearReferralCookie = true;
-    }
+  const cookieInstructorId = await getReferralInstructorId();
+  if (cookieInstructorId && cookieInstructorId === diploma.instructorId) {
+    referringInstructorId = cookieInstructorId;
+    isReferral = true;
+    shouldClearReferralCookie = true;
   }
 
   // ─── Promo code (global promos only — course-scoped codes can't span a diploma) ───
@@ -764,6 +765,9 @@ export async function purchaseDiploma(input: { diplomaId: string; promoCode?: st
   let chargedPrice = finalPrice;
 
   if (parsed.promoCode) {
+    if (!(await isFeatureEnabled("promo_codes"))) {
+      throw new Error("CONFLICT: Promo codes are currently disabled");
+    }
     const promoCode = await db.promoCode.findUnique({ where: { code: parsed.promoCode } });
     if (!promoCode) throw new Error("NOT_FOUND: Promo code not found");
     if (!promoCode.isActive) throw new Error("CONFLICT: Promo code is inactive");
@@ -925,53 +929,28 @@ export async function purchaseDiploma(input: { diplomaId: string; promoCode?: st
     });
   }
 
-  // ─── Affiliate commission (if referred) ─────────────────
-  if (affiliateProfile && chargedPrice > 0) {
-    const referralAffiliatePercent = await getNumberSetting("referral_affiliate_percent", 5);
-    const affiliateAmount = Math.round(chargedPrice * (referralAffiliatePercent / 100));
-    if (affiliateAmount > 0) {
-      const affiliateWallet = await db.wallet.findUnique({
-        where: { userId: affiliateProfile.userId },
-      });
-      if (affiliateWallet) {
-        await createWalletEntry({
-          walletId: affiliateWallet.id,
-          amount: affiliateAmount,
-          type: "AFFILIATE_COMMISSION",
-          description: `Commission from referred diploma enrollment in: ${diplomaTitle}`,
-          referenceType: "Diploma",
-          referenceId: diploma.id,
-          createdByUserId: userId,
-          reason: `Affiliate commission: ${referralAffiliatePercent}% of ${chargedPrice} EGP`,
-        });
-      }
+  // ─── Affiliate commission (one-time; window + closure enforced) ─────
+  if (affiliateAttribution && chargedPrice > 0) {
+    const credit = await creditAffiliateCommission({
+      affiliateProfileId: affiliateAttribution.affiliateId,
+      affiliateUserId: affiliateAttribution.affiliateUserId,
+      referredUserId: userId,
+      courseId: null,
+      courseTitle: `diploma: ${diplomaTitle}`,
+      enrollmentId: result.enrollments[0].id,
+      finalPrice: chargedPrice,
+      referenceType: "Diploma",
+    });
 
-      await db.referralTracking.create({
-        data: {
-          affiliateId: affiliateProfile.id,
-          referredUserId: userId,
-          courseId: null,
-          enrollmentId: result.enrollments[0].id,
-          commissionAmount: affiliateAmount,
-          status: "PAID",
-        },
-      });
-
-      await db.affiliateProfile.update({
-        where: { id: affiliateProfile.id },
-        data: {
-          totalReferrals: { increment: 1 },
-          totalCommission: { increment: affiliateAmount },
-        },
-      });
-
+    if (credit.credited && credit.amount > 0) {
       await createNotification({
-        userId: affiliateProfile.userId,
+        userId: affiliateAttribution.affiliateUserId,
         type: "affiliate_commission",
         title: "Commission Earned",
-        body: `You earned ${affiliateAmount} EGP commission from a referred diploma enrollment in "${diplomaTitle}".`,
-        link: "/dashboard/wallet",
+        body: `You earned ${credit.amount} EGP commission from a referred diploma enrollment in "${diplomaTitle}".`,
+        link: "/dashboard/affiliate",
       });
+      clearAffiliateCookie().catch(console.error);
     }
   }
 
@@ -1058,6 +1037,9 @@ export async function getDiplomaReviewRollup(diplomaId: string) {
 // ─── Purchase context for the diploma detail page (owned-component credit) ───
 
 export async function getDiplomaPurchaseContext(diplomaId: string) {
+  if (!(await isFeatureEnabled("diplomas"))) {
+    return { ownedComponentCount: 0, ownedCredit: 0, alreadyEnrolled: false };
+  }
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) {
     return { ownedComponentCount: 0, ownedCredit: 0, alreadyEnrolled: false };

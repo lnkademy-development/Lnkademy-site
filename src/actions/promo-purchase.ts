@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { hasRole, getUserWithRoles } from "@/lib/authorization";
 import { createNotification } from "@/lib/services/notification";
 import { createAuditLog } from "@/lib/services/audit";
+import { isFeatureEnabled } from "@/lib/services/feature-flags";
 import { calculatePromoPackagePrice, getActiveValidityTiers } from "@/lib/services/promo-pricing";
 import {
   purchasePromoCodeSchema,
@@ -62,6 +63,9 @@ export async function calculatePromoPrice(input: {
 }
 
 export async function createPromoPurchaseRequest(input: PurchasePromoCodeInput) {
+  if (!(await isFeatureEnabled("promo_codes"))) {
+    throw new Error("CONFLICT: Promo code packages are currently disabled");
+  }
   const { userId } = await requireInstructorSession();
   const parsed = purchasePromoCodeSchema.parse(input);
   await assertInstructorCourseOwner(parsed.courseId, userId);
