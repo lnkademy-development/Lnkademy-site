@@ -19,6 +19,8 @@ export const updateDiplomaSchema = z.object({
   pricingPolicy: z.enum(["BUNDLE_ONLY", "BUNDLE_OR_SEPARATE"]).optional(),
   courseIds: z.array(z.string().min(1)).min(1, "A diploma requires at least one course").max(20).optional(),
   certificateAvailable: z.boolean().optional(),
+  certificateIncludeInstructorLogo: z.boolean().optional(),
+  certificateLogoKey: z.string().min(1).max(512).nullable().optional(),
 });
 
 export const diplomaIdSchema = z.object({

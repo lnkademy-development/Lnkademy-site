@@ -12,6 +12,7 @@ import {
   generateVerificationCode,
   certificateVerifyUrl,
 } from "@/lib/certificates/templates";
+import { resolveStorageLogoDataUrl } from "@/lib/certificates/logos";
 
 function isPrismaUniqueViolation(err: unknown): boolean {
   return typeof err === "object" && err !== null && (err as { code?: string }).code === "P2002";
@@ -42,6 +43,8 @@ export async function tryIssueDiplomaCertificate(
       status: true,
       instructor: { select: { name: true } },
       courses: { select: { courseId: true } },
+      certificateLogoKey: true,
+      certificateIncludeInstructorLogo: true,
     },
   });
   if (!diploma) return { issued: false, certificateId: null };
@@ -70,6 +73,10 @@ export async function tryIssueDiplomaCertificate(
 
   const template = await resolveCertificateTemplate("DIPLOMA");
   const verificationCode = generateVerificationCode();
+  const instructorLogoDataUrl =
+    diploma.certificateIncludeInstructorLogo && diploma.certificateLogoKey
+      ? await resolveStorageLogoDataUrl(diploma.certificateLogoKey)
+      : null;
 
   let certificate: { id: string; verificationCode: string; issuedAt: Date };
   try {
@@ -98,6 +105,7 @@ export async function tryIssueDiplomaCertificate(
   const pdfBuffer = certificatePdfBuffer(template, {
     recipientName: recipient.name,
     mainLine: diploma.title,
+    instructorLogoDataUrl,
     details: [
       { label: "Diploma", value: diploma.title },
       { label: "Instructor", value: diploma.instructor.name },

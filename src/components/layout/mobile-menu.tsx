@@ -11,9 +11,11 @@ import {
   LayoutDashboard,
   User,
   CircleUser,
+  Award,
 } from "lucide-react";
 import { getCategories } from "@/actions/category";
 import { getExploreConfig } from "@/actions/nav-config";
+import { getFeatureFlagStatus } from "@/actions/feature-flags";
 import type { ExploreConfig } from "@/lib/validations/nav-config";
 
 interface MegaCategory {
@@ -44,12 +46,16 @@ export function MobileMenu({
   const [categories, setCategories] = useState<MegaCategory[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [exploreConfig, setExploreConfig] = useState<ExploreConfig | null>(null);
+  const [diplomasEnabled, setDiplomasEnabled] = useState(true);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     getExploreConfig()
       .then(setExploreConfig)
+      .catch(() => {});
+    getFeatureFlagStatus("diplomas")
+      .then(setDiplomasEnabled)
       .catch(() => {});
   }, []);
 
@@ -193,6 +199,17 @@ export function MobileMenu({
             >
               <Compass className="w-4 h-4 text-text-muted" />
               {t("allCourses")}
+            </Link>
+          )}
+
+          {diplomasEnabled && (
+            <Link
+              href="/diplomas"
+              onClick={onClose}
+              className="flex items-center gap-2 px-4 py-3 text-sm font-medium text-text hover:bg-surface-muted transition-colors"
+            >
+              <Award className="w-4 h-4 text-text-muted" />
+              {t("diplomas")}
             </Link>
           )}
 

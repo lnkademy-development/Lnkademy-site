@@ -2,6 +2,37 @@
 
 ---
 
+## 2026-08-15 (Diplomas dedicated section — a real `/diplomas` browse page with query-level exclusion from `/courses`; Certificate Logo System — Super-Admin LNKADEMY platform logo + per-course/diploma instructor logo opt-in)
+
+### Phase
+Two user-facing parts of the "Diplomas" prompt + the certificate branding extension.
+
+**Part A — dedicated Diplomas section.** Diplomas now get their own public browse page at `/diplomas` (previously only reachable via `/courses` rails and a detail page). It has its own data source — `getCatalogDiplomas` extended with `search`, `category` (derived from component courses via the `DiplomaCourse` join + existing `Category` slugs — no schema change), `instructor`/`instructorId`, six sort modes (newest / popular / rating / price-low / price-high / title), and pagination — plus `getDiplomaInstructors()` for the dropdown. The new client filter UI mirrors the `/courses` catalog patterns. Critically, `/courses` is de-coupled from diplomas at the **query level**: `getCatalogCourses` only ever queries `db.course`, and the old diploma rail was removed from both `/courses/page.tsx` and `catalog-client.tsx`. Nav linkage added (explore mega-menu + mobile menu, both `diplomas` flag-aware) and the diploma detail breadcrumb now points at `/diplomas`. Exclusion is provable without any UI: `scripts/peer-verification/diploma-catalog-verify.mts` runs the exact same filters directly against `db.diploma` vs `getCatalogCourses` and shows zero leakage.
+
+**Part B — Certificate Logo System.** Two layers of certificate branding. (1) A Super-Admin-managed **LNKADEMY platform logo**: stored as a global `PlatformSetting` (`certificate_platform_logo` storage key), uploaded/removed from a panel on the admin certificate-templates page (`/api/certificate-logo/platform` gated by `featureflag.manage`), and attached to *every* certificate type (course / volunteer / program / diploma) by `resolveCertificateTemplate`; `buildCertificatePdf` renders it **top-center** and shifts the organization header down to keep the layout balanced. (2) A one-time per-course/diploma **instructor logo opt-in**: the instructor (or admin) uploads their own logo via `/api/certificate-logo/instructor` (ownership-checked, stored through the existing storage abstraction at `certificates/logos/instructors/<userId>/<scope>/<scopeId><ext>`), and the `certificateIncludeInstructorLogo` flag + `certificateLogoKey` live on the `Course`/`Diploma` row. At issuance, `issueCertificate` and `tryIssueDiplomaCertificate` resolve the instructor logo (only when both flag and key are present — otherwise the default platform-only template is used) and `buildCertificatePdf` renders it **top-right**, inside the border frame, aspect-preserving, max ~20mm wide. Brand-safety bounds are enforced in the renderer (max box + aspect ratio), not in the file.
+
+### Type
+New feature + Prisma migration `20260815151047_add_certificate_logo_fields` (2 ALTERs: `Course` + `Diploma` gain `certificateIncludeInstructorLogo BOOLEAN NOT NULL DEFAULT false` and `certificateLogoKey TEXT?`). New public page, new API routes, new components, extended actions/validations, i18n (en+ar).
+
+### Breaking Changes
+- None. The `/courses` page loses the diploma rail (diplomas are now on their own page); old unused `diploma.catalogTitle`/`catalogSubtitle` i18n keys remain for parity. Certificate PDFs render slightly taller when the platform logo is set (org header shifts down).
+
+### Key Changes
+- **Part A** — `src/actions/diploma.ts`: `getCatalogDiplomas` filters + `sortDiplomas` + `getDiplomaInstructors`. New `src/app/[locale]/(public)/diplomas/page.tsx` + `src/components/diplomas/diploma-catalog-client.tsx`. `/courses` page + `catalog-client.tsx` de-coupled. Nav: `explore-mega-menu.tsx` + `mobile-menu.tsx` (`diplomas` flag-aware). Diploma detail breadcrumb → `/diplomas`. New `scripts/peer-verification/diploma-catalog-verify.mts`.
+- **Part B** — `src/lib/certificates/logos.ts` (platform-setting helpers + storage/dataURL resolve + extension/size allowlist). `/api/certificate-logo/platform` (GET/POST/DELETE, Super-Admin). `/api/certificate-logo/instructor` (POST, ownership-checked). `PlatformLogoManager` + `InstructorLogoField` components. `Course`/`Diploma` forms (course edit-details + diploma edit) wired. `updateCourseSchema`/`updateDiplomaSchema` + actions accept the new fields. `resolveCertificateTemplate` + `buildCertificatePdf` + `certificatePdfBuffer` logo rendering. `issueCertificate` + `tryIssueDiplomaCertificate` resolve instructor logo. New `scripts/peer-verification/certificate-logos-verify.mts`.
+- **Docs** — TODO.md, PROJECT_MAP.md Phase 6h, ARCHITECTURE_PLAN.md Addendum §32, PRODUCTION_READINESS.md Round 8g.
+
+### Files
+New: `src/app/[locale]/(public)/diplomas/page.tsx`, `src/components/diplomas/diploma-catalog-client.tsx`, `src/components/certificates/instructor-logo-field.tsx`, `src/components/certificates/platform-logo-manager.tsx`, `src/lib/certificates/logos.ts`, `src/app/api/certificate-logo/platform/route.ts`, `src/app/api/certificate-logo/instructor/route.ts`, migration `20260815151047_add_certificate_logo_fields/`, `scripts/peer-verification/diploma-catalog-verify.mts`, `scripts/peer-verification/certificate-logos-verify.mts`. Modified: `prisma/schema.prisma`, `src/actions/{diploma,course,certificate,diploma-certificates}.ts`, `src/lib/validations/{course,diploma}.ts`, `src/lib/certificates/{templates,pdf}.ts`, `src/app/[locale]/(public)/courses/page.tsx`, `src/components/courses/catalog-client.tsx`, `src/app/[locale]/(public)/diplomas/[slug]/page.tsx`, `src/components/layout/{explore-mega-menu,mobile-menu}.tsx`, `src/components/certificates/template-form.tsx` (unchanged contract), `src/app/[locale]/(dashboard)/dashboard/admin/certificate-templates/page.tsx`, course edit-details + diploma edit pages, `messages/{en,ar}/common.json`.
+
+### Verification
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (routes incl. `/locale/diplomas`, `/api/certificate-logo/instructor`, `/api/certificate-logo/platform`).
+- `scripts/peer-verification/diploma-catalog-verify.mts`: ALL 2 published diplomas checked — zero leakage into `/courses` (structural + search + category + direct-query bypass), all new `/diplomas` filters pass.
+- `scripts/peer-verification/certificate-logos-verify.mts`: ALL GREEN — opted-in PDF (platform + instructor logos) 5511 bytes, default no-logo PDF 4879 bytes, all 4 certificate types inherit the platform logo via the live storage→dataURL path, absent key → no instructor logo (default template). Platform setting restored to its original value after the test.
+- **Bonus fix (pre-existing)**: `/en/diplomas/[slug]` 500 (`TypeError: Cannot read properties of null (reading 'useRef')` — better-auth `useSession` running during SSR). Fixed by rendering `DiplomaBuyCard` through a `next/dynamic({ ssr: false })` wrapper `diploma-buy-card-client.tsx`, the same pattern already proven by `enroll-button-client.tsx`. Live check: `/en/diplomas/java-backend-diploma` 307→**200**, `/ar/...` **200**.
+
+---
+
 ## 2026-08-15 (Unified Payout Flow — instructors + affiliates share one withdraw flow with admin-visible earning source; Super-Admin Feature Flag Registry replaces ad-hoc boolean toggles)
 
 ### Phase

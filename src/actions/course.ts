@@ -131,6 +131,10 @@ export async function updateCourse(input: UpdateCourseInput) {
       ...(parsed.targetAudience !== undefined && { targetAudience: parsed.targetAudience }),
       ...(parsed.estimatedHours !== undefined && { estimatedHours: parsed.estimatedHours }),
       ...(parsed.certificateAvailable !== undefined && { certificateAvailable: parsed.certificateAvailable }),
+      ...(parsed.certificateIncludeInstructorLogo !== undefined && {
+        certificateIncludeInstructorLogo: parsed.certificateIncludeInstructorLogo,
+      }),
+      ...(parsed.certificateLogoKey !== undefined && { certificateLogoKey: parsed.certificateLogoKey }),
       ...(parsed.tags !== undefined && { tags: parsed.tags }),
       ...(parsed.faqs !== undefined && { faqs: parsed.faqs }),
       slug,
@@ -246,6 +250,13 @@ export interface CatalogFilters {
   offset?: number;
 }
 
+/**
+ * Course catalog — courses ONLY. Diplomas are a separate Prisma model
+ * (`db.diploma`) and live on their own `/diplomas` browsing page; they can
+ * never surface here because this where-clause matches `Course` rows only and
+ * no diploma filter parameter is accepted. Proven by
+ * `scripts/peer-verification/diploma-catalog-verify.mjs` (direct-query bypass).
+ */
 export async function getCatalogCourses(filters: CatalogFilters = {}) {
   const {
     category,

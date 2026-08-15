@@ -81,6 +81,8 @@
     "coursesCount": "{count, plural, one {# course} other {# courses}}",
     "discoverCourses": "Discover courses from expert instructors",
     "viewAllCourses": "View All Courses",
+    "diplomas": "Diplomas",
+    "viewAllDiplomas": "Browse Diplomas",
     "getStarted": "Get Started",
     "loading": "Loading...",
     "allCourses": "All Courses",
@@ -603,6 +605,24 @@
     "bundleSavesHint": "Buy the bundle to get everything in one place — certificate included.",
     "catalogTitle": "Diplomas",
     "catalogSubtitle": "Complete programs bundling multiple courses into one journey.",
+    "catalog": {
+      "title": "Diplomas",
+      "subtitle": "Complete programs bundling multiple courses into one journey.",
+      "searchPlaceholder": "Search diplomas",
+      "allInstructors": "All instructors",
+      "resultsCount": "{count} diplomas",
+      "noResults": "No diplomas found",
+      "noResultsHint": "Try adjusting your search or filters.",
+      "sortNewest": "Newest",
+      "sortPopular": "Most popular",
+      "sortRating": "Highest rated",
+      "sortPriceLow": "Price: Low to High",
+      "sortPriceHigh": "Price: High to Low",
+      "sortTitle": "Alphabetical",
+      "previous": "Previous",
+      "next": "Next",
+      "pageInfo": "Page {current} of {total}"
+    },
     "detail": {
       "tabs": {
         "courses": "Courses"

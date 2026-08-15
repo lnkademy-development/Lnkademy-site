@@ -1,6 +1,7 @@
 import { randomBytes } from "crypto";
 import { db } from "@/lib/db";
 import { getStringSetting } from "@/lib/services/settings";
+import { getPlatformLogoDataUrl } from "@/lib/certificates/logos";
 import type { CertificateTemplateLike } from "@/lib/certificates/pdf";
 
 export type CertificateType = "COURSE" | "VOLUNTEER" | "HUB" | "DIPLOMA";
@@ -57,18 +58,21 @@ export async function getOrganizationName(): Promise<string> {
 /**
  * Resolves the active template for a certificate type. Prefers the flagged
  * default template for the type, otherwise any active template. Falls back to
- * a built-in design when no admin template exists yet.
+ * a built-in design when no admin template exists yet. Always attaches the
+ * Super-Admin-managed LNKADEMY platform logo as the base branding.
  */
 export async function resolveCertificateTemplate(
   type: CertificateType,
   templateId?: string | null,
 ): Promise<CertificateTemplateLike> {
+  const logoDataUrl = await getPlatformLogoDataUrl();
+
   if (templateId) {
-    const template = await db.certificateTemplate.findUnique({
+    const record = await db.certificateTemplate.findUnique({
       where: { id: templateId },
     });
-    if (template) {
-      return templateToLike(template);
+    if (record) {
+      return { ...templateToLike(record), logoDataUrl };
     }
   }
 
@@ -78,12 +82,13 @@ export async function resolveCertificateTemplate(
     take: 1,
   });
   if (active[0]) {
-    return templateToLike(active[0]);
+    return { ...templateToLike(active[0]), logoDataUrl };
   }
 
   return {
     ...DEFAULT_CERTIFICATE_TEMPLATES[type],
     organizationName: await getOrganizationName(),
+    logoDataUrl,
   };
 }
 

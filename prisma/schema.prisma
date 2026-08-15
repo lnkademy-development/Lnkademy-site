@@ -547,6 +547,8 @@ model Course {
   targetAudience       String         @default("")
   estimatedHours       Int?
   certificateAvailable Boolean        @default(true)
+  certificateIncludeInstructorLogo Boolean @default(false)
+  certificateLogoKey             String?
   tags                 String[]       @default([])
   faqs                 Json?
   createdAt            DateTime       @default(now())
@@ -592,6 +594,8 @@ model Diploma {
   status              DiplomaStatus          @default(DRAFT)
   publishedAt         DateTime?
   certificateAvailable Boolean               @default(true)
+  certificateIncludeInstructorLogo Boolean   @default(false)
+  certificateLogoKey             String?
   createdAt           DateTime               @default(now())
   updatedAt           DateTime               @updatedAt
 

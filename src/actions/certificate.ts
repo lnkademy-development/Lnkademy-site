@@ -14,6 +14,7 @@ import {
   resolveCertificateTemplate,
   certificateVerifyUrl,
 } from "@/lib/certificates/templates";
+import { resolveStorageLogoDataUrl } from "@/lib/certificates/logos";
 
 // ─── Helpers ───────────────────────────────────────────
 
@@ -61,6 +62,8 @@ export async function issueCertificate(input: {
       level: true,
       category: { select: { name: true } },
       instructor: { select: { name: true } },
+      certificateLogoKey: true,
+      certificateIncludeInstructorLogo: true,
     },
   });
   if (!course) throw new Error("NOT_FOUND: Course not found");
@@ -93,6 +96,10 @@ export async function issueCertificate(input: {
 
   const verificationCode = generateVerificationCode();
   const template = await resolveCertificateTemplate("COURSE");
+  const instructorLogoDataUrl =
+    course.certificateIncludeInstructorLogo && course.certificateLogoKey
+      ? await resolveStorageLogoDataUrl(course.certificateLogoKey)
+      : null;
 
   const certificate = await db.certificate.create({
     data: {
@@ -110,6 +117,7 @@ export async function issueCertificate(input: {
     {
       recipientName: recipient.name,
       mainLine: course.title,
+      instructorLogoDataUrl,
       details: [
         { label: "Instructor", value: course.instructor.name },
         { label: "Level", value: course.level ?? "" },

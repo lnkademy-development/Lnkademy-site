@@ -11,6 +11,7 @@ import {
   ToggleRight,
   Pencil,
 } from "lucide-react";
+import { PlatformLogoManager } from "@/components/certificates/platform-logo-manager";
 
 interface Template {
   id: string;
@@ -108,6 +109,8 @@ export default function AdminCertificateTemplatesPage() {
           <button onClick={() => setError(null)} className="ml-2 underline">dismiss</button>
         </div>
       )}
+
+      <PlatformLogoManager />
 
       {loading ? (
         <div className="flex items-center justify-center py-20">

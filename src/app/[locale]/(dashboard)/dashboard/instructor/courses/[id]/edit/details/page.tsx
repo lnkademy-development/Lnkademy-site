@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Loader2, Save, BookOpen } from "lucide-react";
 import { getCourseForInstructor, updateCourse, getCatalogCategories } from "@/actions/course";
+import InstructorLogoField from "@/components/certificates/instructor-logo-field";
 
 interface Category {
   id: string;
@@ -26,6 +27,8 @@ interface CourseData {
   targetAudience: string | null;
   estimatedHours: number | null;
   certificateAvailable: boolean;
+  certificateIncludeInstructorLogo: boolean;
+  certificateLogoKey: string | null;
   tags: string[];
   faqs: { question: string; answer: string }[] | null;
   category: { id: string; name: string };
@@ -58,6 +61,8 @@ export default function EditCourseDetailsPage({
   const [targetAudience, setTargetAudience] = useState("");
   const [estimatedHours, setEstimatedHours] = useState("");
   const [certificateAvailable, setCertificateAvailable] = useState(true);
+  const [certificateIncludeInstructorLogo, setCertificateIncludeInstructorLogo] = useState(false);
+  const [certificateLogoKey, setCertificateLogoKey] = useState<string | null>(null);
   const [tags, setTags] = useState("");
   const [faqs, setFaqs] = useState("");
 
@@ -83,6 +88,8 @@ export default function EditCourseDetailsPage({
       setTargetAudience(c.targetAudience || "");
       setEstimatedHours(c.estimatedHours ? String(c.estimatedHours) : "");
       setCertificateAvailable(c.certificateAvailable);
+      setCertificateIncludeInstructorLogo(c.certificateIncludeInstructorLogo);
+      setCertificateLogoKey(c.certificateLogoKey);
       setTags(c.tags.join(", "));
       setFaqs((c.faqs ?? []).map((f) => `${f.question} :: ${f.answer}`).join("\n"));
       setCategories(cats as Category[]);
@@ -117,6 +124,8 @@ export default function EditCourseDetailsPage({
         targetAudience: targetAudience || undefined,
         estimatedHours: estimatedHours ? parseInt(estimatedHours, 10) : undefined,
         certificateAvailable,
+        certificateIncludeInstructorLogo,
+        certificateLogoKey: certificateLogoKey ?? null,
         tags: tags.split(",").map((tag) => tag.trim()).filter(Boolean),
         faqs: faqs
           .split("\n")
@@ -351,6 +360,17 @@ export default function EditCourseDetailsPage({
           />
           Issue a certificate of completion
         </label>
+
+        {certificateAvailable && (
+          <InstructorLogoField
+            scope="course"
+            scopeId={id}
+            includeLogo={certificateIncludeInstructorLogo}
+            logoKey={certificateLogoKey}
+            onIncludeChange={setCertificateIncludeInstructorLogo}
+            onLogoKeyChange={setCertificateLogoKey}
+          />
+        )}
 
         <div>
           <label className="block text-sm font-medium text-text mb-1">FAQs (optional, one per line as "Question :: Answer")</label>

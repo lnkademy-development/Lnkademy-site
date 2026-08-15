@@ -220,6 +220,10 @@ export async function updateDiploma(input: UpdateDiplomaInput) {
         ...(parsed.price !== undefined && { price: parsed.price }),
         ...(parsed.pricingPolicy !== undefined && { pricingPolicy: parsed.pricingPolicy }),
         ...(parsed.certificateAvailable !== undefined && { certificateAvailable: parsed.certificateAvailable }),
+        ...(parsed.certificateIncludeInstructorLogo !== undefined && {
+          certificateIncludeInstructorLogo: parsed.certificateIncludeInstructorLogo,
+        }),
+        ...(parsed.certificateLogoKey !== undefined && { certificateLogoKey: parsed.certificateLogoKey }),
         slug,
       },
     });
@@ -519,9 +523,52 @@ export async function isEnrolledInDiploma(diplomaId: string): Promise<boolean> {
 }
 
 // ─── Catalog: PUBLISHED diplomas with component summary ───
-export async function getCatalogDiplomas(options: { search?: string; limit?: number } = {}) {
-  if (!(await isFeatureEnabled("diplomas"))) return [];
-  const { search, limit = 12 } = options;
+export interface DiplomaCatalogFilters {
+  search?: string;
+  /** Category slug — matches a diploma when any of its component courses is in the category. */
+  category?: string;
+  instructorId?: string;
+  /** Free-text instructor name/username search. */
+  instructor?: string;
+  sort?: "newest" | "popular" | "rating" | "price-low" | "price-high" | "title";
+  limit?: number;
+  offset?: number;
+}
+
+function sortDiplomas<T extends { publishedAt: Date | null; title: string; price: number | null; totalEnrolled: number; rollupRating: number }>(
+  items: T[],
+  sort: NonNullable<DiplomaCatalogFilters["sort"]>,
+) {
+  const sorted = [...items];
+  switch (sort) {
+    case "title":
+      sorted.sort((a, b) => a.title.localeCompare(b.title));
+      break;
+    case "price-low":
+      sorted.sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
+      break;
+    case "price-high":
+      sorted.sort((a, b) => (b.price ?? -Infinity) - (a.price ?? -Infinity));
+      break;
+    case "popular":
+      sorted.sort((a, b) => b.totalEnrolled - a.totalEnrolled);
+      break;
+    case "rating":
+      sorted.sort((a, b) => b.rollupRating - a.rollupRating);
+      break;
+    case "newest":
+    default:
+      sorted.sort((a, b) => (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0));
+      break;
+  }
+  return sorted;
+}
+
+export async function getCatalogDiplomas(options: DiplomaCatalogFilters = {}) {
+  if (!(await isFeatureEnabled("diplomas"))) {
+    return { diplomas: [], total: 0, limit: options.limit ?? 12, offset: options.offset ?? 0 };
+  }
+  const { search, category, instructorId, instructor, sort = "newest", limit = 12, offset = 0 } = options;
 
   const where: Prisma.DiplomaWhereInput = { status: "PUBLISHED" };
   if (search) {
@@ -530,11 +577,28 @@ export async function getCatalogDiplomas(options: { search?: string; limit?: num
       { description: { contains: search, mode: "insensitive" } },
     ];
   }
+  if (instructorId) {
+    where.instructorId = instructorId;
+  }
+  if (instructor) {
+    where.instructor = {
+      OR: [
+        { name: { contains: instructor, mode: "insensitive" } },
+        { username: { contains: instructor, mode: "insensitive" } },
+      ],
+    };
+  }
+  if (category) {
+    const cat = await db.category.findUnique({ where: { slug: category }, select: { id: true } });
+    if (!cat) {
+      return { diplomas: [], total: 0, limit, offset };
+    }
+    where.courses = { some: { course: { categoryId: cat.id } } };
+  }
 
   const diplomas = await db.diploma.findMany({
     where,
     orderBy: { publishedAt: "desc" },
-    take: limit,
     include: {
       instructor: {
         select: {
@@ -566,7 +630,7 @@ export async function getCatalogDiplomas(options: { search?: string; limit?: num
   const { getInstructorBadgePointsMap, titleKeyForPoints } = await import("@/lib/services/badges");
   const pointsMap = await getInstructorBadgePointsMap(instructorIds);
 
-  return diplomas.map((d) => {
+  const enriched = diplomas.map((d) => {
     const points = pointsMap.get(d.instructor.id) ?? 0;
     const componentCount = d.courses.length;
     const totalEnrolled = d.courses.reduce((sum, c) => sum + c.course.enrolledCount, 0);
@@ -598,6 +662,38 @@ export async function getCatalogDiplomas(options: { search?: string; limit?: num
       },
     };
   });
+
+  const sorted = sortDiplomas(enriched, sort);
+  const total = sorted.length;
+  const page = sorted.slice(offset, offset + limit);
+
+  return { diplomas: page, total, limit, offset };
+}
+
+// ─── Catalog: distinct instructors of PUBLISHED diplomas (filter dropdown) ───
+export async function getDiplomaInstructors() {
+  if (!(await isFeatureEnabled("diplomas"))) return [];
+  const instructors = await db.diploma.findMany({
+    where: { status: "PUBLISHED" },
+    distinct: ["instructorId"],
+    select: {
+      instructorId: true,
+      instructor: {
+        select: {
+          id: true,
+          name: true,
+          username: true,
+          instructorProfile: { select: { verified: true } },
+        },
+      },
+    },
+  });
+  return instructors.map((i) => ({
+    id: i.instructor.id,
+    name: i.instructor.name,
+    username: i.instructor.username,
+    verified: i.instructor.instructorProfile?.verified ?? false,
+  }));
 }
 
 // ─── Course-page integration: PUBLISHED diplomas containing a course ───

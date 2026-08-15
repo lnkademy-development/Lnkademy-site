@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { getCatalogCourses, getCatalogCategories } from "@/actions/course";
-import { getCatalogDiplomas } from "@/actions/diploma";
 import { CatalogClient } from "@/components/courses/catalog-client";
 
 export const metadata: Metadata = {
@@ -38,7 +37,7 @@ export default async function CatalogPage(props: CatalogPageProps) {
   const search = params.search;
   const sort = params.sort ?? "popular";
 
-  const [{ courses, total }, categories, diplomas] = await Promise.all([
+  const [{ courses, total }, categories] = await Promise.all([
     getCatalogCourses({
       category,
       level,
@@ -51,7 +50,6 @@ export default async function CatalogPage(props: CatalogPageProps) {
       limit: 50,
     }),
     getCatalogCategories(),
-    getCatalogDiplomas({ limit: 8 }),
   ]);
 
   const currentFilters: Record<string, string | undefined> = {
@@ -70,19 +68,6 @@ export default async function CatalogPage(props: CatalogPageProps) {
     price: c.price != null ? Number(c.price) : null,
   }));
 
-  const serializedDiplomas = diplomas.map((d) => ({
-    ...d,
-    publishedAt: d.publishedAt?.toISOString() ?? null,
-    instructor: {
-      id: d.instructor.id,
-      name: d.instructor.name,
-      username: d.instructor.username,
-      verified: d.instructor.verified,
-      badgePoints: d.instructor.badgePoints,
-      badgeTitleKey: d.instructor.badgeTitleKey,
-    },
-  }));
-
   return (
     <div className="min-h-screen bg-surface-alt">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -99,7 +84,6 @@ export default async function CatalogPage(props: CatalogPageProps) {
             total={total}
             categories={categories}
             currentFilters={currentFilters}
-            diplomas={serializedDiplomas}
           />
         </Suspense>
       </div>

@@ -17,6 +17,7 @@ import {
   submitDiplomaForReview,
 } from "@/actions/diploma";
 import { formatPrice } from "@/lib/format";
+import InstructorLogoField from "@/components/certificates/instructor-logo-field";
 
 interface PublishedCourse {
   id: string;
@@ -41,6 +42,9 @@ export default function EditDiplomaPage() {
   const [price, setPrice] = useState("");
   const [pricingPolicy, setPricingPolicy] = useState<"BUNDLE_OR_SEPARATE" | "BUNDLE_ONLY">("BUNDLE_OR_SEPARATE");
   const [status, setStatus] = useState("DRAFT");
+  const [certificateAvailable, setCertificateAvailable] = useState(true);
+  const [certificateIncludeInstructorLogo, setCertificateIncludeInstructorLogo] = useState(false);
+  const [certificateLogoKey, setCertificateLogoKey] = useState<string | null>(null);
   const [courses, setCourses] = useState<PublishedCourse[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
 
@@ -55,6 +59,9 @@ export default function EditDiplomaPage() {
         setPrice(diploma.price !== null && diploma.price !== 0 ? String(diploma.price) : "");
         setPricingPolicy(diploma.pricingPolicy);
         setStatus(diploma.status);
+        setCertificateAvailable(diploma.certificateAvailable);
+        setCertificateIncludeInstructorLogo(diploma.certificateIncludeInstructorLogo ?? false);
+        setCertificateLogoKey(diploma.certificateLogoKey ?? null);
         setSelected(diploma.courseIds);
         setCourses(allCourses as PublishedCourse[]);
       })
@@ -91,6 +98,9 @@ export default function EditDiplomaPage() {
         price: parsedPrice,
         pricingPolicy,
         courseIds: selected,
+        certificateAvailable,
+        certificateIncludeInstructorLogo,
+        certificateLogoKey: certificateLogoKey ?? null,
       });
       setSaved(true);
     } catch (e) {
@@ -111,6 +121,9 @@ export default function EditDiplomaPage() {
         price: parsedPrice,
         pricingPolicy,
         courseIds: selected,
+        certificateAvailable,
+        certificateIncludeInstructorLogo,
+        certificateLogoKey: certificateLogoKey ?? null,
       });
       await submitDiplomaForReview({ diplomaId: id });
       router.push("/dashboard/instructor/diplomas");
@@ -238,6 +251,28 @@ export default function EditDiplomaPage() {
             </select>
           </div>
         </div>
+
+        <label className="flex items-center gap-2 text-sm text-text cursor-pointer">
+          <input
+            type="checkbox"
+            checked={certificateAvailable}
+            onChange={(e) => setCertificateAvailable(e.target.checked)}
+            disabled={status !== "DRAFT"}
+            className="w-4 h-4 rounded border-border text-primary focus:ring-primary"
+          />
+          Issue a diploma certificate of completion
+        </label>
+
+        {status === "DRAFT" && certificateAvailable && (
+          <InstructorLogoField
+            scope="diploma"
+            scopeId={id}
+            includeLogo={certificateIncludeInstructorLogo}
+            logoKey={certificateLogoKey}
+            onIncludeChange={setCertificateIncludeInstructorLogo}
+            onLogoKeyChange={setCertificateLogoKey}
+          />
+        )}
 
         <div>
           <label className="block text-sm font-medium text-text mb-2">

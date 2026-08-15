@@ -6,10 +6,11 @@ import { useTranslations } from "next-intl";
 import {
   ChevronDown, Compass, TrendingUp, BookOpen, ArrowRight,
   Globe, Smartphone, BarChart3, Brain, Palette, Briefcase,
-  Megaphone, Shield, Server, Database, Sparkles, Star,
+  Megaphone, Shield, Server, Database, Sparkles, Star, Award,
 } from "lucide-react";
 import { getCategories } from "@/actions/category";
 import { getExploreConfig } from "@/actions/nav-config";
+import { getFeatureFlagStatus } from "@/actions/feature-flags";
 import type { ExploreConfig } from "@/lib/validations/nav-config";
 
 interface MegaCategory {
@@ -52,6 +53,7 @@ export function ExploreMegaMenu() {
   const [categories, setCategories] = useState<MegaCategory[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [exploreConfig, setExploreConfig] = useState<ExploreConfig | null>(null);
+  const [diplomasEnabled, setDiplomasEnabled] = useState(true);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -59,6 +61,9 @@ export function ExploreMegaMenu() {
   useEffect(() => {
     getExploreConfig()
       .then(setExploreConfig)
+      .catch(() => {});
+    getFeatureFlagStatus("diplomas")
+      .then(setDiplomasEnabled)
       .catch(() => {});
   }, []);
 
@@ -258,16 +263,29 @@ export function ExploreMegaMenu() {
               <Star className="w-3.5 h-3.5" />
               <span>{t("discoverCourses")}</span>
             </div>
-            <Link
-              href="/courses"
-              role="menuitem"
-              onClick={() => setOpen(false)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-dark transition-colors"
-            >
-              <BookOpen className="w-4 h-4" />
-              {t("viewAllCourses")}
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
+            <div className="flex items-center gap-3">
+              {diplomasEnabled && (
+                <Link
+                  href="/diplomas"
+                  role="menuitem"
+                  onClick={() => setOpen(false)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 border border-primary/30 text-primary rounded-lg text-sm font-medium hover:bg-primary/5 transition-colors"
+                >
+                  <Award className="w-4 h-4" />
+                  {t("viewAllDiplomas")}
+                </Link>
+              )}
+              <Link
+                href="/courses"
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-dark transition-colors"
+              >
+                <BookOpen className="w-4 h-4" />
+                {t("viewAllCourses")}
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           </div>
         </div>
       )}

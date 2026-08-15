@@ -56,6 +56,8 @@ export const updateCourseSchema = createCourseSchema.partial().extend({
   id: z.string().min(1),
   aiAssistantEnabled: z.boolean().optional(),
   communityEnabled: z.boolean().optional(),
+  certificateIncludeInstructorLogo: z.boolean().optional(),
+  certificateLogoKey: z.string().min(1).max(512).nullable().optional(),
 });
 
 export const createModuleSchema = z.object({

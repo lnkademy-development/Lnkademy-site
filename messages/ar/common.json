@@ -80,6 +80,8 @@
     "coursesCount": "{count, plural, one {# دورة} other {# دورات}}",
     "discoverCourses": "اكتشف دورات من مدربين خبراء",
     "viewAllCourses": "عرض جميع الدورات",
+    "diplomas": "الدبلومات",
+    "viewAllDiplomas": "تصفح الدبلومات",
     "getStarted": "ابدأ الآن",
     "loading": "جاري التحميل...",
     "allCourses": "جميع الدورات",
@@ -603,6 +605,24 @@
     "bundleSavesHint": "اشترِ الحزمة لتحصل على كل شيء في مكان واحد — الشهادة مشمولة.",
     "catalogTitle": "الدبلومات",
     "catalogSubtitle": "برامج متكاملة تجمع عدة دورات في رحلة واحدة.",
+    "catalog": {
+      "title": "الدبلومات",
+      "subtitle": "برامج متكاملة تجمع عدة دورات في رحلة واحدة.",
+      "searchPlaceholder": "ابحث في الدبلومات",
+      "allInstructors": "كل المدربين",
+      "resultsCount": "{count} دبلومات",
+      "noResults": "لا توجد دبلومات",
+      "noResultsHint": "جرّب تعديل البحث أو عوامل التصفية.",
+      "sortNewest": "الأحدث",
+      "sortPopular": "الأكثر شهرة",
+      "sortRating": "الأعلى تقييمًا",
+      "sortPriceLow": "السعر: من الأقل للأعلى",
+      "sortPriceHigh": "السعر: من الأعلى للأقل",
+      "sortTitle": "بالترتيب الأبجدي",
+      "previous": "السابق",
+      "next": "التالي",
+      "pageInfo": "صفحة {current} من {total}"
+    },
     "detail": {
       "tabs": {
         "courses": "الدورات"

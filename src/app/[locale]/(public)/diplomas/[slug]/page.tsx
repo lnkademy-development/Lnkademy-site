@@ -24,7 +24,7 @@ import {
   getDiplomaPurchaseContext,
 } from "@/actions/diploma";
 import { formatPrice } from "@/lib/format";
-import { DiplomaBuyCard } from "@/components/diplomas/diploma-buy-card";
+import { DiplomaBuyCardClient } from "@/components/diplomas/diploma-buy-card-client";
 import { CourseDetailTabs } from "@/components/courses/course-detail-tabs";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
@@ -139,7 +139,7 @@ export default async function DiplomaDetailPage(props: DiplomaDetailPageProps) {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-10 lg:pt-14 lg:pb-40">
           <div className="max-w-3xl">
             <nav className="flex items-center gap-2 mb-4 text-sm text-white/70">
-              <Link href="/courses" className="hover:text-white transition-colors">{t("nav.courses")}</Link>
+              <Link href="/diplomas" className="hover:text-white transition-colors">{t("nav.diplomas")}</Link>
               <ChevronRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
               <span className="text-white/50">{diploma.title}</span>
             </nav>
@@ -246,7 +246,7 @@ export default async function DiplomaDetailPage(props: DiplomaDetailPageProps) {
                 )}
               </div>
 
-              <DiplomaBuyCard
+              <DiplomaBuyCardClient
                 diplomaId={diploma.id}
                 price={priceNum}
                 ownedCredit={purchaseContext.ownedCredit}
