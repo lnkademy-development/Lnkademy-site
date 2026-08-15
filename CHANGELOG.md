@@ -2,6 +2,34 @@
 
 ---
 
+## 2026-08-15 (Homepage diplomas rail — PUBLISHED diplomas surface on the public home page via a new config-driven `diplomas` section)
+
+### Phase
+Follow-up to the dedicated Diplomas section: diplomas now also appear on the home page.
+
+### Type
+New feature (no migration). New config-driven homepage section type `diplomas` + a new homepage rail component + data source wiring.
+
+### Breaking Changes
+- None. The rail only renders when at least one PUBLISHED diploma exists and the `diplomas` feature flag is on (it is part of `DEFAULT_SECTIONS` and was inserted into the persisted `HomepageLayoutConfig`).
+
+### Key Changes
+- `src/actions/homepage.ts`: `HomepageData` gains `diplomas: DiplomaCardData[]`; `getHomepageData` fetches up to 12 PUBLISHED diplomas (feature-flag gated, `publishedAt` desc), rolls up component-course stats (`componentCount`/`totalEnrolled`/`rollupRating`/`componentSum`) and attaches instructor badges via the existing `getInstructorBadgePointsMap` + `titleKeyForPoints`. Empty fallback in the catch branch.
+- New `src/components/homepage/diplomas-rail.tsx`: mirrors `CourseRail` (same brand-token header, "View All" → `/diplomas`, tone-aware), renders `DiplomaCard`s in a 1/2/3/4-col grid, default limit 4.
+- `src/components/homepage/section-renderer.tsx`: new `diplomas` case (accent-left, `th('homepage.diplomas')` fallback title).
+- `src/actions/homepage.ts` `DEFAULT_SECTIONS` + admin homepage editor `SECTION_REGISTRY` both gain the `diplomas` section (label "Diplomas").
+- i18n: `homepage.diplomas` in en ("Diplomas") + ar ("الدبلومات").
+- DB: `HomepageLayoutConfig` (locale en) updated — `diplomas` section inserted between `popular_courses` and `new_releases`.
+
+### Files
+New: `src/components/homepage/diplomas-rail.tsx`. Modified: `src/actions/homepage.ts`, `src/components/homepage/section-renderer.tsx`, `src/app/[locale]/(dashboard)/dashboard/admin/homepage-editor/page.tsx`, `messages/{en,ar}/common.json`.
+
+### Verification
+- `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN.
+- Live dev server: `/en` 200 and renders both PUBLISHED diplomas (Java Backend Diploma + Web Career Diploma) with links to `/diplomas/<slug>`; `/ar` 200 renders the rail (الدبلومات); "View All" → `/diplomas`.
+
+---
+
 ## 2026-08-15 (Diplomas dedicated section — a real `/diplomas` browse page with query-level exclusion from `/courses`; Certificate Logo System — Super-Admin LNKADEMY platform logo + per-course/diploma instructor logo opt-in)
 
 ### Phase

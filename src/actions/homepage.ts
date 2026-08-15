@@ -12,6 +12,8 @@ import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { createAuditLog } from "@/lib/services/audit";
 import { saveLayoutSchema } from "@/lib/validations/homepage";
 import type { SectionStyleKey } from "@/lib/homepage-layout";
+import type { DiplomaCardData } from "@/components/diplomas/diploma-card";
+import { isFeatureEnabled } from "@/lib/services/feature-flags";
 
 export interface SectionConfigData {
   /** Curated course IDs in display order. Absent/empty = algorithmic rail (existing behavior). */
@@ -150,6 +152,8 @@ export interface HomepageData {
   newReleases: PopularCourseData[];
   categories: CategoryData[];
   topInstructors: InstructorRailData[];
+  /** PUBLISHED diplomas for the homepage diplomas rail (gated on the `diplomas` feature flag). */
+  diplomas: DiplomaCardData[];
   /** Per-section curated course rails (resolved from section.config.courses in stored order). */
   curatedCourses?: Record<string, PopularCourseData[]>;
   /** Per-section curated instructor rails (resolved from section.config.instructors in stored order). */
@@ -205,6 +209,7 @@ export async function getHomepageData(): Promise<HomepageData> {
   const DEFAULT_SECTIONS: SectionConfig[] = [
     { id: "hero", type: "hero", title: "Welcome", visible: true },
     { id: "popular", type: "popular_courses", title: "Popular Courses", visible: true },
+    { id: "diplomas", type: "diplomas", title: "", visible: true },
     { id: "categories", type: "category_browser", title: "Browse Categories", visible: true },
   ];
 
@@ -305,6 +310,81 @@ export async function getHomepageData(): Promise<HomepageData> {
     });
 
     const newReleasesSerialized = newReleases.map(serializeCourse);
+
+    // 7a. Diplomas rail (feature-flagged; rolls up component-course stats + badges)
+    let diplomas: HomepageData["diplomas"] = [];
+    try {
+      if (await isFeatureEnabled("diplomas")) {
+        const diplomaRows = await db.diploma.findMany({
+          where: { status: "PUBLISHED" },
+          orderBy: { publishedAt: "desc" },
+          include: {
+            instructor: {
+              select: {
+                id: true,
+                name: true,
+                username: true,
+                instructorProfile: { select: { verified: true } },
+              },
+            },
+            courses: {
+              orderBy: { sortOrder: "asc" },
+              select: {
+                course: {
+                  select: {
+                    id: true,
+                    title: true,
+                    thumbnailUrl: true,
+                    price: true,
+                    enrolledCount: true,
+                    averageRating: true,
+                  },
+                },
+              },
+            },
+          },
+          take: 12,
+        });
+
+        const diplomaInstructorIds = [...new Set(diplomaRows.map((d) => d.instructor.id))];
+        const diplomaPoints = await getInstructorBadgePointsMap(diplomaInstructorIds);
+
+        diplomas = diplomaRows.map((d) => {
+          const points = diplomaPoints.get(d.instructor.id) ?? 0;
+          const componentCount = d.courses.length;
+          const totalEnrolled = d.courses.reduce((sum, c) => sum + c.course.enrolledCount, 0);
+          const rated = d.courses.filter((c) => c.course.averageRating > 0);
+          const rollupRating = rated.length
+            ? rated.reduce((sum, c) => sum + c.course.averageRating, 0) / rated.length
+            : 0;
+          const componentSum = d.courses.reduce((sum, c) => sum + Number(c.course.price ?? 0), 0);
+          return {
+            id: d.id,
+            slug: d.slug,
+            title: d.title,
+            description: d.description,
+            coverImageUrl: d.coverImageUrl,
+            price: d.price != null ? Number(d.price) : null,
+            pricingPolicy: d.pricingPolicy,
+            componentCount,
+            componentSum,
+            totalEnrolled,
+            rollupRating,
+            certificateAvailable: d.certificateAvailable,
+            instructor: {
+              id: d.instructor.id,
+              name: d.instructor.name,
+              username: d.instructor.username,
+              verified: d.instructor.instructorProfile?.verified ?? false,
+              badgePoints: points,
+              badgeTitleKey: titleKeyForPoints(points),
+            },
+          };
+        });
+      }
+    } catch {
+      // Non-critical — the diplomas rail simply stays empty
+    }
 
     // 7b. Batch-fetch badge points for all instructors appearing in organic rails,
     // then attach points + tier title to each course's instructor ref.
@@ -457,6 +537,7 @@ export async function getHomepageData(): Promise<HomepageData> {
       newReleases: organicNewReleases,
       categories,
       topInstructors,
+      diplomas,
       curatedCourses,
       curatedInstructors,
     };
@@ -471,6 +552,7 @@ export async function getHomepageData(): Promise<HomepageData> {
       newReleases: [],
       categories: [],
       topInstructors: [],
+      diplomas: [],
     };
   }
 }

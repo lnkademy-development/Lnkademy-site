@@ -44,6 +44,7 @@ const SECTION_REGISTRY: RegistryEntry[] = [
   { type: "trending_courses", label: "Trending Courses", courseRail: true },
   { type: "new_releases", label: "New Releases", courseRail: true },
   { type: "recommended_courses", label: "Recommended Courses", courseRail: true },
+  { type: "diplomas", label: "Diplomas" },
   { type: "sponsored", label: "Sponsored" },
   { type: "category_browser", label: "Category Browser" },
   { type: "category_pills", label: "Category Pills" },

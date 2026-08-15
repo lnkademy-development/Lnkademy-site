@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { SearchHero } from "./search-hero";
 import { HeroSection } from "./hero-section";
 import { CourseRail } from "./course-rail";
+import { DiplomasRail } from "./diplomas-rail";
 import { SponsoredRail } from "./sponsored-rail";
 import { CategoryBrowser } from "./category-browser";
 import { CategoryPills } from "./category-pills";
@@ -113,6 +114,20 @@ export function SectionRenderer({ sections, data }: SectionRendererProps) {
                   subtitle={section.subtitle}
                   courses={curatedCourses ?? data.recommendedCourses}
                   viewAllHref="/courses"
+                  accentLeft
+                  limit={section.config?.limit}
+                  tone={tone}
+                />
+              );
+
+            case "diplomas":
+              return (
+                <DiplomasRail
+                  key={section.id}
+                  title={section.title || th('diplomas')}
+                  subtitle={section.subtitle}
+                  diplomas={data.diplomas}
+                  viewAllHref="/diplomas"
                   accentLeft
                   limit={section.config?.limit}
                   tone={tone}
