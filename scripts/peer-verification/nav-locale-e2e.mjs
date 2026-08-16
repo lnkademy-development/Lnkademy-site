@@ -123,25 +123,28 @@ async function browserSession({ label, locale = "en", width = 1280, height = 800
     await sleep(300);
   };
   session.text = () => session.eval("document.body.innerText");
-  session.clickByText = async (text, selector = "button") => {
-    const ok = await session.eval(`(() => {
-      const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.innerText.trim().includes(${JSON.stringify(text)}));
-      if (!el) return false;
-      el.click();
-      return true;
+  session.realClick = async (selectExpr) => {
+    const r = await session.eval(`(() => {
+      const el = ${selectExpr};
+      if (!el) return null;
+      const b = el.getBoundingClientRect();
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2, text: el.innerText.trim() };
     })()`);
-    if (!ok) throw new Error(label + ": no " + selector + " with " + text);
-    await sleep(350);
+    if (!r) return null;
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", x: r.x, y: r.y, button: "left", clickCount: 1 });
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: r.x, y: r.y, button: "left", clickCount: 1 });
+    await sleep(400);
+    return r;
+  };
+  session.clickByText = async (text, selector = "button") => {
+    const r = await session.realClick(
+      `[...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.innerText.trim().includes(${JSON.stringify(text)}))`
+    );
+    if (!r) throw new Error(label + ": no " + selector + " with " + text);
   };
   session.clickByAria = async (label) => {
-    const ok = await session.eval(`(() => {
-      const el = document.querySelector('button[aria-label="${label}"]');
-      if (!el) return false;
-      el.click();
-      return true;
-    })()`);
-    if (!ok) throw new Error(label + ": no button aria-label " + label);
-    await sleep(350);
+    const r = await session.realClick(`document.querySelector('button[aria-label="${label}"]')`);
+    if (!r) throw new Error(label + ": no button aria-label " + label);
   };
   session.close = async () => {
     try {

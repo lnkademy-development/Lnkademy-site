@@ -12,6 +12,7 @@ export function LanguageSwitcher() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -30,7 +31,9 @@ export function LanguageSwitcher() {
     const handler = (e: MouseEvent) => {
       if (
         triggerRef.current &&
-        !triggerRef.current.contains(e.target as Node)
+        !triggerRef.current.contains(e.target as Node) &&
+        menuRef.current &&
+        !menuRef.current.contains(e.target as Node)
       ) {
         setOpen(false);
       }
@@ -76,6 +79,7 @@ export function LanguageSwitcher() {
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div
+            ref={menuRef}
             role="menu"
             aria-label={t("language")}
             className="absolute right-0 mt-2 w-40 bg-surface rounded-lg shadow-lg border border-border z-50 py-1"

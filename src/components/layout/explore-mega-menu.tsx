@@ -101,11 +101,6 @@ export function ExploreMegaMenu() {
     }
   }, []);
 
-  const toggleMenu = useCallback(() => {
-    if (open) setOpen(false);
-    else openMenu();
-  }, [open, openMenu]);
-
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
       setOpen(false);
@@ -160,11 +155,11 @@ export function ExploreMegaMenu() {
     >
       <button
         ref={triggerRef}
-        onClick={toggleMenu}
+        onClick={openMenu}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            toggleMenu();
+            openMenu();
           }
         }}
         aria-expanded={open}
