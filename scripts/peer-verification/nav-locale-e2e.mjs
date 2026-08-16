@@ -10,6 +10,8 @@
 //   (no cookie written for anonymous English visitor).
 // Browser C (English locale, fresh profile, mobile): drawer shows Diplomas +
 //   Blog + segmented EN/AR; switching works with RTL + no horizontal overflow.
+// Browser D (Arabic profile, graceful restart): explicit Arabic choice survives
+//   a full browser restart (cookie flushed to disk on graceful close).
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -20,8 +22,8 @@ function acceptLanguage(locale) {
   return locale === "ar" ? "ar-EG,ar;q=0.9" : "en-US,en;q=0.9";
 }
 
-async function browserSession({ label, locale = "en", width = 1280, height = 800 }) {
-  const dir = `/tmp/opencode/cdp-nav-${label}-${Date.now()}`;
+async function browserSession({ label, locale = "en", width = 1280, height = 800, dir }) {
+  dir = dir ?? `/tmp/opencode/cdp-nav-${label}-${Date.now()}`;
   const port = 9540 + Math.floor(Math.random() * 120);
   const chrome = spawn(
     "/usr/bin/google-chrome",
@@ -143,9 +145,13 @@ async function browserSession({ label, locale = "en", width = 1280, height = 800
   };
   session.close = async () => {
     try {
-      ws.close();
-      chrome.kill("SIGKILL");
+      const exitP = once(chrome, "exit");
+      await send("Browser.close").catch(() => {});
+      const t = await Promise.race([exitP.then(() => "exited"), sleep(8000).then(() => "timeout")]);
+      if (t === "timeout") chrome.kill("SIGKILL");
+      else chrome.kill("SIGTERM");
     } catch {}
+    try { ws.close(); } catch {}
   };
   return session;
 }
@@ -163,7 +169,7 @@ async function waitFor(cond, timeout = 25000, label = "") {
 const record = (name) => console.log("  [ok]", name);
 const steps = [];
 
-let a, b, c;
+let a, b, c, d;
 try {
   // ─── BROWSER A: Arabic browser locale, fresh profile, desktop ────────────
   console.log("BROWSER A: Arabic locale (ar-EG), fresh profile, desktop");
@@ -365,13 +371,37 @@ try {
   steps.push("B: mega menu diplomas band, Blog, CTA swap, top-level count 1, no cookie for anonymous EN");
   steps.push("C: mobile drawer Diplomas/Blog/EN-AR + RTL no overflow");
 
+  // ─── BROWSER D: Arabic choice survives a full browser restart ────────────
+  console.log("BROWSER D: Arabic profile, graceful restart (persistence)");
+  const persistDir = `/tmp/opencode/cdp-nav-D-persist-${Date.now()}`;
+  d = await browserSession({ label: "D1", locale: "ar", dir: persistDir });
+  await d.goto("/");
+  await d.waitHydrated();
+  await d.clickByAria("Language");
+  await d.clickByText("Arabic");
+  await waitFor(async () => (await d.eval("location.pathname")) === "/ar", 25000, "D1");
+  const s8 = await d.eval(`(() => ({ cookie: document.cookie, path: location.pathname }))()`);
+  if (!s8.cookie.includes("NEXT_LOCALE=ar")) throw new Error("D: cookie not set before restart");
+  record("D: switch to Arabic -> /ar + cookie set");
+  await d.close();
+  await sleep(1500);
+
+  d = await browserSession({ label: "D2", locale: "en", dir: persistDir });
+  await d.goto("/");
+  await d.waitHydrated();
+  const s9 = await d.eval(`(() => ({ path: location.pathname, lang: document.documentElement.lang, dir: document.documentElement.dir }))()`);
+  if (s9.path !== "/ar" || s9.lang !== "ar" || s9.dir !== "rtl")
+    throw new Error("D: Arabic choice lost after browser restart: " + JSON.stringify(s9));
+  record("D: reopen same profile with EN locale -> still /ar RTL (cookie survived restart)");
+  steps.push("D: explicit Arabic choice survives full browser restart");
+
   console.log("\nALL NAV+LOCALE E2E STEPS PASSED:");
   for (const s of steps) console.log("  - " + s);
 } catch (err) {
   console.error("\nNAV+LOCALE E2E FAILED:", err.message);
   process.exitCode = 1;
 } finally {
-  for (const s of [a, b, c]) {
+  for (const s of [a, b, c, d]) {
     if (s) await s.close().catch(() => {});
   }
 }
