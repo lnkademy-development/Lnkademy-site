@@ -2,6 +2,35 @@
 
 ---
 
+## 2026-08-16 (Footer config seed — populate SiteFooterConfig with default groups so the footer editor starts with real data instead of empty)
+
+### Phase
+Data fix. The `SiteFooterConfig` for both locales had empty `groups: []`, causing the footer editor to start blank ("No columns defined"). Any save from that state replaced the empty array with only the newly added content, permanently wiping the9 default footer links (Categories, Company, Support, Legal).
+
+### Type
+Data-seed migration + schema consistency. No runtime code changes.
+
+### Breaking Changes
+None. Existing non-empty footer configs are never overwritten (migration only fills empty/null groups).
+
+### Key Changes
+- `prisma/migrations/20260816171500_seed_default_footer_config/migration.sql`: upserts `SiteFooterConfig` for `en` and `ar` with the4 default groups/11 links matching the hardcoded i18n fallback in `footer.tsx` (Categories with 5 course links, Company with 2 instructor links, Support with 2 contact links, Legal with 2 legal links). Only fills when `groups IS NULL OR groups = '[]'` — existing custom configs are preserved.
+- DB: `SiteFooterConfig` for `en` populated (was empty `[]`); `SiteFooterConfig` for `ar` created with matching Arabic labels.
+- `footer.tsx:32` check `footer.groups.length > 0` now evaluates to `true` using DB data (previously fell through to i18n defaults because groups was empty).
+
+### Root Cause
+The `SiteFooterConfig` was never seeded with default footer content. The footer component (`footer.tsx`) fell back to hardcoded i18n defaults when groups was empty, but the footer editor loaded the empty DB record and showed "No columns defined". Any save from that state created a config with non-empty groups, which caused the footer component to use DB data instead of the fallback — permanently wiping the9 default links.
+
+### Files
+New: `prisma/migrations/20260816171500_seed_default_footer_config/migration.sql`. DB: `SiteFooterConfig` rows updated/created for `en` and `ar`.
+
+### Verification
+- `SiteFooterConfig` for `en`: 4 groups, 11 links (Categories: 5, Company: 2, Support: 2, Legal: 2).
+- `SiteFooterConfig` for `ar`: 4 groups, 11 links (matching Arabic labels from `messages/ar/common.json`).
+- `footer.tsx:32` `groups.length > 0` → `true` (uses DB data).
+
+---
+
 ## 2026-08-15 (Homepage diplomas rail — PUBLISHED diplomas surface on the public home page via a new config-driven `diplomas` section)
 
 ### Phase

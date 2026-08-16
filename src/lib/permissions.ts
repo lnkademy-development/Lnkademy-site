@@ -293,6 +293,7 @@ export const ADMIN_PAGES: AdminPage[] = [
   { href: "/dashboard/admin", label: "Admin Home", actions: ["admin.users.manage"] },
   { href: "/dashboard/admin/approval-queue", label: "Approval Queue", actions: ["admin.users.manage"] },
   { href: "/dashboard/admin/topup-requests", label: "Top-up Requests", actions: ["admin.users.manage"] },
+  { href: "/dashboard/admin/payment-methods", label: "Payment Methods", actions: ["admin.settings.edit"] },
   { href: "/dashboard/admin/users", label: "User Management", actions: ["admin.users.manage"] },
   { href: "/dashboard/admin/courses", label: "Course Management", actions: ["admin.users.manage"] },
   { href: "/dashboard/admin/commission", label: "Commission", actions: ["commission.manage"] },

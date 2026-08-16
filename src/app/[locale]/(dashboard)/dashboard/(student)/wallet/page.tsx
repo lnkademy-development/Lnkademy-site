@@ -14,7 +14,8 @@ import {
 import { getMyWalletBalance, getTopUpRequestsByUser, submitTopUpRequest } from "@/actions/wallet";
 import { getMyWalletLedger } from "@/actions/wallet";
 import { getMyPayoutRequests, requestPayout } from "@/actions/payout";
-import { formatPrice } from "@/lib/format";
+import { getActivePaymentMethods } from "@/actions/payment-methods";
+import { formatPrice, formatTransferNumber } from "@/lib/format";
 import { usePermission } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import { useTranslations } from "next-intl";
@@ -53,6 +54,15 @@ interface PayoutRequest {
   createdAt: Date;
 }
 
+interface PaymentMethod {
+  code: string;
+  label: string;
+  transferNumber: string;
+  instructions: string | null;
+  isActive: boolean;
+  sortOrder: number;
+}
+
 export default function WalletPage() {
   const t = useTranslations("wallet");
   const { can } = usePermission();
@@ -60,6 +70,7 @@ export default function WalletPage() {
   const [wallet, setWallet] = useState<WalletBalance | null>(null);
   const [requests, setRequests] = useState<TopUpRequest[]>([]);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [formAmount, setFormAmount] = useState("");
@@ -84,11 +95,13 @@ export default function WalletPage() {
       getMyWalletBalance().catch(() => null),
       getTopUpRequestsByUser().catch(() => []),
       getMyWalletLedger().catch(() => []),
+      getActivePaymentMethods().catch(() => []),
       canRequestPayout ? getMyPayoutRequests().catch(() => null) : Promise.resolve(null),
-    ]).then(([w, r, l, p]) => {
+    ]).then(([w, r, l, pm, p]) => {
       setWallet(w);
       setRequests(r);
       setLedger(l);
+      setPaymentMethods(pm);
       setPayouts((p ?? []).map((pr) => ({ ...pr, amount: Number(pr.amount) })));
       setCanWithdraw(p !== null);
     });
@@ -181,6 +194,7 @@ export default function WalletPage() {
   const pendingRequests = requests.filter((r) => r.status === "PENDING_APPROVAL");
   const processedRequests = requests.filter((r) => r.status !== "PENDING_APPROVAL");
   const nonWithdrawable = wallet ? Math.max(0, wallet.balance - wallet.withdrawableBalance) : 0;
+  const selectedMethod = paymentMethods.find((m) => m.code === formMethod);
 
   const payoutStatusStyle = (status: string) => {
     switch (status) {
@@ -390,6 +404,19 @@ export default function WalletPage() {
               </select>
             </div>
           </div>
+          {selectedMethod && (
+            <div className="p-3 rounded-lg bg-primary/5 border border-primary/20">
+              <p className="text-sm text-text">
+                {t("sendMoneyTo")}:{" "}
+                <span className="font-mono font-bold text-primary">
+                  {formatTransferNumber(selectedMethod.transferNumber)}
+                </span>
+              </p>
+              {selectedMethod.instructions && (
+                <p className="text-xs text-text-muted mt-1">{selectedMethod.instructions}</p>
+              )}
+            </div>
+          )}
           <div>
             <label className="block text-sm font-medium text-text mb-1">{t("transactionReference")}</label>
             <input

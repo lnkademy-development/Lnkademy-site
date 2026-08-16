@@ -106,10 +106,46 @@ export async function getWalletBalance(walletId: string): Promise<number> {
 }
 
 /**
+ * Sums each wallet's self-funded pool across many wallets in one pass. The pool
+ * is the ledger's self-funded/earned credits (WITHDRAWABLE_LEDGER_TYPES) MINUS
+ * payouts already cashed out (PAYOUT debits are negative). Admin-granted funds
+ * (ADMIN_ADJUSTMENT), platform commission and spending are excluded — a payout
+ * can never cash out funds the user did not deposit or earn.
+ */
+export async function getWithdrawablePoolSums(walletIds: string[]): Promise<Map<string, number>> {
+  if (walletIds.length === 0) return new Map();
+
+  const [eligible, payouts] = await Promise.all([
+    db.walletLedgerEntry.groupBy({
+      by: ["walletId"],
+      where: { walletId: { in: walletIds }, type: { in: WITHDRAWABLE_LEDGER_TYPES } },
+      _sum: { amount: true },
+    }),
+    db.walletLedgerEntry.groupBy({
+      by: ["walletId"],
+      where: { walletId: { in: walletIds }, type: "PAYOUT" },
+      _sum: { amount: true },
+    }),
+  ]);
+
+  const pools = new Map<string, number>();
+  for (const row of eligible) {
+    pools.set(row.walletId, Number(row._sum.amount ?? 0));
+  }
+  for (const row of payouts) {
+    pools.set(row.walletId, (pools.get(row.walletId) ?? 0) + Number(row._sum.amount ?? 0));
+  }
+  return pools;
+}
+
+/**
  * Derives the withdrawable (cash-out) balance from the ledger — never stored.
- * Formula: min(totalBalance, sum of self-funded/earned entries). Admin-granted
- * funds (ADMIN_ADJUSTMENT) and platform commission are excluded, so a payout can
- * never cash out funds the user did not deposit or earn.
+ * Formula: min(totalBalance, self-funded pool). The pool starts as the sum of
+ * self-funded/earned entries and shrinks as payouts are approved (each PAYOUT
+ * debit reduces what remains cash-out-able). Admin-granted funds
+ * (ADMIN_ADJUSTMENT) and platform commission are excluded, so a payout can never
+ * cash out funds the user did not deposit or earn — even after their own
+ * deposits have been withdrawn.
  */
 export async function getWithdrawableBalance(walletId: string): Promise<number> {
   const wallet = await db.wallet.findUnique({
@@ -121,15 +157,10 @@ export async function getWithdrawableBalance(walletId: string): Promise<number> 
     throw new Error("Wallet not found");
   }
 
-  const eligibleSum = await db.walletLedgerEntry.aggregate({
-    where: { walletId, type: { in: WITHDRAWABLE_LEDGER_TYPES } },
-    _sum: { amount: true },
-  });
+  const pools = await getWithdrawablePoolSums([walletId]);
+  const selfFunded = pools.get(walletId) ?? 0;
 
-  const totalBalance = Number(wallet.balance);
-  const selfFunded = Number(eligibleSum._sum.amount ?? 0);
-
-  return Math.max(0, Math.min(totalBalance, selfFunded));
+  return Math.max(0, Math.min(Number(wallet.balance), selfFunded));
 }
 
 /**

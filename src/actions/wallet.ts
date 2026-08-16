@@ -9,7 +9,7 @@ import {
   createWalletEntryTx,
   getWalletBalance,
   getWithdrawableBalance,
-  WITHDRAWABLE_LEDGER_TYPES,
+  getWithdrawablePoolSums,
 } from "@/lib/services/wallet";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
@@ -280,17 +280,7 @@ export async function previewBulkAdminCredit(recipients: { userId: string; amoun
   const userById = new Map(users.map((u) => [u.id, u]));
 
   const walletIds = users.map((u) => u.wallet?.id).filter((id): id is string => Boolean(id));
-  const withdrawableSumByWallet = new Map<string, number>();
-  if (walletIds.length > 0) {
-    const agg = await db.walletLedgerEntry.groupBy({
-      by: ["walletId"],
-      where: { walletId: { in: walletIds }, type: { in: WITHDRAWABLE_LEDGER_TYPES } },
-      _sum: { amount: true },
-    });
-    for (const row of agg) {
-      withdrawableSumByWallet.set(row.walletId, Number(row._sum.amount) ?? 0);
-    }
-  }
+  const withdrawablePoolByWallet = await getWithdrawablePoolSums(walletIds);
 
   for (const r of recipients) {
     const u = userById.get(r.userId);
@@ -320,7 +310,7 @@ export async function previewBulkAdminCredit(recipients: { userId: string; amoun
       email: u.email,
       balance,
       withdrawableBalance: u.wallet
-        ? Math.max(0, Math.min(balance, withdrawableSumByWallet.get(u.wallet.id) ?? 0))
+        ? Math.max(0, Math.min(balance, withdrawablePoolByWallet.get(u.wallet.id) ?? 0))
         : 0,
     });
   }

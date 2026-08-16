@@ -341,6 +341,55 @@ export async function runFinancialPolicyTests(): Promise<TestResult[]> {
     results.push({ name: "Payout guard boundary", status: "FAIL", detail: String(e) });
   }
 
+  // Test 15: A payout reduces the self-funded pool — admin-granted funds stay
+  // non-withdrawable even AFTER the user's own deposits are cashed out.
+  let policyPoolUserId: string | null = null;
+  try {
+    const poolUser = await db.user.create({
+      data: {
+        email: `wallet-pool-${stamp}@test.local`,
+        name: "Wallet Pool Student",
+        username: `wallet-pool-${stamp}`,
+        emailVerified: true,
+        locale: "en",
+      },
+    });
+    policyPoolUserId = poolUser.id;
+    const wallet = await db.wallet.create({ data: { userId: poolUser.id, balance: 0, currency: "EGP" } });
+
+    await createWalletEntry({ walletId: wallet.id, amount: 300, type: "TOP_UP", description: "own deposit", createdByUserId: poolUser.id });
+    await createWalletEntry({ walletId: wallet.id, amount: 700, type: "ADMIN_ADJUSTMENT", description: "admin grant", createdByUserId: poolUser.id });
+
+    const capBefore = await getWithdrawableBalance(wallet.id);
+
+    await createWalletEntry({ walletId: wallet.id, amount: -300, type: "PAYOUT", description: "payout", createdByUserId: poolUser.id });
+
+    const balanceAfter = await getWalletBalance(wallet.id);
+    const capAfter = await getWithdrawableBalance(wallet.id);
+    const invariant = await verifyWalletBalance(wallet.id);
+
+    let reWithdrawBlocked = false;
+    try {
+      await assertSufficientWithdrawableBalance(wallet.id, 300);
+    } catch {
+      reWithdrawBlocked = true;
+    }
+
+    const pass =
+      capBefore === 300 &&
+      balanceAfter === 700 &&
+      capAfter === 0 &&
+      reWithdrawBlocked &&
+      invariant;
+    results.push({
+      name: "Wallet: payout shrinks the pool — admin grant not cash-out-able after own funds withdrawn",
+      status: pass ? "PASS" : "FAIL",
+      detail: `capBefore=${capBefore}, balanceAfter=${balanceAfter}, capAfter=${capAfter}, reWithdrawBlocked=${reWithdrawBlocked}, invariant=${invariant}`,
+    });
+  } catch (e) {
+    results.push({ name: "Wallet: payout shrinks the pool", status: "FAIL", detail: String(e) });
+  }
+
   // ─── Cleanup fixtures (settlement cascades via enrollment) ───
   try {
     if (policyStudentId) {
@@ -360,6 +409,13 @@ export async function runFinancialPolicyTests(): Promise<TestResult[]> {
     }
   } catch (e) {
     results.push({ name: "Cleanup: instructor fixture", status: "FAIL", detail: String(e) });
+  }
+  try {
+    if (policyPoolUserId) {
+      await db.user.delete({ where: { id: policyPoolUserId } });
+    }
+  } catch (e) {
+    results.push({ name: "Cleanup: pool fixture", status: "FAIL", detail: String(e) });
   }
   try {
     if (policyPlatformEntryIds.length > 0) {

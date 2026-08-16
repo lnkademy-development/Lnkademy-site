@@ -176,6 +176,7 @@ const ADMIN_GROUPS: NavGroup[] = [
       { labelKey: "financialPolicy", href: "/dashboard/admin/financial-policy", icon: DollarSign, actions: ["admin.audit.view"] },
       { labelKey: "directCredit", href: "/dashboard/admin/direct-credit", icon: Wallet, actions: ["wallet.credit.admin"] },
       { labelKey: "bulkCredit", href: "/dashboard/admin/bulk-credit", icon: Wallet, actions: ["wallet.credit.admin"] },
+      { labelKey: "paymentMethods", href: "/dashboard/admin/payment-methods", icon: CreditCard, actions: ["admin.settings.edit"] },
       { labelKey: "sponsoredPricing", href: "/dashboard/admin/sponsored-pricing", icon: Megaphone, actions: ["admin.sponsored.edit"] },
     ],
   },

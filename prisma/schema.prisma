@@ -425,6 +425,7 @@ model User {
   serviceRequestHandled        ServiceRequest[]          @relation("ServiceRequestHandler")
   hubPolicyUpdates             InstructorHubPolicy[]     @relation("HubPolicyUpdater")
   courseNotes                  CourseNote[]
+  paymentMethodsUpdated        PaymentMethodConfig[]
   blogArticles                 BlogArticle[]             @relation("BlogAuthor")
   blogArticlesUpdated          BlogArticle[]             @relation("BlogUpdater")
 }
@@ -780,6 +781,21 @@ model PayoutRequest {
   @@index([userId])
   @@index([walletId])
   @@index([status])
+}
+
+model PaymentMethodConfig {
+  code            String    @id
+  label           String
+  transferNumber  String
+  instructions    String?
+  isActive        Boolean   @default(true)
+  sortOrder       Int       @default(0)
+  updatedByUserId String?
+  updatedBy       User?     @relation(fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([isActive, sortOrder])
 }
 
 model PromoCode {

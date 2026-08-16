@@ -113,6 +113,12 @@ export async function approvePayoutRequest(input: PayoutReviewInput) {
     throw new Error(`CONFLICT: Cannot approve ${payoutRequest.status} request`);
   }
 
+  // Re-validate the withdrawable cap at approval time. The request was checked
+  // when created, but the pool can shrink before approval (spending, an earlier
+  // payout), and the wallet debits the pooled balance — so an admin must never
+  // approve a payout that would cash out admin-granted funds.
+  await assertSufficientWithdrawableBalance(payoutRequest.walletId, Number(payoutRequest.amount));
+
   // Debit wallet
   const debitEntry = await createWalletEntry({
     walletId: payoutRequest.walletId,

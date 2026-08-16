@@ -242,3 +242,11 @@ export type {
   BlogCategoryInput,
   BlogTagInput,
 } from "./blog";
+
+export {
+  paymentMethodCodeSchema,
+  updatePaymentMethodSchema,
+} from "./payment-methods";
+export type {
+  UpdatePaymentMethodInput,
+} from "./payment-methods";

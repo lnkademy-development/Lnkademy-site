@@ -48,6 +48,13 @@ const FEATURE_FLAGS_SEED = [
   { key: "explore_menu", label: "Explore Menu", description: "Shows the Explore mega-menu in the main navigation.", enabled: true, defaultValue: true },
 ];
 
+const PAYMENT_METHOD_SEED = [
+  { code: "VODAFONE_CASH", label: "Vodafone Cash", transferNumber: "+20 100 123 4567", instructions: "Send via Vodafone Cash to the number above, then enter the transaction reference.", sortOrder: 0 },
+  { code: "INSTAPAY", label: "InstaPay", transferNumber: "+20 123 456 7890", instructions: "Transfer via InstaPay to the account above, then enter the transaction reference.", sortOrder: 1 },
+  { code: "BANK_TRANSFER", label: "Bank Transfer", transferNumber: "+20 111 222 3334", instructions: "Transfer via your bank to the account number above, then enter the transaction reference.", sortOrder: 2 },
+  { code: "OTHER", label: "Other", transferNumber: "+20 100 000 0000", instructions: "Use any supported method and enter the transaction reference.", sortOrder: 3 },
+];
+
 const DEFAULT_CATEGORIES = [
   { name: "Web Development", slug: "web-development", icon: "Globe", sortOrder: 0 },
   { name: "Mobile Development", slug: "mobile-development", icon: "Smartphone", sortOrder: 1 },
@@ -916,6 +923,15 @@ async function main() {
     });
   }
   console.log(`${FEATURE_FLAGS_SEED.length} feature flags seeded`);
+
+  for (const pm of PAYMENT_METHOD_SEED) {
+    await prisma.paymentMethodConfig.upsert({
+      where: { code: pm.code },
+      update: { label: pm.label, transferNumber: pm.transferNumber, instructions: pm.instructions, sortOrder: pm.sortOrder, updatedByUserId: superAdmin.id },
+      create: { ...pm, isActive: true, updatedByUserId: superAdmin.id },
+    });
+  }
+  console.log(`${PAYMENT_METHOD_SEED.length} payment method configs seeded`);
 
   for (const category of DEFAULT_CATEGORIES) {
     await prisma.category.upsert({
