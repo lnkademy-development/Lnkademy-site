@@ -114,7 +114,11 @@
       "system": "System"
     },
     "reportedReviews": "Reported Peer Reviews",
-    "myDiplomas": "My Diplomas"
+    "myDiplomas": "My Diplomas",
+    "diplomasTagline": "Structured multi-course programs with certificates",
+    "language": "Language",
+    "languageEnglish": "English",
+    "languageArabic": "Arabic"
   },
   "footer": {
     "description": "LNKADEMY is a bilingual EdTech marketplace connecting students with expert instructors in Egypt.",

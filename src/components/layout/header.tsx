@@ -9,6 +9,7 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { ExploreMegaMenu } from "./explore-mega-menu";
 import { MobileMenu } from "./mobile-menu";
 import { NotificationsBell } from "./notifications-bell";
+import { LanguageSwitcher } from "./language-switcher";
 import { getUserRoles, type UserRole } from "@/actions/auth";
 import { VOLUNTEER_ROLES } from "@/lib/routes";
 
@@ -82,6 +83,7 @@ export function Header() {
             </nav>
 
             <div className="flex items-center gap-4">
+              <LanguageSwitcher />
               {session && <NotificationsBell />}
               {session ? (
                 <div className="relative">

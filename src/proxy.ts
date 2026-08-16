@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
 import createMiddleware from "next-intl/middleware";
-import { routing } from "./src/i18n/routing";
+import { routing } from "./i18n/routing";
+import { NEXT_LOCALE_COOKIE } from "./lib/locale";
 
 const intlMiddleware = createMiddleware(routing);
 
@@ -40,7 +41,14 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL(dashPath, request.url));
   }
 
-  const intlResponse = intlMiddleware(request);
+  let intlRequest = request;
+  if (!request.cookies.has(NEXT_LOCALE_COOKIE)) {
+    const headers = new Headers(request.headers);
+    headers.set("accept-language", "en");
+    intlRequest = new NextRequest(request, { headers });
+  }
+
+  const intlResponse = intlMiddleware(intlRequest);
   return intlResponse || NextResponse.next();
 }
 

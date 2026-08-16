@@ -2,7 +2,8 @@
 
 import { useState, useCallback, useEffect, useRef } from "react";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { usePathname } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
 import {
   X,
   Compass,
@@ -12,7 +13,10 @@ import {
   User,
   CircleUser,
   Award,
+  Newspaper,
+  Languages,
 } from "lucide-react";
+import { applyLocale, writeLocaleCookie } from "@/lib/locale";
 import { getCategories } from "@/actions/category";
 import { getExploreConfig } from "@/actions/nav-config";
 import { getFeatureFlagStatus } from "@/actions/feature-flags";
@@ -42,6 +46,8 @@ export function MobileMenu({
   profileHref = "/dashboard",
 }: MobileMenuProps) {
   const t = useTranslations("nav");
+  const locale = useLocale();
+  const pathname = usePathname();
   const [exploreOpen, setExploreOpen] = useState(false);
   const [categories, setCategories] = useState<MegaCategory[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -74,6 +80,15 @@ export function MobileMenu({
     if (!exploreOpen) loadCategories();
     setExploreOpen(!exploreOpen);
   }, [exploreOpen, loadCategories]);
+
+  const switchLocale = useCallback(
+    (target: string) => {
+      writeLocaleCookie(target);
+      onClose();
+      window.location.assign(applyLocale(pathname, target) + window.location.search);
+    },
+    [pathname, onClose]
+  );
 
   // Focus trap
   useEffect(() => {
@@ -212,6 +227,37 @@ export function MobileMenu({
               {t("diplomas")}
             </Link>
           )}
+
+          <Link
+            href="/blog"
+            onClick={onClose}
+            className="flex items-center gap-2 px-4 py-3 text-sm font-medium text-text hover:bg-surface-muted transition-colors"
+          >
+            <Newspaper className="w-4 h-4 text-text-muted" />
+            {t("blog")}
+          </Link>
+
+          <div className="px-4 py-3 flex items-center justify-between">
+            <span className="flex items-center gap-2 text-sm font-medium text-text">
+              <Languages className="w-4 h-4 text-text-muted" />
+              {t("language")}
+            </span>
+            <div className="flex items-center gap-1">
+              {["en", "ar"].map((code) => (
+                <button
+                  key={code}
+                  onClick={() => switchLocale(code)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                    locale === code
+                      ? "bg-primary text-white"
+                      : "text-text-muted hover:bg-surface-muted"
+                  }`}
+                >
+                  {code.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
 
           {/* Divider */}
           <div className="my-2 border-t border-border" />

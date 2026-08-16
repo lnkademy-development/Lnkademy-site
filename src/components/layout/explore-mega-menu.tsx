@@ -7,6 +7,7 @@ import {
   ChevronDown, Compass, TrendingUp, BookOpen, ArrowRight,
   Globe, Smartphone, BarChart3, Brain, Palette, Briefcase,
   Megaphone, Shield, Server, Database, Sparkles, Star, Award,
+  Newspaper,
 } from "lucide-react";
 import { getCategories } from "@/actions/category";
 import { getExploreConfig } from "@/actions/nav-config";
@@ -189,6 +190,27 @@ export function ExploreMegaMenu() {
           onMouseLeave={closeMenu}
           className="absolute top-full left-1/2 -translate-x-1/2 mt-0 w-[740px] bg-surface border border-border rounded-b-xl shadow-xl z-50 py-6 px-6 animate-in fade-in slide-in-from-top-2 duration-150"
         >
+          {/* ─── Featured Diplomas band ─────────────────────── */}
+          {diplomasEnabled && (
+            <Link
+              href="/diplomas"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="mb-5 flex items-center justify-between rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 hover:bg-primary/10 transition-colors group"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                  <Award className="w-5 h-5 text-primary" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-text">{t("diplomas")}</p>
+                  <p className="text-xs text-text-muted">{t("diplomasTagline")}</p>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-primary" />
+            </Link>
+          )}
+
           {/* ─── Trending strip ─────────────────────────── */}
           <div className="mb-5 pb-4 border-b border-border">
             <div className="flex items-center gap-2 mb-3">
@@ -259,32 +281,47 @@ export function ExploreMegaMenu() {
 
           {/* ─── Bottom row ─────────────────────────────── */}
           <div className="mt-4 pt-4 border-t border-border flex items-center justify-between">
-            <div className="flex items-center gap-3 text-xs text-text-muted">
-              <Star className="w-3.5 h-3.5" />
-              <span>{t("discoverCourses")}</span>
+            <div className="flex items-center gap-4 text-xs text-text-muted">
+              <span className="flex items-center gap-1.5">
+                <Star className="w-3.5 h-3.5" />
+                {t("discoverCourses")}
+              </span>
+              <Link
+                href="/blog"
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-text-muted hover:text-primary transition-colors"
+              >
+                <Newspaper className="w-3.5 h-3.5" />
+                {t("blog")}
+              </Link>
             </div>
             <div className="flex items-center gap-3">
+              <Link
+                href="/courses"
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  diplomasEnabled
+                    ? "border border-primary/30 text-primary hover:bg-primary/5"
+                    : "bg-primary text-white hover:bg-primary-dark"
+                }`}
+              >
+                <BookOpen className="w-4 h-4" />
+                {t("viewAllCourses")}
+              </Link>
               {diplomasEnabled && (
                 <Link
                   href="/diplomas"
                   role="menuitem"
                   onClick={() => setOpen(false)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 border border-primary/30 text-primary rounded-lg text-sm font-medium hover:bg-primary/5 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-dark transition-colors"
                 >
                   <Award className="w-4 h-4" />
                   {t("viewAllDiplomas")}
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
               )}
-              <Link
-                href="/courses"
-                role="menuitem"
-                onClick={() => setOpen(false)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-dark transition-colors"
-              >
-                <BookOpen className="w-4 h-4" />
-                {t("viewAllCourses")}
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
             </div>
           </div>
         </div>

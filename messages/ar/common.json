@@ -114,7 +114,11 @@
       "system": "النظام"
     },
     "reportedReviews": "التقييمات المبلّغ عنها",
-    "myDiplomas": "دبلوماتي"
+    "myDiplomas": "دبلوماتي",
+    "diplomasTagline": "برامج متعددة المسارات مع شهادات",
+    "language": "اللغة",
+    "languageEnglish": "الإنجليزية",
+    "languageArabic": "العربية"
   },
   "footer": {
     "description": "لينكاديمي هي منصة تعليم إلكتروني ثنائية اللغة تربط الطلاب بخبراء التدريس في مصر.",

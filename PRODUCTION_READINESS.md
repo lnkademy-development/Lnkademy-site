@@ -562,6 +562,18 @@ All prior-round DoD criteria verified against the current build:
 
 ---
 
+
+### Round 8i: Navbar upgrade Part A (Diplomas prominence) + site-wide en/ar language switcher with default-English (Part B) (2026-08-16)
+| Criterion | Status | Evidence |
+|---|---|---|
+| Fresh anonymous sessions always start English regardless of browser locale | ✅ PASS | `src/proxy.ts` clones the request with `accept-language → en` when no `NEXT_LOCALE` cookie exists. E2E Browser A sends real `Accept-Language: ar-EG,ar;q=0.9` (verified on the navigation request) → page renders `lang="en"` at `/` with NO redirect and NO cookie written. Prod smoke identical via curl |
+| Explicit language choice persists and overrides browser locale | ✅ PASS | Switching writes a 1-year `NEXT_LOCALE` cookie (`path=/; samesite=lax`) + hard-navigates to the canonical URL. Cookie `NEXT_LOCALE=ar` → `307 /ar`; `NEXT_LOCALE=ar` + `/courses` → `307 /ar/courses`; after switching back, cookie `NEXT_LOCALE=en` and unprefixed `/courses` serve English |
+| Arabic renders RTL-correct with canonical URLs, English unprefixed | ✅ PASS | EN = unprefixed `/...`; AR = `/ar/...` (`applyLocale`). E2E: switch → `/ar` with `lang=ar dir=rtl`, back → `/courses` `lang=en dir=ltr`; mobile AR has no horizontal overflow. Hard navigation used because the App-Router client dedupes unprefixed pushes (proven silent no-op) and next-intl's own router forces non-canonical `/en/...` |
+| Navbar upgrade: Diplomas prominence + under-surfaced Blog surfaced, top-level count stays 1 | ✅ PASS | Explore mega-menu: featured Diplomas band (Award + `nav.diplomasTagline`, flag-aware) + swapped CTAs ("View All Courses" outline, "Browse Diplomas" filled primary) + Blog link; mobile drawer: Blog row added. `header > nav` children = 1 (Explore only). E2E asserts band/tagline/Blog/CTA classes + count across EN and AR |
+| Auth redirects actually run (proxy was dead code) | ✅ PASS | Next 16.2.11 `middleware`→`proxy` rename + `src/` layout meant root `proxy.ts` was ignored (only deprecated `src/middleware.ts` compiled). Fixed: `git mv proxy.ts src/proxy.ts`, deleted `src/middleware.ts`. Now: unauth `/dashboard` → `/sign-in?callbackUrl=%2Fdashboard`; unauth `/ar/dashboard` → `/ar/sign-in?callbackUrl=%2Far%2Fdashboard`; session-cookie `/sign-in` → `/dashboard` (prod smoke) |
+| No regressions: typecheck, build, migration, i18n parity | ✅ PASS | `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (68 routes + `ƒ Proxy (Middleware)`); no schema migration needed (cookie-only persistence); `messages/en|ar/common.json` en/ar pair keys verified; `nav-locale-e2e.mjs` ALL PASS across 3 fresh headless-Chrome profiles; no `x-proxy-debug` diagnostic header remains |
+
+**Overall Regression (Round 8i):** ✅ **ALL PRIOR DoD CRITERIA PASS**
 ## 5. Known Gaps Reconciliation
 
 After this round, the known gaps in `PROJECT_MAP.md` have been reorganized into two categories:
