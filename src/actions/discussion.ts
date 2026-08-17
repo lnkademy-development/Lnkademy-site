@@ -45,31 +45,118 @@ async function requireChannelAccess(channelId: string, userId: string) {
   return { channel, courseId: channel.courseId };
 }
 
-// ─── Get Channels for Course ───────────────────────────
+async function requireCourseAccess(courseId: string, userId: string) {
+  const enrollment = await db.enrollment.findUnique({
+    where: { userId_courseId: { userId, courseId } },
+    select: { id: true, status: true },
+  });
 
-export async function getChannels(courseId: string) {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const course = await db.course.findUnique({
+    where: { id: courseId },
+    select: { instructorId: true },
+  });
 
-  return db.discussionChannel.findMany({
-    where: { courseId },
-    orderBy: { createdAt: "asc" },
-    include: {
-      _count: { select: { messages: true } },
+  const isEnrolled = enrollment?.status === "ACTIVE" || enrollment?.status === "COMPLETED";
+  const isInstructor = course?.instructorId === userId;
+
+  if (!isEnrolled && !isInstructor) {
+    throw new Error("FORBIDDEN: Must be enrolled in the course");
+  }
+
+  return { isEnrolled, isInstructor };
+}
+
+// ─── Get or Create Channel ─────────────────────────────
+
+async function getOrCreateChannel(courseId: string, lessonId?: string | null) {
+  const existing = await db.discussionChannel.findFirst({
+    where: { courseId, lessonId: lessonId ?? null },
+  });
+  if (existing) return existing;
+
+  const lesson = lessonId
+    ? await db.lesson.findUnique({ where: { id: lessonId }, select: { title: true } })
+    : null;
+
+  return db.discussionChannel.create({
+    data: {
+      courseId,
+      lessonId: lessonId ?? null,
+      name: lesson ? lesson.title : "General",
     },
   });
 }
 
+// ─── Get Channels for Course ───────────────────────────
+
+export async function getChannels(courseId: string, lessonId?: string) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+
+  const where: Record<string, unknown> = { courseId };
+  if (lessonId) {
+    where.OR = [{ lessonId }, { lessonId: null }];
+  } else {
+    where.lessonId = null;
+  }
+
+  return db.discussionChannel.findMany({
+    where,
+    orderBy: { createdAt: "asc" },
+    include: {
+      _count: { select: { messages: true } },
+      lesson: { select: { id: true, title: true } },
+    },
+  });
+}
+
+// ─── Get Lessons for Course (scope selector) ───────────
+
+export async function getCourseLessons(courseId: string) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+
+  await requireCourseAccess(courseId, session.user.id);
+
+  const modules = await db.module.findMany({
+    where: { courseId },
+    select: {
+      id: true,
+      title: true,
+      lessons: {
+        select: { id: true, title: true, type: true },
+        orderBy: { sortOrder: "asc" },
+      },
+    },
+    orderBy: { sortOrder: "asc" },
+  });
+
+  return modules.flatMap((m) =>
+    m.lessons.map((l) => ({
+      id: l.id,
+      title: l.title,
+      type: l.type,
+      moduleTitle: m.title,
+    }))
+  );
+}
+
 // ─── Get Messages for Channel ──────────────────────────
 
-export async function getMessages(channelId: string) {
+export async function getMessages(channelId: string, lessonId?: string) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
 
   await requireChannelAccess(channelId, session.user.id);
 
+  const where: Record<string, unknown> = { channelId, parentMessageId: null };
+  if (lessonId) {
+    where.lessonId = lessonId;
+  }
+  // When lessonId is undefined, return ALL messages (no lessonId filter)
+
   return db.discussionMessage.findMany({
-    where: { channelId, parentMessageId: null },
+    where,
     orderBy: [
       { isPinned: "desc" },
       { createdAt: "asc" },
@@ -92,7 +179,7 @@ export async function getMessages(channelId: string) {
 
 // ─── Create Message ────────────────────────────────────
 
-export async function createMessage(input: { channelId: string; content: string; parentMessageId?: string }) {
+export async function createMessage(input: { channelId: string; content: string; parentMessageId?: string; lessonId?: string }) {
   const { userId, user } = await requireDiscussionSession();
   const parsed = createMessageSchema.parse(input);
 
@@ -114,6 +201,7 @@ export async function createMessage(input: { channelId: string; content: string;
       authorId: userId,
       content: parsed.content,
       parentMessageId: parsed.parentMessageId ?? null,
+      lessonId: parsed.lessonId ?? null,
     },
     include: {
       author: {
@@ -127,10 +215,22 @@ export async function createMessage(input: { channelId: string; content: string;
     action: "discussion.message.create",
     targetType: "DiscussionMessage",
     targetId: message.id,
-    details: { channelId: parsed.channelId, courseId: channel.courseId },
+    details: { channelId: parsed.channelId, courseId: channel.courseId, lessonId: parsed.lessonId ?? null },
   });
 
   return message;
+}
+
+// ─── Ensure Channel Exists (for auto-creation) ─────────
+
+export async function ensureChannel(input: { courseId: string; lessonId?: string }) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+
+  await requireCourseAccess(input.courseId, session.user.id);
+
+  const channel = await getOrCreateChannel(input.courseId, input.lessonId);
+  return { id: channel.id, name: channel.name };
 }
 
 // ─── Pin / Unpin Message ───────────────────────────────

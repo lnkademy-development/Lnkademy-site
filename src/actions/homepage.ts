@@ -3,6 +3,7 @@
 import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
+import { computeEnrollmentProgress } from "@/actions/enrollment";
 import { getRecommendedCourses } from "@/lib/services/recommendation";
 import {
   getInstructorBadgePointsMap,
@@ -205,7 +206,7 @@ function orderByIds<T extends { id: string }>(rows: T[], ids: string[]): T[] {
   return ids.map((id) => byId.get(id)).filter((r): r is T => Boolean(r));
 }
 
-export async function getHomepageData(): Promise<HomepageData> {
+export async function getHomepageData(excludeCourseIds: string[] = []): Promise<HomepageData> {
   const DEFAULT_SECTIONS: SectionConfig[] = [
     { id: "hero", type: "hero", title: "Welcome", visible: true },
     { id: "popular", type: "popular_courses", title: "Popular Courses", visible: true },
@@ -262,7 +263,10 @@ export async function getHomepageData(): Promise<HomepageData> {
 
     // 4. Get popular courses (fallback for non-logged-in users)
     const popularCourses = await db.course.findMany({
-      where: { status: "PUBLISHED" },
+      where: {
+        status: "PUBLISHED",
+        ...(excludeCourseIds.length > 0 ? { id: { notIn: excludeCourseIds } } : {}),
+      },
       include: {
         instructor: { select: { id: true, name: true, instructorProfile: { select: { verified: true } } } },
         category: { select: { id: true, name: true, slug: true } },
@@ -287,7 +291,10 @@ export async function getHomepageData(): Promise<HomepageData> {
 
     // 6. Get trending courses (recently high-activity by enrollment count)
     const trendingCourses = await db.course.findMany({
-      where: { status: "PUBLISHED" },
+      where: {
+        status: "PUBLISHED",
+        ...(excludeCourseIds.length > 0 ? { id: { notIn: excludeCourseIds } } : {}),
+      },
       include: {
         instructor: { select: { id: true, name: true, instructorProfile: { select: { verified: true } } } },
         category: { select: { id: true, name: true, slug: true } },
@@ -300,7 +307,10 @@ export async function getHomepageData(): Promise<HomepageData> {
 
     // 7. Get new releases (recently published courses)
     const newReleases = await db.course.findMany({
-      where: { status: "PUBLISHED" },
+      where: {
+        status: "PUBLISHED",
+        ...(excludeCourseIds.length > 0 ? { id: { notIn: excludeCourseIds } } : {}),
+      },
       include: {
         instructor: { select: { id: true, name: true, instructorProfile: { select: { verified: true } } } },
         category: { select: { id: true, name: true, slug: true } },
@@ -456,9 +466,16 @@ export async function getHomepageData(): Promise<HomepageData> {
       ),
     ];
 
-    if (allCourseIds.length > 0) {
+    const filteredCuratedIds = excludeCourseIds.length > 0
+      ? allCourseIds.filter((id) => !excludeCourseIds.includes(id))
+      : allCourseIds;
+
+    if (filteredCuratedIds.length > 0) {
       const curatedCoursesRaw = await db.course.findMany({
-        where: { id: { in: allCourseIds }, status: "PUBLISHED" },
+        where: {
+          id: { in: filteredCuratedIds },
+          status: "PUBLISHED",
+        },
         include: {
           instructor: { select: { id: true, name: true, instructorProfile: { select: { verified: true } } } },
           category: { select: { id: true, name: true, slug: true } },
@@ -609,12 +626,17 @@ export async function getStudentRecommendations(userId: string): Promise<Student
       take: 5,
     });
 
+    const progressMap = await computeEnrollmentProgress(
+      userId,
+      enrollments.map((e) => e.courseId),
+    );
+
     continueLearning = enrollments.map((e) => ({
       courseId: e.course.id,
       courseTitle: e.course.title,
       courseSlug: e.course.slug,
       thumbnailUrl: e.course.thumbnailUrl,
-      progressPercent: e.progressPercent,
+      progressPercent: progressMap.get(e.courseId) ?? 0,
       lastActivityAt: e.lastActivityAt.toISOString(),
     }));
 

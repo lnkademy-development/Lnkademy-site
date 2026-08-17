@@ -2,6 +2,238 @@
 
 ---
 
+## 2026-08-17 (Email verification + Transport architecture fix)
+
+### Phase
+Feature: Email verification via Better Auth + production transport fix.
+
+### Type
+Feature + infrastructure fix. No schema changes (emailVerified field already exists).
+
+### Key Changes
+
+**Transport architecture fix:**
+- **`notification.ts`**: Replaced `require("@/lib/...")` with direct `import { ResendTransport }` at top level. The `require()` with path aliases failed at runtime because the bundler doesn't resolve `@/` in `require()` calls. The circular dependency was broken by switching `resend-transport.ts` to `import type` for `NotificationTransport`/`NotificationTransportPayload`.
+- **`resend-transport.ts`**: Changed `import` to `import type` for `NotificationTransport` and `NotificationTransportPayload` to break the circular dependency with `notification.ts`.
+- **`instrumentation.ts`**: Removed the duplicate transport wiring (was gated behind `NEXT_RUNTIME` which isn't set in `next dev`). Transport is now self-resolving in `notification.ts`.
+- **`next.config.ts`**: Added `"resend"` to `serverExternalPackages` to prevent bundler issues.
+
+**Email verification (Better Auth built-in):**
+- **`auth.ts`**: Enabled `requireEmailVerification: true`. Added `emailVerification` config with `sendVerificationEmail` callback that sends a styled HTML email via `getNotificationTransport()`. Set `sendOnSignUp: true` (auto-sends on registration) and `autoSignInAfterVerification: false`.
+- **`middleware.ts`** (renamed from `proxy.ts`): Now actually runs as Next.js middleware (was a dead file before). Added `/check-email` and `/verify-email` to auth paths so they don't redirect authenticated users away.
+- **`dashboard/layout.tsx`**: Added server-side `emailVerified` check — unverified users are redirected to `/check-email`.
+- **Sign-up page**: Redirects to `/check-email` after registration instead of `/dashboard`.
+- **Sign-in page**: Detects `EMAIL_NOT_VERIFIED` error from Better Auth and redirects to `/check-email`.
+- **`/check-email` page** (new): Shows "Check your email" with a resend button. Uses `resendVerificationEmail` server action.
+- **`/verify-email` page** (new): Handles the Better Auth verification callback (`/api/auth/verify-email?token=...&callbackURL=...`). Shows loading/success/error states.
+- **`resendVerificationEmail` server action** (new): Calls Better Auth's `POST /send-verification-email` for the current session user.
+- **`super-admin.ts`**: Admin-invited users are now created with `emailVerified: true`.
+- **`leadership.ts`**: Volunteer users are now created with `emailVerified: true`.
+
+### Files Changed
+- `src/lib/services/notification.ts` (transport resolution rewrite)
+- `src/lib/services/transports/resend-transport.ts` (import type for circular dep fix)
+- `src/instrumentation.ts` (removed duplicate transport wiring)
+- `next.config.ts` (added resend to serverExternalPackages)
+- `src/lib/auth.ts` (emailVerification config)
+- `src/middleware.ts` (renamed from proxy.ts, now active)
+- `src/app/[locale]/(dashboard)/dashboard/layout.tsx` (emailVerified check)
+- `src/app/[locale]/(auth)/sign-up/page.tsx` (redirect to /check-email)
+- `src/app/[locale]/(auth)/sign-in/page.tsx` (handle EMAIL_NOT_VERIFIED)
+- `src/app/[locale]/(auth)/check-email/page.tsx` (new)
+- `src/app/[locale]/(auth)/verify-email/page.tsx` (new)
+- `src/actions/auth.ts` (resendVerificationEmail action)
+- `src/actions/super-admin.ts` (emailVerified: true for invited users)
+- `src/actions/leadership.ts` (emailVerified: true for volunteers)
+- `messages/en/common.json` (checkEmail i18n keys)
+- `messages/ar/common.json` (checkEmail i18n keys)
+
+---
+
+## 2026-08-17 (Transport auto-initialization fix)
+
+### Phase
+Bug fix — newsletter emails always fail because transport defaults to ConsoleLogTransport.
+
+### Type
+Bug fix. No schema changes.
+
+### Breaking Changes
+None.
+
+### Key Changes
+- **Notification transport auto-detection** (`src/lib/services/notification.ts`): `getNotificationTransport()` now self-initializes on first access. It reads `NOTIFICATION_TRANSPORT` and `RESEND_API_KEY` from `process.env` at call time, creates `ResendTransport` when the API key is available (or when explicitly set to `"resend"`), and falls back to `ConsoleLogTransport` otherwise. The transport is cached for subsequent calls. This replaces the old approach where `instrumentation.ts` was responsible for calling `setNotificationTransport()` at boot — which failed in `next dev` because `NEXT_RUNTIME` is not always set, leaving the transport permanently stuck on `ConsoleLogTransport`.
+
+### Root Cause
+`instrumentation.ts` wrapped all transport wiring inside `if (process.env.NEXT_RUNTIME === "nodejs")`. In `next dev` mode, this env var may not be set, so `setNotificationTransport()` was never called. The default `ConsoleLogTransport` remained active for all code paths. Meanwhile, the `ResendTransport` error swallowing (fixed earlier) hid the fact that no real transport was active — the campaign worker counted every `ConsoleLogTransport.send()` as "sent" since it never throws.
+
+### Files Changed
+- `src/lib/services/notification.ts`
+
+---
+
+## 2026-08-17 (ResendTransport error propagation fix)
+
+### Phase
+Bug fix — newsletter campaign emails silently failing.
+
+### Type
+Bug fix. No schema changes.
+
+### Breaking Changes
+None.
+
+### Key Changes
+- **ResendTransport** (`src/lib/services/transports/resend-transport.ts`): `send()` now **throws on delivery failure** (Resend API errors or network errors) instead of silently swallowing them. Previously, the transport caught all errors internally and returned void, which caused the email campaign worker to count every send as successful even when Resend rejected it. Campaigns would show status "SENT" with `failedCount: 0` while no emails were actually delivered. All existing callers (`email-campaigns.ts`, `advertising-blast.ts`, `service-request-lifecycle.ts`, `sendTestNotification`) already wrap `transport.send()` in try/catch, so this change is safe.
+
+### Root Cause
+`ResendTransport.send()` swallowed all errors (API errors + network errors) via internal try/catch. The email campaign worker's per-recipient loop only increments `failed` when `transport.send()` throws. Since the transport never threw, `failed` stayed 0 and the campaign was marked "SENT" even though every email delivery failed silently.
+
+### Files Changed
+- `src/lib/services/transports/resend-transport.ts`
+
+---
+
+## 2026-08-17 (Resend email transport)
+
+### Phase
+Production-ready email delivery via the Resend API, completing the NotificationTransport abstraction.
+
+### Type
+Infrastructure. No schema changes. Transport layer only — zero calling-code changes.
+
+### Breaking Changes
+None.
+
+### Key Changes
+- **ResendTransport** (`src/lib/services/transports/resend-transport.ts`): Rewrote the transport implementation. Constructor validates `RESEND_API_KEY` is set (throws if missing). `send()` calls `resend.emails.send()` and **throws on Resend API errors or network failures** — callers are expected to handle errors via try/catch (all existing callers already do). `from` address defaults to `Lnkademy <onboarding@resend.dev>` which works immediately without DNS verification.
+- **Boot wiring** (`src/instrumentation.ts`): Replaced the old restrictive guard (which rejected `onboarding@resend.dev`) with a new `NOTIFICATION_TRANSPORT` env var switch. Three modes: `"console"` (explicit ConsoleLogTransport), `"resend"` (explicit ResendTransport), unset (auto-detect: Resend when `RESEND_API_KEY` is set, else console). `EMAIL_FROM` is optional — omitting it uses the Resend dev sender. Adding a custom domain sender (e.g. `Lnkademy <noreply@lnkademy.com>`) is flagged as a follow-up requiring DNS SPF/DKIM setup.
+- **.env.example**: Documented `RESEND_API_KEY`, `NOTIFICATION_TRANSPORT`, and `EMAIL_FROM` with usage notes and a link to the Resend API keys page.
+- **Test endpoint** (`GET /api/dev-test-email?to=email`): Dev-only route that sends a real email through the active transport. Returns JSON with transport name and recipient. Blocked in production.
+- **Test server action** (`sendTestNotification`): Server action in `notification-dashboard.ts` that sends a test email through the active transport, usable from the app UI.
+- **No calling-code changes**: All existing callers (`service-request-lifecycle.ts`, `advertising-blast.ts`, `email-campaigns.ts`) already provide HTML in `transport.send()` and wrap calls in try/catch — they work unchanged with the real transport.
+
+### Files Changed
+- `src/lib/services/transports/resend-transport.ts`
+- `src/instrumentation.ts`
+- `.env.example`
+- `.env` (updated `RESEND_API_KEY`)
+- `src/actions/notification-dashboard.ts` (added `sendTestNotification`)
+- `src/app/api/dev-test-email/route.ts` (new — dev-only test endpoint)
+- `CHANGELOG.md`
+
+---
+
+## 2026-08-17 (Peer review as content-block type)
+
+### Phase
+Feature: peer review as a first-class content-block type in the course builder.
+
+### Type
+Feature addition + schema change. Added `PEER_REVIEW` to `LessonType` enum, `peerReview Json?` field on `Lesson`, and `lessonId String?` FK on `RubricCriterion` + `ProjectSubmission` with back-relations. `npx prisma db push` applied.
+
+### Breaking Changes
+None. Existing course-level peer review (`PeerReviewConfig` with `courseId`, `RubricCriterion` with `courseId`, `ProjectSubmission` with `courseId`) remains untouched. New lesson-scoped peer review uses `lessonId` FKs.
+
+### Key Changes
+- **Schema**: Added `PEER_REVIEW` to `LessonType` enum, `peerReview Json?` to `Lesson`, `lessonId String?` FK to `RubricCriterion` + `ProjectSubmission` with `@@index([lessonId])` on both.
+- **Validations**: Added `peerReviewConfigValidationSchema` (minReviews, anonymous, deadlineDays, minFeedbackLength, eligibility, isRequiredForCompletion). Added `peerReview` field to `createLessonSchema` and `updateLessonSchema`.
+- **Backend — lesson CRUD**: `createLesson` and `updateLesson` persist `peerReview` JSON field. New `savePeerReviewConfig` action (parallel to `saveQuizDefinition`).
+- **Backend — certificate completion gate**: `issueCertificate` now separates lessons into required vs optional. Non-PEER_REVIEW lessons always required. PEER_REVIEW lessons required only when `isRequiredForCompletion: true` (default true). PEER_REVIEW completion = `ProjectSubmission` with status `REVIEWED`. Certificate issued only when all required lessons are satisfied.
+- **Backend — markLessonComplete guard**: PEER_REVIEW lessons rejected (like QUIZ). Completion happens automatically when submission receives enough reviews.
+- **Backend — review auto-complete**: When a submission transitions to `REVIEWED` (enough reviews received), the PEER_REVIEW lesson is auto-completed for the submitter via `LessonProgress.upsert`. Best-effort certificate issuance triggered.
+- **Backend — lesson-scoped criteria**: `getCriteria` supports optional `lessonId` parameter. `getReviewPageData` and `createReview` pass `lessonId` when available.
+- **Backend — module select**: `getModulesForCourse` now selects `peerReview` field on lessons.
+- **Data layer — learn-course**: `LearnCourseLesson` type includes `peerReview` field. `loadLearnCourse` selects and maps peerReview data. `progressSummary` unchanged (simple lesson counter).
+- **UI — lesson wizard**: PEER_REVIEW is now a full content step (not a redirect). Config form includes min reviews, min feedback length, deadline days, eligibility (enrolled/after submission), anonymous toggle, and required-for-certificate toggle. Review step shows config summary. Save handler persists peerReview JSON + calls `savePeerReviewConfig`.
+- **UI — course edit page**: PEER_REVIEW gets `Users` icon in lesson type icon mapper.
+- **UI — player**: New `PeerReviewPlayer` component renders config info, min reviews, anonymity, deadline, and eligibility. Shows "completed" badge or "Go to Peer Review" link. Sidebar shows `Users` icon for PEER_REVIEW lessons.
+- **UI — learn page**: Type cast includes PEER_REVIEW. peerReview data passed through to player.
+- **i18n**: Added `peerMinReviews`, `peerMinFeedbackLength`, `peerDeadlineDays`, `peerDeadlineDaysPlaceholder`, `peerEligibility`, `peerEligibilityEnrolled`, `peerEligibilitySubmitted`, `peerAnonymous`, `peerRequiredForCompletion` to courseBuilder. Added `peerReviewNotConfigured`, `peerReviewTitle`, `peerReviewDescription`, `peerReviewGoTo`, `peerReviewCompleted`, `peerMinReviews`, `peerAnonymous`, `peerDeadlineDays`, `peerMinFeedbackLength`, `days`, `chars`, `yes`, `no` to learning. All keys in en + ar.
+- **End-to-end submission flow**: `submitProject` accepts optional `lessonId`. Duplicate check scoped per user+lesson when lessonId provided (per user+course otherwise). `getSubmissions` accepts optional `lessonId` filter. `SubmissionForm` accepts `lessonId` prop and passes it through.
+- **Rubric CRUD lesson scoping**: `getRubric` accepts optional `lessonId` (fetches by lessonId instead of courseId). `createCriterion` accepts optional `lessonId`, verifies lesson exists and is PEER_REVIEW type.
+- **Peer review page lesson scoping**: Route accepts `?lesson=lessonId` query param. Page passes `lessonId` to `getMyReviewHub` and `CoursePeerReview`. `getMyReviewHub` accepts optional `lessonId` parameter — when provided, fetches lesson config from `Lesson.peerReview` JSON, filters submissions by lessonId, and scopes rubric counts to lesson.
+- **CoursePeerReview component**: Accepts `lessonId` prop, passes it to `SubmissionForm`.
+
+### Files Changed
+- `prisma/schema.prisma`
+- `src/lib/validations/instructor.ts`
+- `src/lib/validations/submission.ts`
+- `src/actions/module.ts`
+- `src/actions/certificate.ts`
+- `src/actions/learning.ts`
+- `src/actions/review.ts`
+- `src/actions/submission.ts`
+- `src/actions/rubric.ts`
+- `src/lib/learn-course.ts`
+- `src/components/instructor/lesson-wizard.tsx`
+- `src/components/learning/player.tsx`
+- `src/components/learning/course-peer-review.tsx`
+- `src/components/reviews/submission-form.tsx`
+- `src/app/[locale]/(dashboard)/dashboard/instructor/courses/[id]/edit/page.tsx`
+- `src/app/[locale]/(public)/courses/[slug]/learn/page.tsx`
+- `src/app/[locale]/(public)/courses/[slug]/learn/peer-review/page.tsx`
+- `messages/en/common.json`
+- `messages/ar/common.json`
+- `CHANGELOG.md`
+
+---
+
+## 2026-08-16 (Three-part feature: unified catalog, enrollment exclusion, display order)
+
+### Phase
+Three features implemented simultaneously: (1) unified catalog with type filter, (2) homepage rails exclude enrolled courses, (3) drag-and-drop display order for catalogs + instructor profiles.
+
+### Type
+Feature addition + UX improvement + admin tooling. Schema changes (displayOrder field on Course and Diploma; courseOrder field on InstructorProfile).
+
+### Breaking Changes
+None.
+
+### Key Changes
+- **Part 1 — Unified catalog with type filter**: `/courses` page now shows both courses AND diplomas. New `type` URL param (`all`/`courses`/`diplomas`) filters content. Server action `getCatalogItems()` fetches both types in parallel, normalizes to a unified `CatalogItem` type (discriminated union of `CatalogCourseItem` | `CatalogDiplomaItem`), and merges/sorts them. `FilterBar` component gains type filter pills with counts. Level and language filters are hidden when viewing diplomas only. `/diplomas` page remains unchanged for direct navigation.
+- **Part 2 — Homepage enrollment exclusion**: Logged-in users no longer see courses they're already enrolled in on homepage rails (popular, trending, new releases, curated). `getHomepageData(excludeCourseIds)` accepts an array of course IDs to exclude. Homepage server component fetches active enrollment IDs and passes them. "Continue learning" strip (if activated) still shows enrolled courses. Logged-out users see all courses.
+- **Part 3 — Drag-and-drop display order**: Added `displayOrder: Float?` field to `Course` and `Diploma` models. New admin page `/dashboard/admin/catalog-order` with drag-and-drop reordering using `@hello-pangea/dnd`. API route `/api/admin/catalog-order` persists display order. `getCatalogCourses` and `getCatalogDiplomas` support `display` sort option. Default sort uses `displayOrder` (nulls last) then fallback metric. Added `courseOrder: Json?` field to `InstructorProfile`. Instructor profile customize page now has a `CoursesEditor` component with drag-and-drop reordering — instructors can reorder their published courses on their public profile. `getInstructorProfile` respects custom course order.
+
+### Files
+- **Part 1**: `src/actions/course.ts` (new types + `getCatalogItems`), `src/app/[locale]/(public)/courses/page.tsx`, `src/components/courses/catalog-client.tsx`, `src/components/courses/filter-bar.tsx`
+- **Part 2**: `src/actions/homepage.ts` (`getHomepageData` signature + exclusion clauses), `src/app/[locale]/page.tsx` (auth + enrollment fetch)
+- **Part 3**: `prisma/schema.prisma` (displayOrder on Course/Diploma, courseOrder on InstructorProfile), `prisma/migrations/20260816000000_add_display_order/migration.sql`, `prisma/migrations/20260816010000_add_instructor_course_order/migration.sql`, `src/actions/course.ts` (display sort), `src/actions/diploma.ts` (display sort + displayOrder in enriched output), `src/actions/profile.ts` (`saveCourseOrder`, courseOrder fetch in `getInstructorProfile`), `src/app/[locale]/(dashboard)/dashboard/admin/catalog-order/page.tsx`, `src/components/admin/catalog-order-client.tsx`, `src/app/api/admin/catalog-order/route.ts`, `src/app/[locale]/(dashboard)/dashboard/instructor/profile-customize/page.tsx` (CoursesEditor component), `src/lib/validations/profile-layout.ts` (coursesDataSchema)
+- **i18n**: `messages/en/common.json`, `messages/ar/common.json` (new filter keys: `allTypes`, `courses`, `diplomas`)
+
+### Verification
+- `npx tsc --noEmit` exit 0.
+- `CI=1 npx next build` GREEN (routes include `/api/admin/catalog-order`).
+- Schema: `displayOrder` nullable Float on Course and Diploma; `courseOrder` nullable JSON on InstructorProfile.
+
+---
+
+## 2026-08-16 (Bug fixes: live enrollment progress + certificate logo reliability)
+
+### Phase
+Two bug fixes applied simultaneously.
+
+### Type
+Runtime behavior fix + reliability improvement. No schema changes.
+
+### Breaking Changes
+None.
+
+### Key Changes
+- **Bug 4 — Dashboard progress circle stuck at 0%**: `Enrollment.progressPercent` was never updated after lesson completion. Fixed by computing progress on-the-fly from `LessonProgress` counts instead of reading the stale DB column. New `computeEnrollmentProgress(userId, courseIds)` helper in `src/actions/enrollment.ts` groups lessons by course, counts completed, and returns a `Map<courseId, percent>`. Applied to: `getMyEnrollments`, `getContinueLearning`, `getContinueLearningFull`, `getPersonalizedInsight` (student-dashboard.ts), `getStudentRecommendations` (homepage.ts), and `listEnrollments` (admin.ts with per-user-per-course variant).
+- **Bug 5 — Platform logo missing from certificates**: `readStorageBuffer()` in `src/lib/certificates/logos.ts` fetched logo via a signed URL API route. That route's `Content-Security-Policy: default-src 'none'; sandbox` header could cause silent server-side fetch failures. Fixed by reading directly from local disk first (`fs.readFile` from `storage/`), falling back to the signed URL path for remote providers.
+
+### Files
+Modified: `src/actions/enrollment.ts`, `src/actions/student-dashboard.ts`, `src/actions/homepage.ts`, `src/actions/admin.ts`, `src/lib/certificates/logos.ts`.
+
+### Verification
+- `npx tsc --noEmit` exit 0.
+- `CI=1 npx next build` GREEN (68 routes).
+- DB check: 14 LessonProgress rows exist; all 5 enrollments show `progressPercent: 0` (stale); live computation returns correct values.
+- Logo file confirmed at `storage/certificates/logos/lnkademy-platform.png` (232KB); DB setting `certificate_platform_logo` points to it; `readStorageBuffer` now reads directly from disk.
+
+---
+
 ## 2026-08-16 (Footer config seed — populate SiteFooterConfig with default groups so the footer editor starts with real data instead of empty)
 
 ### Phase

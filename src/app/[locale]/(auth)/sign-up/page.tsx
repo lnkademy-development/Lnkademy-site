@@ -38,7 +38,7 @@ export default function SignUpPage() {
         email,
         password,
         username,
-        callbackURL: "/dashboard",
+        callbackURL: "/check-email",
       } as Parameters<typeof authClient.signUp.email>[0] & { username?: string });
 
       if (result.error) {
@@ -47,10 +47,10 @@ export default function SignUpPage() {
         if (result.data?.user?.id) {
           await completeSignUp(result.data.user.id);
         }
-        // Hard navigation (see sign-in for rationale): the session cookie is
-        // set, so the server renders /dashboard directly without racing server
-        // actions on /sign-up.
-        window.location.assign("/dashboard");
+        // Hard navigation to check-email: the session cookie is set but the
+        // user's email is not yet verified. The dashboard layout will redirect
+        // unverified users back to /check-email anyway.
+        window.location.assign(`/check-email?email=${encodeURIComponent(email)}`);
       }
     } catch {
       setError(t('errorGeneric'));

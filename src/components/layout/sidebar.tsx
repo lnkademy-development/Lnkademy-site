@@ -72,7 +72,6 @@ interface NavGroup {
 const STUDENT_NAV: NavItem[] = [
   { labelKey: "dashboard", href: "/dashboard", icon: LayoutDashboard },
   { labelKey: "myCourses", href: "/dashboard/enrollments", icon: BookOpen },
-  { labelKey: "peerReviews", href: "/dashboard/reviews", icon: Star },
   { labelKey: "notifications", href: "/dashboard/notifications", icon: Bell },
 ];
 

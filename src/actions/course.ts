@@ -250,6 +250,68 @@ export interface CatalogFilters {
   offset?: number;
 }
 
+export type CatalogItemType = "all" | "courses" | "diplomas";
+
+export type CatalogCourseItem = {
+  type: "course";
+  id: string;
+  title: string;
+  slug: string;
+  description: string;
+  price: number | null;
+  level: string;
+  language: string;
+  thumbnailUrl: string | null;
+  enrolledCount: number;
+  averageRating: number;
+  publishedAt: Date | null;
+  displayOrder: number | null;
+  category: { id: string; name: string; slug: string };
+  instructor: {
+    id: string;
+    name: string;
+    username: string | null;
+    verified: boolean;
+    badgePoints: number;
+    badgeTitleKey: string;
+  };
+};
+
+export type CatalogDiplomaItem = {
+  type: "diploma";
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  coverImageUrl: string | null;
+  price: number | null;
+  pricingPolicy: string;
+  publishedAt: Date | null;
+  displayOrder: number | null;
+  componentCount: number;
+  componentSum: number;
+  totalEnrolled: number;
+  rollupRating: number;
+  certificateAvailable: boolean;
+  instructor: {
+    id: string;
+    name: string;
+    username: string;
+    verified: boolean;
+    badgePoints: number;
+    badgeTitleKey: string;
+  };
+};
+
+export type CatalogItem = CatalogCourseItem | CatalogDiplomaItem;
+
+export interface CatalogItemsResult {
+  items: CatalogItem[];
+  total: number;
+  courseCount: number;
+  diplomaCount: number;
+}
+
 /**
  * Course catalog — courses ONLY. Diplomas are a separate Prisma model
  * (`db.diploma`) and live on their own `/diplomas` browsing page; they can
@@ -319,6 +381,9 @@ export async function getCatalogCourses(filters: CatalogFilters = {}) {
     case "price-high":
       orderBy = { price: "desc" };
       break;
+    case "display":
+      orderBy = { displayOrder: { nulls: "last", sort: "asc" } };
+      break;
     case "popular":
     default:
       orderBy = { enrolledCount: "desc" };
@@ -333,7 +398,7 @@ export async function getCatalogCourses(filters: CatalogFilters = {}) {
       skip: offset,
       select: {
         id: true, title: true, slug: true, description: true, price: true, level: true, language: true,
-        thumbnailUrl: true, enrolledCount: true, averageRating: true, publishedAt: true,
+        thumbnailUrl: true, enrolledCount: true, averageRating: true, publishedAt: true, displayOrder: true,
         category: { select: { id: true, name: true, slug: true } },
         instructor: {
           select: { id: true, name: true, username: true, instructorProfile: { select: { verified: true } } },
@@ -369,6 +434,110 @@ export async function getCatalogCategories() {
     orderBy: { sortOrder: "asc" },
     include: { _count: { select: { courses: true } } },
   });
+}
+
+export async function getCatalogItems(
+  filters: CatalogFilters & { type?: CatalogItemType } = {}
+): Promise<CatalogItemsResult> {
+  const { type = "all", ...rest } = filters;
+
+  const fetchCourses = type === "all" || type === "courses";
+  const fetchDiplomas = type === "all" || type === "diplomas";
+
+  const [courseResult, diplomaResult] = await Promise.all([
+    fetchCourses ? getCatalogCourses(rest) : Promise.resolve({ courses: [], total: 0 }),
+    fetchDiplomas
+      ? import("@/actions/diploma").then((m) =>
+          m.getCatalogDiplomas({
+            search: rest.search,
+            category: rest.category,
+            sort: rest.sort === "popular" ? "popular" : rest.sort === "newest" ? "newest" : rest.sort === "rating" ? "rating" : rest.sort === "price-low" ? "price-low" : rest.sort === "price-high" ? "price-high" : "newest",
+            limit: rest.limit ?? 50,
+            offset: rest.offset ?? 0,
+          })
+        )
+      : Promise.resolve({ diplomas: [], total: 0 }),
+  ]);
+
+  const courseItems: CatalogCourseItem[] = courseResult.courses.map((c) => ({
+    type: "course" as const,
+    id: c.id,
+    title: c.title,
+    slug: c.slug,
+    description: c.description,
+    price: c.price != null ? Number(c.price) : null,
+    level: c.level,
+    language: c.language,
+    thumbnailUrl: c.thumbnailUrl,
+    enrolledCount: c.enrolledCount,
+    averageRating: Number(c.averageRating),
+    publishedAt: c.publishedAt ?? null,
+    displayOrder: c.displayOrder ?? null,
+    category: c.category,
+    instructor: {
+      id: c.instructor.id,
+      name: c.instructor.name,
+      username: c.instructor.username,
+      verified: c.instructor.verified ?? false,
+      badgePoints: c.instructor.badgePoints ?? 0,
+      badgeTitleKey: c.instructor.badgeTitleKey ?? "",
+    },
+  }));
+
+  const diplomaItems: CatalogDiplomaItem[] = diplomaResult.diplomas.map((d) => ({
+    type: "diploma" as const,
+    id: d.id,
+    slug: d.slug,
+    title: d.title,
+    description: d.description,
+    coverImageUrl: d.coverImageUrl,
+    price: d.price != null ? Number(d.price) : null,
+    pricingPolicy: d.pricingPolicy,
+    publishedAt: d.publishedAt,
+    displayOrder: d.displayOrder ?? null,
+    componentCount: d.componentCount,
+    componentSum: d.componentSum,
+    totalEnrolled: d.totalEnrolled,
+    rollupRating: d.rollupRating,
+    certificateAvailable: d.certificateAvailable,
+    instructor: {
+      id: d.instructor.id,
+      name: d.instructor.name,
+      username: d.instructor.username,
+      verified: d.instructor.verified,
+      badgePoints: d.instructor.badgePoints,
+      badgeTitleKey: d.instructor.badgeTitleKey ?? "",
+    },
+  }));
+
+  let items = [...courseItems, ...diplomaItems];
+
+  if (rest.sort === "newest") {
+    items.sort((a, b) => (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0));
+  } else if (rest.sort === "rating") {
+    items.sort((a, b) => {
+      const aRating = a.type === "course" ? a.averageRating : a.rollupRating;
+      const bRating = b.type === "course" ? b.averageRating : b.rollupRating;
+      return bRating - aRating;
+    });
+  } else if (rest.sort === "price-low") {
+    items.sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
+  } else if (rest.sort === "price-high") {
+    items.sort((a, b) => (b.price ?? -Infinity) - (a.price ?? -Infinity));
+  } else {
+    items.sort((a, b) => {
+      const aCount = a.type === "course" ? a.enrolledCount : a.totalEnrolled;
+      const bCount = b.type === "course" ? b.enrolledCount : b.totalEnrolled;
+      return bCount - aCount;
+    });
+  }
+
+  return {
+    items,
+    total: courseResult.total + diplomaResult.total,
+    courseCount: courseResult.total,
+    diplomaCount: diplomaResult.total,
+  };
 }
 
 export async function getCourseBySlug(slug: string) {

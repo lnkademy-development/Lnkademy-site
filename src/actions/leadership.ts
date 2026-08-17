@@ -73,6 +73,7 @@ export async function registerVolunteer(input: { name: string; email: string; co
       email: parsed.email,
       name: parsed.name,
       username,
+      emailVerified: true,
     },
   });
 

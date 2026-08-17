@@ -6,14 +6,17 @@ import { useTranslations } from "next-intl";
 import {
   Play, CheckCircle, ChevronDown, ChevronRight,
   FileText, Paperclip, ArrowLeft, BookOpen, Clock, HelpCircle,
-  MessageSquare, StickyNote, PanelRightOpen, PanelRightClose, Code2,
+  MessageSquare, StickyNote, PanelRightOpen, PanelRightClose, Code2, Users,
+  Loader2,
 } from "lucide-react";
 import { recordWatchPing, markLessonComplete } from "@/actions/learning";
+import { hasSubmittedForLesson } from "@/actions/submission";
 import { DiscussionThread } from "@/components/community/discussion-thread";
 import { AiAssistantPanel } from "@/components/learning/ai-assistant-panel";
 import { CourseCompletionPrompt } from "@/components/learning/course-completion-prompt";
 import { QuizPlayer } from "@/components/learning/quiz-player";
 import { CodeExercisePlayer } from "@/components/learning/code-exercise-player";
+import { SubmissionForm } from "@/components/reviews/submission-form";
 import { sanitize } from "@/lib/sanitize";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
@@ -41,6 +44,15 @@ interface Lesson {
   isPreview: boolean;
   sortOrder: number;
   quiz?: unknown | null;
+  peerReview?: {
+    minReviews: number;
+    anonymous: boolean;
+    deadlineDays: number | null;
+    minFeedbackLength: number;
+    eligibility: string;
+    isRequiredForCompletion: boolean;
+    linkedAssignmentLessonId: string | null;
+  } | null;
   quizAttempt?: {
     id: string;
     attemptNumber: number;
@@ -373,41 +385,24 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
               rawDefinition={currentLesson.codeExercise}
             />
           ) : currentLesson && currentLesson.type === "ASSIGNMENT" ? (
-            <div className="max-w-3xl mx-auto p-8">
-              <h2 className="text-2xl font-bold text-text mb-6">{currentLesson.title}</h2>
-              {currentLesson.content && (
-                <div
-                  className="prose prose-slate max-w-none text-text mb-6"
-                  dangerouslySetInnerHTML={{ __html: sanitize(currentLesson.content) }}
-                />
-              )}
-              {(() => {
-                const a = (currentLesson.assignment ?? null) as {
-                  submissionRequirements?: string;
-                  dueDate?: string;
-                  gradingNotes?: string;
-                } | null;
-                return (
-                  <div className="bg-surface rounded-xl border border-border p-6 space-y-4">
-                    {a?.dueDate && (
-                      <p className="text-sm text-text">
-                        {t('learning.assignmentDueDate', { date: a.dueDate })}
-                      </p>
-                    )}
-                    {a?.submissionRequirements && (
-                      <div>
-                        <h3 className="text-sm font-semibold text-text mb-2">
-                          {t('learning.assignmentRequirements')}
-                        </h3>
-                        <p className="text-sm text-text whitespace-pre-wrap break-words">
-                          {a.submissionRequirements}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-            </div>
+            <AssignmentPlayer
+              lessonId={currentLesson.id}
+              lessonTitle={currentLesson.title}
+              content={currentLesson.content}
+              assignment={currentLesson.assignment}
+              courseId={course.id}
+              completed={lessonStates[currentLesson.id]?.completed ?? false}
+            />
+          ) : currentLesson && currentLesson.type === "PEER_REVIEW" ? (
+            <PeerReviewPlayer
+              lessonId={currentLesson.id}
+              lessonTitle={currentLesson.title}
+              peerReview={currentLesson.peerReview ?? null}
+              completed={lessonStates[currentLesson.id]?.completed ?? false}
+              courseSlug={course.slug}
+              courseId={course.id}
+              userId={userId}
+            />
           ) : currentLesson ? (
             <div className="flex items-center justify-center h-64">
               <div className="text-center">
@@ -527,6 +522,7 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
                       courseSlug={course.slug}
                       currentUserId={userId}
                       instructorId={course.instructorId}
+                      currentLessonId={currentLesson.id}
                     />
                   )}
 
@@ -604,6 +600,8 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
                                 <HelpCircle className="w-4 h-4 text-text-muted" />
                               ) : lesson.type === "CODE_EXERCISE" ? (
                                 <Code2 className="w-4 h-4 text-text-muted" />
+                              ) : lesson.type === "PEER_REVIEW" ? (
+                                <Users className="w-4 h-4 text-text-muted" />
                               ) : (
                                 <FileText className="w-4 h-4 text-text-muted" />
                               )}
@@ -659,4 +657,223 @@ function formatFileSize(bytes: number): string {
   const sizes = ["B", "KB", "MB", "GB"];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
+}
+
+// ─── Peer Review Player ───────────────────────────────
+
+function PeerReviewPlayer({
+  lessonId,
+  lessonTitle,
+  peerReview,
+  completed,
+  courseSlug,
+  courseId,
+  userId,
+}: {
+  lessonId: string;
+  lessonTitle: string;
+  peerReview: {
+    minReviews: number;
+    anonymous: boolean;
+    deadlineDays: number | null;
+    minFeedbackLength: number;
+    eligibility: string;
+    isRequiredForCompletion: boolean;
+    linkedAssignmentLessonId: string | null;
+  } | null;
+  completed: boolean;
+  courseSlug: string;
+  courseId: string;
+  userId: string;
+}) {
+  const t = useTranslations("learning");
+  const [assignmentSubmitted, setAssignmentSubmitted] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (!peerReview?.linkedAssignmentLessonId) {
+      setAssignmentSubmitted(true);
+      return;
+    }
+    hasSubmittedForLesson({ courseId, lessonId: peerReview.linkedAssignmentLessonId })
+      .then(setAssignmentSubmitted)
+      .catch(() => setAssignmentSubmitted(false));
+  }, [peerReview?.linkedAssignmentLessonId, courseId]);
+
+  if (!peerReview) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="text-center">
+          <Users className="w-12 h-12 text-text-muted mx-auto mb-3" />
+          <p className="text-text-muted">{t("peerReviewNotConfigured")}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (peerReview.linkedAssignmentLessonId && assignmentSubmitted === null) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="w-8 h-8 text-primary animate-spin" />
+      </div>
+    );
+  }
+
+  if (peerReview.linkedAssignmentLessonId && !assignmentSubmitted) {
+    return (
+      <div className="max-w-3xl mx-auto p-8">
+        <h2 className="text-2xl font-bold text-text mb-6">{lessonTitle}</h2>
+        <div className="bg-surface rounded-xl border border-border p-8 text-center space-y-4">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-warning/10">
+            <Users className="h-7 w-7 text-warning" />
+          </div>
+          <h3 className="text-lg font-semibold text-text">{t("peerReviewAssignmentRequired")}</h3>
+          <p className="text-sm text-text-muted max-w-md mx-auto">
+            {t("peerReviewAssignmentRequiredDesc")}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-3xl mx-auto p-8">
+      <h2 className="text-2xl font-bold text-text mb-6">{lessonTitle}</h2>
+
+      <div className="bg-surface rounded-xl border border-border p-6 space-y-4">
+        <div className="flex items-center gap-3 mb-4">
+          <Users className="w-6 h-6 text-primary" />
+          <h3 className="text-lg font-semibold text-text">{t("peerReviewTitle")}</h3>
+        </div>
+
+        <p className="text-sm text-text leading-relaxed">{t("peerReviewDescription")}</p>
+
+        <div className="grid grid-cols-2 gap-4 text-sm">
+          <div>
+            <span className="text-text-muted">{t("peerMinReviews")}: </span>
+            <span className="text-text font-medium">{peerReview.minReviews}</span>
+          </div>
+          <div>
+            <span className="text-text-muted">{t("peerAnonymous")}: </span>
+            <span className="text-text font-medium">{peerReview.anonymous ? t("yes") : t("no")}</span>
+          </div>
+          {peerReview.deadlineDays && (
+            <div>
+              <span className="text-text-muted">{t("peerDeadlineDays")}: </span>
+              <span className="text-text font-medium">{peerReview.deadlineDays} {t("days")}</span>
+            </div>
+          )}
+          <div>
+            <span className="text-text-muted">{t("peerMinFeedbackLength")}: </span>
+            <span className="text-text font-medium">{peerReview.minFeedbackLength} {t("chars")}</span>
+          </div>
+        </div>
+
+        {completed ? (
+          <div className="flex items-center gap-2 p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
+            <CheckCircle className="w-4 h-4" />
+            {t("peerReviewCompleted")}
+          </div>
+        ) : (
+          <Link
+            href={`/courses/${courseSlug}/learn/peer-review?lesson=${lessonId}`}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90"
+          >
+            <Users className="w-4 h-4" />
+            {t("peerReviewGoTo")}
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Assignment Player ──────────────────────────────────
+
+function AssignmentPlayer({
+  lessonId,
+  lessonTitle,
+  content,
+  assignment,
+  courseId,
+  completed,
+}: {
+  lessonId: string;
+  lessonTitle: string;
+  content: string | null;
+  assignment: unknown;
+  courseId: string;
+  completed: boolean;
+}) {
+  const t = useTranslations("learning");
+  const [existingSubmission, setExistingSubmission] = useState<{
+    id: string; title: string; description: string; submissionUrl: string; status: string;
+  } | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const a = (assignment ?? null) as {
+    submissionRequirements?: string;
+    dueDate?: string;
+    gradingNotes?: string;
+  } | null;
+
+  useEffect(() => {
+    import("@/actions/submission").then(({ getMySubmission }) =>
+      getMySubmission({ courseId, lessonId })
+        .then((sub) => setExistingSubmission(sub))
+        .catch(() => setExistingSubmission(null))
+        .finally(() => setLoading(false))
+    );
+  }, [courseId, lessonId]);
+
+  return (
+    <div className="max-w-3xl mx-auto p-8">
+      <h2 className="text-2xl font-bold text-text mb-6">{lessonTitle}</h2>
+      {content && (
+        <div
+          className="prose prose-slate max-w-none text-text mb-6"
+          dangerouslySetInnerHTML={{ __html: sanitize(content) }}
+        />
+      )}
+      <div className="bg-surface rounded-xl border border-border p-6 space-y-4">
+        {a?.dueDate && (
+          <p className="text-sm text-text">
+            {t('assignmentDueDate', { date: a.dueDate })}
+          </p>
+        )}
+        {a?.submissionRequirements && (
+          <div>
+            <h3 className="text-sm font-semibold text-text mb-2">
+              {t('assignmentRequirements')}
+            </h3>
+            <p className="text-sm text-text whitespace-pre-wrap break-words">
+              {a.submissionRequirements}
+            </p>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="flex items-center justify-center py-4">
+            <Loader2 className="w-6 h-6 text-primary animate-spin" />
+          </div>
+        ) : completed && existingSubmission?.status !== "SUBMITTED" ? (
+          <div className="flex items-center gap-2 p-3 bg-success/10 border border-success/20 rounded-lg text-sm text-success">
+            <CheckCircle className="w-4 h-4" />
+            {t("assignmentAlreadySubmitted")}
+          </div>
+        ) : (
+          <div>
+            <h3 className="text-sm font-semibold text-text mb-3">
+              {existingSubmission ? t("assignmentEditWork") : t("assignmentSubmitWork")}
+            </h3>
+            <SubmissionForm
+              courseId={courseId}
+              lessonId={lessonId}
+              existingSubmission={existingSubmission}
+              onSubmit={() => setExistingSubmission((prev) => prev ? { ...prev, status: "SUBMITTED" } : prev)}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }

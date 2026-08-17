@@ -37,7 +37,12 @@ export default function SignInPage() {
       });
 
       if (result.error) {
-        setError(result.error.message ?? t('errorInvalidCredentials'));
+        const msg = result.error.message ?? "";
+        if (msg.toLowerCase().includes("email_not_verified") || msg.toLowerCase().includes("email not verified")) {
+          window.location.assign(`/check-email?email=${encodeURIComponent(email)}`);
+          return;
+        }
+        setError(msg || t('errorInvalidCredentials'));
       } else {
         // Route to the highest-priority dashboard landing. /dashboard itself
         // is the universal student workspace and no longer redirects, so the

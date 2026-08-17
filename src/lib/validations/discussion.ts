@@ -4,6 +4,7 @@ export const createMessageSchema = z.object({
   channelId: z.string().min(1),
   content: z.string().min(1).max(5000),
   parentMessageId: z.string().optional(),
+  lessonId: z.string().optional(),
 });
 
 export const pinMessageSchema = z.object({

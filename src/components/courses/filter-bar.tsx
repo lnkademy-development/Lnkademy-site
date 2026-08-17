@@ -3,7 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useTransition } from "react";
 import { useTranslations } from "next-intl";
-import { Search, X } from "lucide-react";
+import { Search, X, BookOpen, Award } from "lucide-react";
 
 interface FilterBarProps {
   categories: { id: string; name: string; slug: string; _count: { courses: number } }[];
@@ -16,10 +16,14 @@ interface FilterBarProps {
     minRating?: string;
     search?: string;
     sort?: string;
+    type?: string;
   };
+  showTypeFilter?: boolean;
+  courseCount?: number;
+  diplomaCount?: number;
 }
 
-export function FilterBar({ categories, currentFilters }: FilterBarProps) {
+export function FilterBar({ categories, currentFilters, showTypeFilter, courseCount, diplomaCount }: FilterBarProps) {
   const t = useTranslations();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -61,6 +65,12 @@ export function FilterBar({ categories, currentFilters }: FilterBarProps) {
     { value: "price-high", label: t('catalog.filters.priceHigh') },
   ];
 
+  const TYPE_OPTIONS = [
+    { value: "all", label: t('catalog.filters.allTypes', { defaultValue: 'All' }), icon: null },
+    { value: "courses", label: t('catalog.filters.courses', { defaultValue: 'Courses' }), icon: BookOpen },
+    { value: "diplomas", label: t('catalog.filters.diplomas', { defaultValue: 'Diplomas' }), icon: Award },
+  ];
+
   const PRICE_RANGES = [
     { value: "", label: PRICE_LABELS[0] },
     { value: "0-0", label: PRICE_LABELS[1] },
@@ -75,6 +85,8 @@ export function FilterBar({ categories, currentFilters }: FilterBarProps) {
     { value: "4.0", label: RATING_LABELS[2] },
     { value: "3.5", label: RATING_LABELS[3] },
   ];
+
+  const isDiplomaOnly = currentFilters.type === "diplomas";
 
   const updateFilter = useCallback(
     (key: string, value: string) => {
@@ -99,17 +111,51 @@ export function FilterBar({ categories, currentFilters }: FilterBarProps) {
   }, [router, startTransition]);
 
   const hasActiveFilters = Object.values(currentFilters).some(
-    (v) => v && v !== "" && v !== "popular"
+    (v) => v && v !== "" && v !== "popular" && v !== "all"
   );
 
   return (
     <div className="space-y-4">
+      {/* Type filter pills */}
+      {showTypeFilter && (
+        <div className="flex items-center gap-2">
+          {TYPE_OPTIONS.map((opt) => {
+            const isActive = (currentFilters.type ?? "all") === opt.value;
+            const Icon = opt.icon;
+            return (
+              <button
+                key={opt.value}
+                onClick={() => updateFilter("type", opt.value === "all" ? "" : opt.value)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-full border transition-colors ${
+                  isActive
+                    ? "bg-primary text-white border-primary"
+                    : "bg-surface text-text-muted border-border hover:border-primary/50 hover:text-text"
+                }`}
+              >
+                {Icon && <Icon className="w-3.5 h-3.5" />}
+                {opt.label}
+                {opt.value === "courses" && courseCount !== undefined && (
+                  <span className={`text-xs ${isActive ? "text-white/80" : "text-text-muted"}`}>
+                    ({courseCount})
+                  </span>
+                )}
+                {opt.value === "diplomas" && diplomaCount !== undefined && (
+                  <span className={`text-xs ${isActive ? "text-white/80" : "text-text-muted"}`}>
+                    ({diplomaCount})
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Search */}
       <div className="relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
         <input
           type="text"
-          placeholder={t('catalog.searchPlaceholder')}
+          placeholder={isDiplomaOnly ? t('diploma.catalog.searchPlaceholder', { defaultValue: 'Search diplomas...' }) : t('catalog.searchPlaceholder')}
           defaultValue={currentFilters.search ?? ""}
           onChange={(e) => {
             const timeout = setTimeout(() => updateFilter("search", e.target.value), 300);
@@ -135,31 +181,35 @@ export function FilterBar({ categories, currentFilters }: FilterBarProps) {
           ))}
         </select>
 
-        {/* Level */}
-        <select
-          value={currentFilters.level ?? ""}
-          onChange={(e) => updateFilter("level", e.target.value)}
-          className="px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 cursor-pointer"
-        >
-          {LEVELS.map((l) => (
-            <option key={l.value} value={l.value}>
-              {l.label}
-            </option>
-          ))}
-        </select>
+        {/* Level — hidden for diploma-only view */}
+        {!isDiplomaOnly && (
+          <select
+            value={currentFilters.level ?? ""}
+            onChange={(e) => updateFilter("level", e.target.value)}
+            className="px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 cursor-pointer"
+          >
+            {LEVELS.map((l) => (
+              <option key={l.value} value={l.value}>
+                {l.label}
+              </option>
+            ))}
+          </select>
+        )}
 
-        {/* Language */}
-        <select
-          value={currentFilters.language ?? ""}
-          onChange={(e) => updateFilter("language", e.target.value)}
-          className="px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 cursor-pointer"
-        >
-          {LANGUAGES.map((l) => (
-            <option key={l.value} value={l.value}>
-              {l.label}
-            </option>
-          ))}
-        </select>
+        {/* Language — hidden for diploma-only view */}
+        {!isDiplomaOnly && (
+          <select
+            value={currentFilters.language ?? ""}
+            onChange={(e) => updateFilter("language", e.target.value)}
+            className="px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 cursor-pointer"
+          >
+            {LANGUAGES.map((l) => (
+              <option key={l.value} value={l.value}>
+                {l.label}
+              </option>
+            ))}
+          </select>
+        )}
 
         {/* Price Range */}
         <select
@@ -218,6 +268,12 @@ export function FilterBar({ categories, currentFilters }: FilterBarProps) {
       {hasActiveFilters && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-text-muted">{t('catalog.filters.activeFilters')}:</span>
+          {currentFilters.type && currentFilters.type !== "all" && (
+            <FilterChip
+              label={TYPE_OPTIONS.find((t) => t.value === currentFilters.type)?.label ?? currentFilters.type}
+              onRemove={() => updateFilter("type", "")}
+            />
+          )}
           {currentFilters.category && (
             <FilterChip
               label={categories.find((c) => c.slug === currentFilters.category)?.name ?? currentFilters.category}

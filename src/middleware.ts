@@ -7,7 +7,7 @@ import { NEXT_LOCALE_COOKIE } from "./lib/locale";
 const intlMiddleware = createMiddleware(routing);
 
 const PROTECTED_PREFIXES = ["/dashboard"];
-const AUTH_PATHS = ["/sign-in", "/sign-up"];
+const AUTH_PATHS = ["/sign-in", "/sign-up", "/check-email", "/verify-email"];
 
 function stripLocale(pathname: string): string {
   const match = pathname.match(/^\/(en|ar)(\/.*|$)/);
@@ -20,7 +20,7 @@ function getLocaleFromPath(pathname: string): string | null {
   return match?.[1] ?? null;
 }
 
-export function proxy(request: NextRequest) {
+export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const sessionCookie = getSessionCookie(request);
   const stripped = stripLocale(pathname);

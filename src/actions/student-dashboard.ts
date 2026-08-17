@@ -3,6 +3,7 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
+import { computeEnrollmentProgress } from "@/actions/enrollment";
 import { createGoalSchema, updateGoalSchema, deleteGoalSchema } from "@/lib/validations/goals";
 import { createAuditLog } from "@/lib/services/audit";
 
@@ -219,13 +220,16 @@ export async function getContinueLearning(): Promise<ContinueLearningData | null
 
   if (!enrollment || enrollment.status !== "ACTIVE") return null;
 
+  const progressMap = await computeEnrollmentProgress(userId, [courseId]);
+  const progressPercent = progressMap.get(courseId) ?? 0;
+
   return {
     enrollmentId: enrollment.id,
     courseId,
     courseTitle: "",
     courseSlug: "",
     thumbnailUrl: null,
-    progressPercent: enrollment.progressPercent,
+    progressPercent,
     lastActivityAt: lastProgress.lastPingAt.toISOString(),
     lastLessonId: lastProgress.lessonId,
   };
@@ -272,13 +276,16 @@ export async function getContinueLearningFull(): Promise<ContinueLearningData | 
 
   if (!enrollment || enrollment.status !== "ACTIVE") return null;
 
+  const progressMap = await computeEnrollmentProgress(userId, [course.id]);
+  const progressPercent = progressMap.get(course.id) ?? 0;
+
   return {
     enrollmentId: enrollment.id,
     courseId: course.id,
     courseTitle: course.title,
     courseSlug: course.slug,
     thumbnailUrl: course.thumbnailUrl,
-    progressPercent: enrollment.progressPercent,
+    progressPercent,
     lastActivityAt: lastProgress.lastPingAt.toISOString(),
     lastLessonId: lastProgress.lesson.id,
   };
@@ -300,7 +307,7 @@ export async function getPersonalizedInsight(): Promise<InsightLine> {
       where: { userId, status: "ACTIVE" },
       select: {
         id: true,
-        progressPercent: true,
+        courseId: true,
         course: { select: { title: true } },
       },
       orderBy: { lastActivityAt: "desc" },
@@ -331,7 +338,8 @@ export async function getPersonalizedInsight(): Promise<InsightLine> {
 
   if (activeEnrollments.length > 0) {
     const top = activeEnrollments[0];
-    const pct = Math.round(top.progressPercent);
+    const progressMap = await computeEnrollmentProgress(userId, activeEnrollments.map((e) => e.courseId));
+    const pct = progressMap.get(top.courseId) ?? 0;
     return { text: `You're ${pct}% through ${top.course.title} — keep going!`, type: "progress" };
   }
 

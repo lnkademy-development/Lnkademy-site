@@ -111,6 +111,17 @@ export const assignmentSchema = z.object({
 });
 export type AssignmentConfig = z.infer<typeof assignmentSchema>;
 
+export const peerReviewConfigValidationSchema = z.object({
+  minReviews: z.number().int().min(1).max(10).default(3),
+  anonymous: z.boolean().default(false),
+  deadlineDays: z.number().int().min(1).max(90).nullable().default(null),
+  minFeedbackLength: z.number().int().min(0).max(5000).default(1),
+  eligibility: z.enum(["ANY_ENROLLED", "CAPSTONE_SUBMITTED"]).default("ANY_ENROLLED"),
+  isRequiredForCompletion: z.boolean().default(true),
+  linkedAssignmentLessonId: z.string().min(1).nullable().default(null),
+});
+export type PeerReviewConfigData = z.infer<typeof peerReviewConfigValidationSchema>;
+
 export const lessonTypeSchema = z.enum([
   "VIDEO",
   "TEXT",
@@ -118,6 +129,7 @@ export const lessonTypeSchema = z.enum([
   "ASSIGNMENT",
   "QUIZ",
   "CODE_EXERCISE",
+  "PEER_REVIEW",
 ]);
 
 export const createLessonSchema = z.object({
@@ -132,6 +144,7 @@ export const createLessonSchema = z.object({
   videoTranscript: z.string().max(100000).optional(),
   codeExercise: codeExerciseSchema.optional(),
   assignment: assignmentSchema.optional(),
+  peerReview: peerReviewConfigValidationSchema.optional(),
 });
 
 export const updateLessonSchema = z.object({
@@ -146,6 +159,7 @@ export const updateLessonSchema = z.object({
   videoTranscript: z.string().max(100000).optional(),
   codeExercise: codeExerciseSchema.optional(),
   assignment: assignmentSchema.optional(),
+  peerReview: peerReviewConfigValidationSchema.optional(),
 });
 
 export const deleteLessonSchema = z.object({

@@ -2,6 +2,14 @@ import { z } from "zod";
 
 export const submitProjectSchema = z.object({
   courseId: z.string().min(1),
+  lessonId: z.string().min(1).optional(),
+  title: z.string().min(1).max(200),
+  description: z.string().min(1).max(5000),
+  submissionUrl: z.string().url(),
+});
+
+export const updateSubmissionSchema = z.object({
+  submissionId: z.string().min(1),
   title: z.string().min(1).max(200),
   description: z.string().min(1).max(5000),
   submissionUrl: z.string().url(),
@@ -27,6 +35,7 @@ export const criterionTypeSchema = z.enum(["NUMERIC", "PASS_FAIL", "TEXT"]);
 
 export const createRubricCriterionSchema = z.object({
   courseId: z.string().min(1),
+  lessonId: z.string().min(1).optional(),
   title: z.string().min(1).max(100),
   maxScore: z.number().int().min(1).max(10).default(5),
   type: criterionTypeSchema.default("NUMERIC"),
@@ -68,6 +77,7 @@ export const resolveReviewReportSchema = z.object({
 });
 
 export type SubmitProjectInput = z.infer<typeof submitProjectSchema>;
+export type UpdateSubmissionInput = z.infer<typeof updateSubmissionSchema>;
 export type CreateReviewInput = z.infer<typeof createReviewSchema>;
 export type AssignReviewersInput = z.infer<typeof assignReviewersSchema>;
 export type CreateRubricCriterionInput = z.infer<typeof createRubricCriterionSchema>;

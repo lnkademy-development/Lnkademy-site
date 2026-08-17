@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { ArrowLeft, ExternalLink, CheckCircle2, Flag, Loader2 } from "lucide-react";
 import { ReviewForm } from "@/components/reviews/review-form";
+import { StarRating } from "@/components/ui/star-rating";
 import { reportReview } from "@/actions/review";
 
 export interface ReviewPageReview {
@@ -179,7 +180,7 @@ export function ReviewPageClient({ data }: { data: ReviewPageData }) {
         <p className="text-sm text-text mt-4 whitespace-pre-wrap">{data.submission.description}</p>
       </section>
 
-      {data.canReview && !done && data.rubricCriteria.length > 0 && (
+      {data.canReview && !done && (
         <section className="bg-surface border border-border rounded-xl p-6" aria-label={t("writeReview")}>
           <ReviewForm
             submissionId={data.submission.submissionId}
@@ -189,13 +190,13 @@ export function ReviewPageClient({ data }: { data: ReviewPageData }) {
         </section>
       )}
 
-      {data.canReview && !done && data.deadlinePassed && (
+      {!data.canReview && !done && data.deadlinePassed && (
         <div role="alert" className="bg-warning/10 border border-warning/20 rounded-xl p-4 text-center">
           <p className="text-sm font-medium text-warning">{t("deadlinePassed")}</p>
         </div>
       )}
 
-      {(data.canReview || done) && (
+      {done && (
         <div role="status" className="bg-success/10 border border-success/20 rounded-xl p-4 text-center">
           <CheckCircle2 className="w-8 h-8 text-success mx-auto mb-2" aria-hidden="true" />
           <p className="text-sm font-medium text-success">{t("reviewedByYou")}</p>
@@ -206,10 +207,8 @@ export function ReviewPageClient({ data }: { data: ReviewPageData }) {
         <div className="bg-surface border border-border rounded-xl p-6">
           <p className="text-sm font-semibold text-text mb-3">{t("alreadyReviewedYou")}</p>
           <div className="bg-surface-alt rounded-lg p-4 space-y-2">
+            <StarRating value={data.existingReview.score} readonly size="md" />
             <p className="text-sm text-text whitespace-pre-wrap">{data.existingReview.feedback}</p>
-            <p className="text-xs text-text-muted">
-              {t("averageScore")}: <span className="font-semibold text-text">{data.existingReview.score.toFixed(1)}/5.0</span>
-            </p>
           </div>
         </div>
       )}
@@ -226,7 +225,7 @@ export function ReviewPageClient({ data }: { data: ReviewPageData }) {
                   <p className="text-sm font-semibold text-text">
                     {review.reviewer.name ?? t("anonymousReviewer")}
                   </p>
-                  <span className="text-xs text-text-muted">{review.score.toFixed(1)}/5.0</span>
+                  <StarRating value={review.score} readonly size="sm" />
                 </div>
                 <p className="text-sm text-text whitespace-pre-wrap">{review.feedback}</p>
                 {data.isAuthor && (

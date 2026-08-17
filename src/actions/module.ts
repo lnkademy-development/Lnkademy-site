@@ -188,6 +188,7 @@ export async function createLesson(input: CreateLessonInput) {
       videoTranscript: parsed.videoTranscript,
       codeExercise: parsed.codeExercise as unknown as object | undefined,
       assignment: parsed.assignment as unknown as object | undefined,
+      peerReview: parsed.peerReview as unknown as object | undefined,
     },
   });
 
@@ -223,6 +224,9 @@ export async function updateLesson(input: UpdateLessonInput) {
         codeExercise: parsed.codeExercise as unknown as object,
       }),
       ...(parsed.assignment !== undefined && { assignment: parsed.assignment as unknown as object }),
+      ...(parsed.peerReview !== undefined && {
+        peerReview: parsed.peerReview as unknown as object,
+      }),
     },
   });
 
@@ -370,6 +374,7 @@ export async function getModulesForCourse(courseId: string) {
           videoTranscript: true,
           codeExercise: true,
           assignment: true,
+          peerReview: true,
           sortOrder: true,
           isPreview: true,
           quiz: true,
@@ -432,6 +437,48 @@ export async function saveQuizDefinition(input: { lessonId: string; quiz: unknow
       questions: definition.questions.length,
       passPercent: definition.passPercent,
       maxAttempts: definition.maxAttempts,
+    },
+  });
+
+  return { saved: true };
+}
+
+// ─── Peer Review Config Save (authoring) ───────────────
+
+import { peerReviewConfigValidationSchema } from "@/lib/validations/instructor";
+
+export async function savePeerReviewConfig(input: { lessonId: string; peerReview: unknown }) {
+  const { userId, user } = await requireInstructorSession();
+  if (!input.lessonId) throw new Error("VALIDATION: lessonId required");
+
+  const config = peerReviewConfigValidationSchema.parse(input.peerReview);
+
+  await assertLessonOwner(input.lessonId, user);
+
+  const lesson = await db.lesson.findUnique({
+    where: { id: input.lessonId },
+    select: { type: true, moduleId: true },
+  });
+  if (!lesson) throw new Error("NOT_FOUND: Lesson not found");
+  if (lesson.type !== "PEER_REVIEW") {
+    throw new Error("CONFLICT: Only peer review lessons can hold a peer review config");
+  }
+
+  await db.lesson.update({
+    where: { id: input.lessonId },
+    data: { peerReview: config as unknown as object },
+  });
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "course.edit",
+    targetType: "Lesson",
+    targetId: input.lessonId,
+    details: {
+      moduleId: lesson.moduleId,
+      minReviews: config.minReviews,
+      anonymous: config.anonymous,
+      isRequiredForCompletion: config.isRequiredForCompletion,
     },
   });
 

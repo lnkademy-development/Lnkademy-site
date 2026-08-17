@@ -530,12 +530,12 @@ export interface DiplomaCatalogFilters {
   instructorId?: string;
   /** Free-text instructor name/username search. */
   instructor?: string;
-  sort?: "newest" | "popular" | "rating" | "price-low" | "price-high" | "title";
+  sort?: "newest" | "popular" | "rating" | "price-low" | "price-high" | "title" | "display";
   limit?: number;
   offset?: number;
 }
 
-function sortDiplomas<T extends { publishedAt: Date | null; title: string; price: number | null; totalEnrolled: number; rollupRating: number }>(
+function sortDiplomas<T extends { publishedAt: Date | null; title: string; price: number | null; totalEnrolled: number; rollupRating: number; displayOrder?: number | null }>(
   items: T[],
   sort: NonNullable<DiplomaCatalogFilters["sort"]>,
 ) {
@@ -555,6 +555,9 @@ function sortDiplomas<T extends { publishedAt: Date | null; title: string; price
       break;
     case "rating":
       sorted.sort((a, b) => b.rollupRating - a.rollupRating);
+      break;
+    case "display":
+      sorted.sort((a, b) => (a.displayOrder ?? Infinity) - (b.displayOrder ?? Infinity));
       break;
     case "newest":
     default:
@@ -649,6 +652,7 @@ export async function getCatalogDiplomas(options: DiplomaCatalogFilters = {}) {
       price: d.price != null ? Number(d.price) : null,
       pricingPolicy: d.pricingPolicy,
       publishedAt: d.publishedAt,
+      displayOrder: d.displayOrder ?? null,
       componentCount,
       componentSum,
       totalEnrolled,

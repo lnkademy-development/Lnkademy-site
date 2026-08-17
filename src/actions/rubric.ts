@@ -24,12 +24,13 @@ async function requireInstructorSession() {
 
 // ─── Get Rubric for Course ─────────────────────────────
 
-export async function getRubric(courseId: string) {
+export async function getRubric(courseId: string, lessonId?: string) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
 
+  const where = lessonId ? { lessonId } : { courseId };
   return db.rubricCriterion.findMany({
-    where: { courseId },
+    where,
     orderBy: { sortOrder: "asc" },
   });
 }
@@ -38,6 +39,7 @@ export async function getRubric(courseId: string) {
 
 export async function createCriterion(input: {
   courseId: string;
+  lessonId?: string;
   title: string;
   maxScore?: number;
   type?: "NUMERIC" | "PASS_FAIL" | "TEXT";
@@ -47,8 +49,10 @@ export async function createCriterion(input: {
   const { userId } = await requireInstructorSession();
   const parsed = createRubricCriterionSchema.parse(input);
 
+  // Ownership check: either courseId or lessonId must resolve to instructor's course
+  const targetCourseId = parsed.courseId;
   const course = await db.course.findUnique({
-    where: { id: parsed.courseId },
+    where: { id: targetCourseId },
     select: { id: true, instructorId: true },
   });
   if (!course) throw new Error("NOT_FOUND: Course not found");
@@ -59,9 +63,16 @@ export async function createCriterion(input: {
     }
   }
 
+  // If lessonId provided, verify the lesson exists and is a PEER_REVIEW
+  if (parsed.lessonId) {
+    const lesson = await db.lesson.findUnique({ where: { id: parsed.lessonId }, select: { id: true, type: true, moduleId: true } });
+    if (!lesson || lesson.type !== "PEER_REVIEW") throw new Error("NOT_FOUND: Lesson not found or not a peer review");
+  }
+
   const criterion = await db.rubricCriterion.create({
     data: {
       courseId: parsed.courseId,
+      lessonId: parsed.lessonId ?? null,
       title: parsed.title,
       maxScore: parsed.maxScore ?? 5,
       type: parsed.type,

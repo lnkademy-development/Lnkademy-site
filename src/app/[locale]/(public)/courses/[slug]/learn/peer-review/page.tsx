@@ -6,10 +6,12 @@ import { CoursePeerReview } from "@/components/learning/course-peer-review";
 
 interface PeerReviewPageProps {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ lesson?: string }>;
 }
 
-export default async function PeerReviewPage({ params }: PeerReviewPageProps) {
+export default async function PeerReviewPage({ params, searchParams }: PeerReviewPageProps) {
   const { slug } = await params;
+  const { lesson: lessonId } = await searchParams;
 
   let data;
   try {
@@ -21,8 +23,10 @@ export default async function PeerReviewPage({ params }: PeerReviewPageProps) {
   const courseId = data.courseId;
 
   const [{ pending, mySubmissions }, rubricCount] = await Promise.all([
-    getMyReviewHub(),
-    db.rubricCriterion.count({ where: { courseId } }),
+    getMyReviewHub(lessonId),
+    lessonId
+      ? db.rubricCriterion.count({ where: { lessonId } })
+      : db.rubricCriterion.count({ where: { courseId } }),
   ]);
 
   const scopedPending = pending
@@ -35,6 +39,7 @@ export default async function PeerReviewPage({ params }: PeerReviewPageProps) {
       minReviews: p.minReviews,
       deadlineDays: p.deadlineDays,
       rubricCount: p.rubricCount,
+      submissionStatus: p.submissionStatus,
     }));
 
   const scopedSubmissions = mySubmissions
@@ -59,6 +64,7 @@ export default async function PeerReviewPage({ params }: PeerReviewPageProps) {
           mySubmissions={scopedSubmissions}
           hasSubmission={hasSubmission}
           rubricCount={rubricCount}
+          lessonId={lessonId}
         />
       </div>
     </div>

@@ -20,6 +20,7 @@ import {
   HelpCircle,
   ListChecks,
   Code2,
+  Users,
 } from "lucide-react";
 import { getModulesForCourse, createModule, updateModule, deleteModule, deleteLesson } from "@/actions/module";
 import { submitForReview, getCourseForInstructor } from "@/actions/course";
@@ -214,6 +215,8 @@ export default function CourseBuilderPage() {
         return <HelpCircle className="w-4 h-4" />;
       case "CODE_EXERCISE":
         return <Code2 className="w-4 h-4" />;
+      case "PEER_REVIEW":
+        return <Users className="w-4 h-4" />;
       default:
         return <FileText className="w-4 h-4" />;
     }

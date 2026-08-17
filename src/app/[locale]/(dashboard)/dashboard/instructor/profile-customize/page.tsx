@@ -41,7 +41,7 @@ import {
   type ProfileTheme,
   type HeroData,
 } from "@/lib/validations/profile-layout";
-import { getMyProfile, updateMyProfile, getInstructorProfile, type MyProfileData, type InstructorProfileData } from "@/actions/profile";
+import { getMyProfile, updateMyProfile, getInstructorProfile, saveCourseOrder, type MyProfileData, type InstructorProfileData } from "@/actions/profile";
 import { ProfileRenderer } from "@/components/instructor/profile-renderer";
 import { CustomHtmlSandbox } from "@/components/instructor/custom-html-sandbox";
 import { sanitizeCustomHtml, sanitizeCss } from "@/lib/sanitize/custom-html";
@@ -680,6 +680,108 @@ function CustomHtmlEditor({
   );
 }
 
+type CourseItem = {
+  id: string;
+  title: string;
+  slug: string;
+  thumbnailUrl: string | null;
+  enrolledCount: number;
+};
+
+function CoursesEditor({
+  courses,
+  courseOrder,
+  onSaveOrder,
+  saving,
+  t,
+}: {
+  courses: CourseItem[];
+  courseOrder: string[];
+  onSaveOrder: (order: string[]) => void;
+  saving: boolean;
+  t: (key: string) => string;
+}) {
+  const ordered = (() => {
+    const byId = new Map(courses.map((c) => [c.id, c]));
+    const orderedItems = courseOrder
+      .map((id) => byId.get(id))
+      .filter((c): c is CourseItem => Boolean(c));
+    const remaining = courses.filter((c) => !courseOrder.includes(c.id));
+    return [...orderedItems, ...remaining];
+  })();
+
+  const handleDragEnd = useCallback(
+    (result: DropResult) => {
+      if (!result.destination) return;
+      const items = Array.from(ordered);
+      const [moved] = items.splice(result.source.index, 1);
+      items.splice(result.destination.index, 0, moved);
+      onSaveOrder(items.map((c) => c.id));
+    },
+    [ordered, onSaveOrder]
+  );
+
+  return (
+    <div className="space-y-2">
+      <p className="text-[11px] text-text-muted mb-2">
+        {t("coursesDragHint") ?? "Drag to reorder courses on your public profile"}
+      </p>
+      <DragDropContext onDragEnd={handleDragEnd}>
+        <Droppable droppableId="courses">
+          {(provided) => (
+            <div
+              ref={provided.innerRef}
+              {...provided.droppableProps}
+              className="space-y-1.5"
+            >
+              {ordered.map((course, index) => (
+                <Draggable key={course.id} draggableId={course.id} index={index}>
+                  {(provided, snapshot) => (
+                    <div
+                      ref={provided.innerRef}
+                      {...provided.draggableProps}
+                      className={`flex items-center gap-3 p-2 rounded-lg transition-colors ${
+                        snapshot.isDragging
+                          ? "bg-primary/5 border border-primary/20 shadow-lg"
+                          : "bg-surface-muted border border-transparent"
+                      }`}
+                    >
+                      <div
+                        {...provided.dragHandleProps}
+                        className="text-text-muted cursor-grab active:cursor-grabbing"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </div>
+                      {course.thumbnailUrl ? (
+                        <img
+                          src={course.thumbnailUrl}
+                          alt={course.title}
+                          className="w-10 h-7 object-cover rounded"
+                        />
+                      ) : (
+                        <div className="w-10 h-7 bg-surface rounded flex items-center justify-center">
+                          <span className="text-[9px] text-text-muted">No img</span>
+                        </div>
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-text truncate">{course.title}</p>
+                        <p className="text-[10px] text-text-muted">
+                          {course.enrolledCount.toLocaleString()} enrolled
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </Draggable>
+              ))}
+              {provided.placeholder}
+            </div>
+          )}
+        </Droppable>
+      </DragDropContext>
+    </div>
+  );
+}
+
 export default function ProfileCustomizePage() {
   const tc = useTranslations("dashboard.instructor") as unknown as (key: string, values?: Record<string, string | number>) => string;
   const [config, setConfig] = useState<ProfileLayoutConfig | null>(null);
@@ -701,6 +803,10 @@ export default function ProfileCustomizePage() {
   const [socialLinksMap, setSocialLinksMap] = useState<Record<string, string>>({});
   const [previewData, setPreviewData] = useState<InstructorProfileData | null>(null);
 
+  const [instructorCourses, setInstructorCourses] = useState<CourseItem[]>([]);
+  const [courseOrder, setCourseOrder] = useState<string[]>([]);
+  const [courseOrderSaving, setCourseOrderSaving] = useState(false);
+
   const load = useCallback(async () => {
     try {
       setLoading(true);
@@ -719,6 +825,21 @@ export default function ProfileCustomizePage() {
         setExperienceText(myProfile.instructorProfile.experience ?? "");
         setDomainsList(myProfile.instructorProfile.domains ?? []);
         setSocialLinksMap(myProfile.instructorProfile.socialLinks ?? {});
+      }
+      if (instructor?.courses) {
+        setInstructorCourses(
+          instructor.courses.map((c) => ({
+            id: c.id,
+            title: c.title,
+            slug: c.slug,
+            thumbnailUrl: c.thumbnailUrl,
+            enrolledCount: c.enrolledCount,
+          }))
+        );
+        // Extract courseOrder from themeConfig sections
+        const coursesSection = layout.sections.find((s) => s.type === "courses");
+        const savedOrder = (coursesSection?.data as { courseOrder?: string[] })?.courseOrder;
+        setCourseOrder(savedOrder ?? []);
       }
     } catch (e) {
       setSections(DEFAULT_SECTIONS);
@@ -748,6 +869,26 @@ export default function ProfileCustomizePage() {
     items.splice(result.destination.index, 0, moved);
     setSections(items);
   };
+
+  const handleSaveCourseOrder = useCallback(async (newOrder: string[]) => {
+    setCourseOrder(newOrder);
+    setCourseOrderSaving(true);
+    try {
+      await saveCourseOrder(newOrder);
+      // Also update the section data so it persists with layout save
+      setSections((prev) =>
+        prev.map((s) =>
+          s.type === "courses"
+            ? { ...s, data: { type: "courses" as const, courseOrder: newOrder } }
+            : s
+        )
+      );
+    } catch {
+      // Non-critical — order will be re-applied on next save
+    } finally {
+      setCourseOrderSaving(false);
+    }
+  }, []);
 
   const existingTypes = new Set(sections.map((s) => s.type));
 
@@ -1015,6 +1156,27 @@ export default function ProfileCustomizePage() {
                     <CustomSectionEditor
                       section={section}
                       onUpdate={(data) => updateSectionData(section.id, data)}
+                      t={tc}
+                    />
+                  </div>
+                );
+              }
+              if (type === "courses") {
+                return (
+                  <div key={`editor-${section.id}`} className="ml-8 mt-2 mb-2">
+                    <div className="flex items-center gap-2 flex-wrap mb-1">
+                      <p className="text-xs font-medium text-text-muted">
+                        {tc("editLabel")}: {section.title}
+                      </p>
+                      {courseOrderSaving && (
+                        <span className="text-[10px] text-primary animate-pulse">Saving...</span>
+                      )}
+                    </div>
+                    <CoursesEditor
+                      courses={instructorCourses}
+                      courseOrder={courseOrder}
+                      onSaveOrder={handleSaveCourseOrder}
+                      saving={courseOrderSaving}
                       t={tc}
                     />
                   </div>

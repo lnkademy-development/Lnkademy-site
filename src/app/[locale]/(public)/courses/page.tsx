@@ -1,22 +1,23 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import { getCatalogCourses, getCatalogCategories } from "@/actions/course";
+import { getCatalogItems, getCatalogCategories } from "@/actions/course";
+import type { CatalogItemType } from "@/actions/course";
 import { CatalogClient } from "@/components/courses/catalog-client";
 
 export const metadata: Metadata = {
-  title: "Course Catalog | LNKADEMY",
-  description: "Browse our catalog of courses in web development, mobile development, data science, AI, design, and more. Filter by category, level, language, and price.",
+  title: "Course & Diploma Catalog | LNKADEMY",
+  description: "Browse our catalog of courses and diploma programs in web development, mobile development, data science, AI, design, and more. Filter by type, category, level, language, and price.",
   openGraph: {
-    title: "Course Catalog | LNKADEMY",
-    description: "Discover courses from expert instructors in Egypt. Filter by category, level, language, and price.",
+    title: "Course & Diploma Catalog | LNKADEMY",
+    description: "Discover courses and diploma programs from expert instructors in Egypt. Filter by type, category, level, language, and price.",
     type: "website",
     siteName: "LNKADEMY",
   },
   twitter: {
     card: "summary",
-    title: "Course Catalog | LNKADEMY",
-    description: "Discover courses from expert instructors in Egypt.",
+    title: "Course & Diploma Catalog | LNKADEMY",
+    description: "Discover courses and diploma programs from expert instructors in Egypt.",
   },
 };
 
@@ -36,9 +37,10 @@ export default async function CatalogPage(props: CatalogPageProps) {
   const minRating = params.minRating ? Number(params.minRating) : undefined;
   const search = params.search;
   const sort = params.sort ?? "popular";
+  const type = (params.type ?? "all") as CatalogItemType;
 
-  const [{ courses, total }, categories] = await Promise.all([
-    getCatalogCourses({
+  const [{ items, total, courseCount, diplomaCount }, categories] = await Promise.all([
+    getCatalogItems({
       category,
       level,
       language,
@@ -47,6 +49,7 @@ export default async function CatalogPage(props: CatalogPageProps) {
       minRating,
       search,
       sort,
+      type,
       limit: 50,
     }),
     getCatalogCategories(),
@@ -61,12 +64,8 @@ export default async function CatalogPage(props: CatalogPageProps) {
     minRating: params.minRating,
     search,
     sort,
+    type,
   };
-
-  const serializedCourses = courses.map((c) => ({
-    ...c,
-    price: c.price != null ? Number(c.price) : null,
-  }));
 
   return (
     <div className="min-h-screen bg-surface-alt">
@@ -80,8 +79,10 @@ export default async function CatalogPage(props: CatalogPageProps) {
 
         <Suspense fallback={<div className="text-text-muted">{t('common.loading')}</div>}>
           <CatalogClient
-            courses={serializedCourses}
+            items={items}
             total={total}
+            courseCount={courseCount}
+            diplomaCount={diplomaCount}
             categories={categories}
             currentFilters={currentFilters}
           />

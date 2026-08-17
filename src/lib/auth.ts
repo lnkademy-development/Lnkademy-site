@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
 import { db } from "@/lib/db";
+import { getNotificationTransport } from "@/lib/services/notification";
 
 export const auth = betterAuth({
   database: prismaAdapter(db, {
@@ -9,7 +10,32 @@ export const auth = betterAuth({
   }),
   emailAndPassword: {
     enabled: true,
-    requireEmailVerification: false,
+    requireEmailVerification: true,
+  },
+  emailVerification: {
+    sendOnSignUp: true,
+    autoSignInAfterVerification: false,
+    sendVerificationEmail: async ({ user, url }) => {
+      const transport = getNotificationTransport();
+      await transport.send({
+        to: user.email,
+        subject: "Verify your Lnkademy email",
+        html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px;">
+          <h2 style="color:#111;">Verify your email address</h2>
+          <p style="color:#4b5563;font-size:15px;line-height:1.7;">
+            Hi ${user.name || "there"}, click the button below to verify your email address and activate your Lnkademy account.
+          </p>
+          <a href="${url}" style="display:inline-block;padding:12px 24px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;font-weight:600;margin:16px 0;">
+            Verify email
+          </a>
+          <p style="color:#9ca3af;font-size:12px;line-height:1.6;">
+            If the button doesn't work, copy and paste this link into your browser:<br/>
+            <a href="${url}" style="color:#2563eb;word-break:break-all;">${url}</a>
+          </p>
+          <p style="color:#9ca3af;font-size:12px;">If you did not create an account, you can safely ignore this email.</p>
+        </div>`,
+      });
+    },
   },
   session: {
     expiresIn: 60 * 60 * 24 * 7,

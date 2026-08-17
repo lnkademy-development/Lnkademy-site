@@ -14,6 +14,15 @@ export interface LearnCourseLesson {
   isPreview: boolean;
   sortOrder: number;
   quiz: unknown | null;
+  peerReview: {
+    minReviews: number;
+    anonymous: boolean;
+    deadlineDays: number | null;
+    minFeedbackLength: number;
+    eligibility: string;
+    isRequiredForCompletion: boolean;
+    linkedAssignmentLessonId: string | null;
+  } | null;
   quizAttempt:
     | {
         id: string;
@@ -141,7 +150,9 @@ export async function loadLearnCourse(slug: string): Promise<LearnCourseData> {
               isPreview: true,
               sortOrder: true,
               quiz: true,
+              peerReview: true,
               quizAttempts: {
+                where: { userId },
                 orderBy: { attemptNumber: "desc" },
                 take: 1,
                 select: {
@@ -217,6 +228,7 @@ export async function loadLearnCourse(slug: string): Promise<LearnCourseData> {
         quiz: l.quiz,
         quizAttempt: l.quizAttempts[0],
         attachments: l.attachments,
+        peerReview: l.peerReview as LearnCourseLesson["peerReview"],
         completed: l.progress[0]?.completed ?? false,
         watchedDurationSec: l.progress[0]?.watchedDurationSec ?? 0,
       })),

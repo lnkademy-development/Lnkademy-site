@@ -333,6 +333,76 @@ export async function listAllCourses(statusFilter?: string, page: number = 1, pa
   };
 }
 
+// ─── Admin: Live Enrollment Progress ───────────────────
+
+async function computeEnrollmentProgressForAdmin(
+  userIds: string[],
+  courseIds: string[],
+): Promise<Map<string, number>> {
+  if (userIds.length === 0 || courseIds.length === 0) return new Map();
+
+  const totalByModule = await db.lesson.groupBy({
+    by: ["moduleId"],
+    where: { module: { courseId: { in: courseIds } } },
+    _count: { id: true },
+  });
+
+  const moduleToCourse = await db.module.findMany({
+    where: { courseId: { in: courseIds } },
+    select: { id: true, courseId: true },
+  });
+  const moduleIdToCourseId = new Map(moduleToCourse.map((m) => [m.id, m.courseId]));
+
+  const totalByCourse = new Map<string, number>();
+  for (const row of totalByModule) {
+    const courseId = moduleIdToCourseId.get(row.moduleId);
+    if (courseId) {
+      totalByCourse.set(courseId, (totalByCourse.get(courseId) ?? 0) + row._count.id);
+    }
+  }
+
+  const completedRows = await db.lessonProgress.findMany({
+    where: {
+      userId: { in: userIds },
+      completed: true,
+      lesson: { module: { courseId: { in: courseIds } } },
+    },
+    select: { userId: true, lessonId: true },
+  });
+
+  const lessonIdToCourseId = new Map<string, string>();
+  if (completedRows.length > 0) {
+    const uniqueLessonIds = [...new Set(completedRows.map((r) => r.lessonId))];
+    const lessons = await db.lesson.findMany({
+      where: { id: { in: uniqueLessonIds } },
+      select: { id: true, moduleId: true },
+    });
+    for (const l of lessons) {
+      const courseId = moduleIdToCourseId.get(l.moduleId);
+      if (courseId) lessonIdToCourseId.set(l.id, courseId);
+    }
+  }
+
+  const completedByPair = new Map<string, number>();
+  for (const row of completedRows) {
+    const courseId = lessonIdToCourseId.get(row.lessonId);
+    if (courseId) {
+      const key = `${row.userId}:${courseId}`;
+      completedByPair.set(key, (completedByPair.get(key) ?? 0) + 1);
+    }
+  }
+
+  const result = new Map<string, number>();
+  for (const userId of userIds) {
+    for (const courseId of courseIds) {
+      const total = totalByCourse.get(courseId) ?? 0;
+      const completed = completedByPair.get(`${userId}:${courseId}`) ?? 0;
+      result.set(`${userId}:${courseId}`, total > 0 ? Math.round((completed / total) * 100) : 0);
+    }
+  }
+  return result;
+}
+
 // ─── Enrollment List ────────────────────────────────────
 
 export async function listEnrollments(filters: {
@@ -366,10 +436,16 @@ export async function listEnrollments(filters: {
     db.enrollment.count({ where }),
   ]);
 
+  const courseIds = [...new Set(enrollments.map((e) => e.courseId))];
+  const userIds = [...new Set(enrollments.map((e) => e.userId))];
+  const progressMap = courseIds.length > 0
+    ? await computeEnrollmentProgressForAdmin(userIds, courseIds)
+    : new Map<string, number>();
+
   return {
     enrollments: enrollments.map((e) => ({
       ...e,
-      progressPercent: Number(e.progressPercent),
+      progressPercent: progressMap.get(`${e.userId}:${e.courseId}`) ?? 0,
     })),
     total,
     page,

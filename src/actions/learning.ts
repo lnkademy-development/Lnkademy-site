@@ -197,6 +197,9 @@ export async function markLessonComplete(input: { lessonId: string }) {
   if (lesson.type === "QUIZ") {
     throw new Error("CONFLICT: Quiz lessons can only be completed by passing the quiz");
   }
+  if (lesson.type === "PEER_REVIEW") {
+    throw new Error("CONFLICT: Peer review lessons are completed when your submission receives enough reviews");
+  }
 
   const module = await db.module.findUnique({
     where: { id: lesson.moduleId },

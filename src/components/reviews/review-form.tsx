@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Star, Loader2, CheckCircle, Check, X } from "lucide-react";
 import { createReview } from "@/actions/review";
+import { StarRating } from "@/components/ui/star-rating";
 
 interface RubricCriterion {
   id: string;
@@ -22,11 +23,14 @@ interface ReviewFormProps {
 export function ReviewForm({ submissionId, rubricCriteria, onSubmit }: ReviewFormProps) {
   const t = useTranslations("course");
   const tp = useTranslations("course.peer");
+  const [starRating, setStarRating] = useState(0);
   const [scores, setScores] = useState<Record<string, number | "pass" | "fail" | string>>({});
   const [feedback, setFeedback] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+
+  const hasRubric = rubricCriteria.length > 0;
 
   const isComplete = (criterion: RubricCriterion) => {
     const value = scores[criterion.id];
@@ -36,7 +40,7 @@ export function ReviewForm({ submissionId, rubricCriteria, onSubmit }: ReviewFor
     return value !== undefined;
   };
 
-  const allScored = rubricCriteria.length > 0 && rubricCriteria.every(isComplete);
+  const rubricComplete = hasRubric && rubricCriteria.every(isComplete);
 
   const maxPossible = rubricCriteria.reduce((sum, c) => sum + (c.type === "NUMERIC" ? c.maxScore : c.type === "PASS_FAIL" ? 1 : 0), 0);
   const totalScore = rubricCriteria.reduce((sum, c) => {
@@ -47,13 +51,20 @@ export function ReviewForm({ submissionId, rubricCriteria, onSubmit }: ReviewFor
   }, 0);
   const normalizedScore = maxPossible > 0 ? ((totalScore / maxPossible) * 5).toFixed(1) : "0.0";
 
+  const canSubmit = hasRubric
+    ? rubricComplete && feedback.trim()
+    : starRating > 0 && feedback.trim();
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!allScored || !feedback.trim()) return;
+    if (!canSubmit) return;
     setLoading(true);
     setError(null);
     try {
-      await createReview({ submissionId, rubricScores: scores, feedback });
+      const rubricScores = hasRubric
+        ? scores
+        : { _starRating: starRating };
+      await createReview({ submissionId, rubricScores, feedback });
       setSuccess(true);
       onSubmit?.();
     } catch (err) {
@@ -74,11 +85,9 @@ export function ReviewForm({ submissionId, rubricCriteria, onSubmit }: ReviewFor
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-      <fieldset>
-        <legend className="text-sm font-semibold text-text mb-3">{t("rubricScoring")}</legend>
-        {rubricCriteria.length === 0 ? (
-          <p className="text-sm text-text-muted">{tp("rubricEmpty")}</p>
-        ) : (
+      {hasRubric ? (
+        <fieldset>
+          <legend className="text-sm font-semibold text-text mb-3">{t("rubricScoring")}</legend>
           <div className="space-y-4">
             {rubricCriteria.map((criterion) => (
               <div key={criterion.id} className="bg-surface-alt rounded-lg p-3">
@@ -164,13 +173,23 @@ export function ReviewForm({ submissionId, rubricCriteria, onSubmit }: ReviewFor
               </div>
             ))}
           </div>
-        )}
-        {allScored && (
-          <p className="mt-3 text-right text-sm text-text-muted" aria-live="polite">
-            {t("totalScore", { score: totalScore, max: maxPossible, normalized: normalizedScore })}
-          </p>
-        )}
-      </fieldset>
+          {rubricComplete && (
+            <p className="mt-3 text-right text-sm text-text-muted" aria-live="polite">
+              {t("totalScore", { score: totalScore, max: maxPossible, normalized: normalizedScore })}
+            </p>
+          )}
+        </fieldset>
+      ) : (
+        <div>
+          <label className="block text-sm font-semibold text-text mb-3">{tp("rateProject")}</label>
+          <div className="flex items-center gap-3 bg-surface-alt rounded-lg p-4">
+            <StarRating value={starRating} onChange={setStarRating} size="lg" />
+            {starRating > 0 && (
+              <span className="text-sm text-text-muted">{starRating}/5</span>
+            )}
+          </div>
+        </div>
+      )}
 
       <div>
         <label htmlFor="peer-review-feedback" className="block text-sm font-medium text-text mb-1">
@@ -196,7 +215,7 @@ export function ReviewForm({ submissionId, rubricCriteria, onSubmit }: ReviewFor
 
       <button
         type="submit"
-        disabled={loading || !allScored || !feedback.trim()}
+        disabled={loading || !canSubmit}
         className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {loading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Star className="w-4 h-4" aria-hidden="true" />}

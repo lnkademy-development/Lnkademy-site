@@ -120,3 +120,21 @@ export async function completeSignUp(userId: string): Promise<void> {
     },
   });
 }
+
+export async function resendVerificationEmail(): Promise<{ success: boolean }> {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED");
+
+  const user = await db.user.findUnique({ where: { id: session.user.id } });
+  if (!user) throw new Error("USER_NOT_FOUND");
+  if (user.emailVerified) return { success: true };
+
+  await auth.api.sendVerificationEmail({
+    body: {
+      email: user.email,
+      callbackURL: "/dashboard",
+    },
+  });
+
+  return { success: true };
+}

@@ -74,24 +74,60 @@ export async function issueCertificate(input: {
   });
   if (!recipient) throw new Error("NOT_FOUND: User not found");
 
-  const totalLessons = await db.lesson.count({
+  // Fetch all lessons in the course with their types and peer review configs
+  const allLessons = await db.lesson.findMany({
     where: { module: { courseId } },
+    select: { id: true, type: true, peerReview: true },
   });
 
-  if (totalLessons === 0) {
+  if (allLessons.length === 0) {
     return { certificate: null, issued: false };
   }
 
-  const completedLessons = await db.lessonProgress.count({
-    where: {
-      userId,
-      completed: true,
-      lesson: { module: { courseId } },
-    },
-  });
+  // Identify required lessons:
+  // - Non-PEER_REVIEW lessons are always required
+  // - PEER_REVIEW lessons are required only when isRequiredForCompletion = true
+  const requiredLessonIds: string[] = [];
+  const requiredPeerReviewLessonIds: string[] = [];
 
-  if (completedLessons < totalLessons) {
-    return { certificate: null, issued: false };
+  for (const lesson of allLessons) {
+    if (lesson.type === "PEER_REVIEW") {
+      const config = lesson.peerReview as Record<string, unknown> | null;
+      const isRequired = config?.isRequiredForCompletion !== false; // default true
+      if (isRequired) {
+        requiredPeerReviewLessonIds.push(lesson.id);
+      }
+    } else {
+      requiredLessonIds.push(lesson.id);
+    }
+  }
+
+  // Check non-PEER_REVIEW lessons: all must be completed
+  if (requiredLessonIds.length > 0) {
+    const completedStandard = await db.lessonProgress.count({
+      where: {
+        userId,
+        completed: true,
+        lessonId: { in: requiredLessonIds },
+      },
+    });
+    if (completedStandard < requiredLessonIds.length) {
+      return { certificate: null, issued: false };
+    }
+  }
+
+  // Check required PEER_REVIEW lessons: each must have a REVIEWED submission
+  if (requiredPeerReviewLessonIds.length > 0) {
+    const reviewedSubmissions = await db.projectSubmission.count({
+      where: {
+        userId,
+        lessonId: { in: requiredPeerReviewLessonIds },
+        status: "REVIEWED",
+      },
+    });
+    if (reviewedSubmissions < requiredPeerReviewLessonIds.length) {
+      return { certificate: null, issued: false };
+    }
   }
 
   const verificationCode = generateVerificationCode();

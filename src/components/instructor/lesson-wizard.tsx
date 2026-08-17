@@ -22,7 +22,7 @@ import {
   CheckCircle2,
   AlertCircle,
 } from "lucide-react";
-import { createLesson, updateLesson, addAttachment, removeAttachment } from "@/actions/module";
+import { createLesson, updateLesson, addAttachment, removeAttachment, savePeerReviewConfig, getModulesForCourse } from "@/actions/module";
 import { RichTextEditor } from "@/components/instructor/rich-text-editor";
 import { sanitize } from "@/lib/sanitize";
 import { cn } from "@/lib/utils";
@@ -236,6 +236,45 @@ export function LessonWizard({
   const [saved, setSaved] = useState(false);
   const createdLessonIdRef = useRef<string | null>(null);
 
+  const [assignmentLessons, setAssignmentLessons] = useState<{ id: string; title: string }[]>([]);
+
+  useEffect(() => {
+    if (!open || type !== "PEER_REVIEW") return;
+    getModulesForCourse(courseId)
+      .then((modules) => {
+        const lessons = modules.flatMap((m) =>
+          m.lessons
+            .filter((l) => l.type === "ASSIGNMENT" && l.id !== lesson?.id)
+            .map((l) => ({ id: l.id, title: l.title }))
+        );
+        setAssignmentLessons(lessons);
+      })
+      .catch(() => setAssignmentLessons([]));
+  }, [open, type, courseId, lesson?.id]);
+
+  interface PeerReviewState {
+    minReviews: number;
+    anonymous: boolean;
+    deadlineDays: number | null;
+    minFeedbackLength: number;
+    eligibility: "ANY_ENROLLED" | "CAPSTONE_SUBMITTED";
+    isRequiredForCompletion: boolean;
+    linkedAssignmentLessonId: string | null;
+  }
+
+  const [peerReview, setPeerReview] = useState<PeerReviewState>(() => {
+    const pr = (lesson as unknown as { peerReview?: Record<string, unknown> } | null)?.peerReview ?? null;
+    return {
+      minReviews: (pr?.minReviews as number) ?? 3,
+      anonymous: (pr?.anonymous as boolean) ?? true,
+      deadlineDays: (pr?.deadlineDays as number) ?? null,
+      minFeedbackLength: (pr?.minFeedbackLength as number) ?? 50,
+      eligibility: ((pr?.eligibility as string) ?? "ANY_ENROLLED") as "ANY_ENROLLED" | "CAPSTONE_SUBMITTED",
+      isRequiredForCompletion: (pr?.isRequiredForCompletion as boolean) ?? true,
+      linkedAssignmentLessonId: (pr?.linkedAssignmentLessonId as string) ?? null,
+    };
+  });
+
   const resetTo = (lesson: WizardLesson | null | undefined) => {
     setPhase(lesson ? "content" : "type");
     setType(lesson ? (lesson.type as WizardType) : null);
@@ -277,6 +316,16 @@ export function LessonWizard({
       starterCode: c?.starterCode ?? "",
       expectedOutput: c?.expectedOutput ?? "",
     });
+    const pr = ((lesson as unknown as { peerReview?: Record<string, unknown> })?.peerReview ?? null) as Record<string, unknown> | null;
+    setPeerReview({
+      minReviews: (pr?.minReviews as number) ?? 3,
+      anonymous: (pr?.anonymous as boolean) ?? true,
+      deadlineDays: (pr?.deadlineDays as number) ?? null,
+      minFeedbackLength: (pr?.minFeedbackLength as number) ?? 50,
+      eligibility: ((pr?.eligibility as string) ?? "ANY_ENROLLED") as "ANY_ENROLLED" | "CAPSTONE_SUBMITTED",
+      isRequiredForCompletion: (pr?.isRequiredForCompletion as boolean) ?? true,
+      linkedAssignmentLessonId: (pr?.linkedAssignmentLessonId as string) ?? null,
+    });
     setError("");
     setSaving(false);
     setSaved(false);
@@ -289,11 +338,7 @@ export function LessonWizard({
   if (!open) return null;
 
   const goContent = () => {
-    if (type === "PEER_REVIEW") {
-      setPhase("review");
-    } else {
-      setPhase("content");
-    }
+    setPhase("content");
   };
 
   const canNext = () => {
@@ -308,6 +353,7 @@ export function LessonWizard({
       return t("errorAttachmentRequired");
     if (type === "ASSIGNMENT" && !plainText(contentHtml)) return t("errorTextEmpty");
     if (type === "CODE_EXERCISE" && !plainText(contentHtml)) return t("errorCodeInstructions");
+    if (type === "PEER_REVIEW" && !peerReview.linkedAssignmentLessonId) return t("peerLinkedAssignmentRequired");
     return null;
   };
 
@@ -348,11 +394,6 @@ export function LessonWizard({
 
   const handleSave = async () => {
     setError("");
-    if (type === "PEER_REVIEW") {
-      router.push(`/dashboard/instructor/courses/${courseId}/reviews`);
-      onClose();
-      return;
-    }
     const v = validate();
     if (v) {
       setError(v);
@@ -385,9 +426,15 @@ export function LessonWizard({
             expectedOutput: code.expectedOutput.trim() || undefined,
           };
         }
+        if (type === "PEER_REVIEW") {
+          payload.peerReview = peerReview;
+        }
         if (type === "QUIZ" || type === "ATTACHMENT") payload.isPreview = isPreview;
 
         await updateLesson(payload);
+        if (type === "PEER_REVIEW") {
+          await savePeerReviewConfig({ lessonId: lesson.id, peerReview });
+        }
         for (const id of removedIds) await removeAttachment({ id });
         for (const att of newAttachments) {
           if (att.url && att.status === "done") {
@@ -404,7 +451,7 @@ export function LessonWizard({
         const payload: CreateLessonInput = {
           moduleId,
           title: title.trim(),
-          type: type as "VIDEO" | "TEXT" | "ATTACHMENT" | "ASSIGNMENT" | "QUIZ" | "CODE_EXERCISE",
+          type: type as "VIDEO" | "TEXT" | "ATTACHMENT" | "ASSIGNMENT" | "QUIZ" | "CODE_EXERCISE" | "PEER_REVIEW",
           sortOrder: 0,
           isPreview,
         };
@@ -431,9 +478,15 @@ export function LessonWizard({
             expectedOutput: code.expectedOutput.trim() || undefined,
           };
         }
+        if (type === "PEER_REVIEW") {
+          payload.peerReview = peerReview;
+        }
 
         const created = (await createLesson(payload)) as unknown as { id: string };
         createdLessonIdRef.current = created.id;
+        if (type === "PEER_REVIEW") {
+          await savePeerReviewConfig({ lessonId: created.id, peerReview });
+        }
         for (const att of newAttachments) {
           if (att.url && att.status === "done") {
             await addAttachment({
@@ -843,6 +896,106 @@ export function LessonWizard({
       );
     }
 
+    if (type === "PEER_REVIEW") {
+      return (
+        <div className="space-y-4">
+          <label className="block">
+            <span className="text-sm text-text-muted block mb-1">{t("lessonTitle")}</span>
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={t("lessonTitlePlaceholder")}
+              className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm"
+            />
+          </label>
+
+          <label className="block">
+            <span className="text-sm text-text-muted block mb-1">{t("peerLinkedAssignment")}</span>
+            <select
+              value={peerReview.linkedAssignmentLessonId ?? ""}
+              onChange={(e) => setPeerReview((p) => ({ ...p, linkedAssignmentLessonId: e.target.value || null }))}
+              className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm"
+            >
+              <option value="">{t("peerLinkedAssignmentNone")}</option>
+              {assignmentLessons.map((al) => (
+                <option key={al.id} value={al.id}>{al.title}</option>
+              ))}
+            </select>
+            <p className="text-xs text-text-muted mt-1">{t("peerLinkedAssignmentHint")}</p>
+          </label>
+
+          <div className="grid grid-cols-2 gap-4">
+            <label className="block">
+              <span className="text-sm text-text-muted block mb-1">{t("peerMinReviews")}</span>
+              <input
+                type="number"
+                min={1}
+                max={10}
+                value={peerReview.minReviews}
+                onChange={(e) => setPeerReview((p) => ({ ...p, minReviews: Math.max(1, Number(e.target.value)) }))}
+                className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="text-sm text-text-muted block mb-1">{t("peerMinFeedbackLength")}</span>
+              <input
+                type="number"
+                min={0}
+                value={peerReview.minFeedbackLength}
+                onChange={(e) => setPeerReview((p) => ({ ...p, minFeedbackLength: Math.max(0, Number(e.target.value)) }))}
+                className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm"
+              />
+            </label>
+          </div>
+
+          <label className="block">
+            <span className="text-sm text-text-muted block mb-1">{t("peerDeadlineDays")}</span>
+            <input
+              type="number"
+              min={0}
+              value={peerReview.deadlineDays ?? ""}
+              onChange={(e) => setPeerReview((p) => ({ ...p, deadlineDays: e.target.value === "" ? null : Math.max(0, Number(e.target.value)) }))}
+              placeholder={t("peerDeadlineDaysPlaceholder")}
+              className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm"
+            />
+          </label>
+
+          <label className="block">
+            <span className="text-sm text-text-muted block mb-1">{t("peerEligibility")}</span>
+            <select
+              value={peerReview.eligibility}
+              onChange={(e) => setPeerReview((p) => ({ ...p, eligibility: e.target.value as PeerReviewState["eligibility"] }))}
+              className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm"
+            >
+              <option value="ANY_ENROLLED">{t("peerEligibilityEnrolled")}</option>
+              <option value="CAPSTONE_SUBMITTED">{t("peerEligibilitySubmitted")}</option>
+            </select>
+          </label>
+
+          <div className="flex items-center gap-6">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={peerReview.anonymous}
+                onChange={(e) => setPeerReview((p) => ({ ...p, anonymous: e.target.checked }))}
+                className="accent-primary"
+              />
+              <span className="text-sm text-text">{t("peerAnonymous")}</span>
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={peerReview.isRequiredForCompletion}
+                onChange={(e) => setPeerReview((p) => ({ ...p, isRequiredForCompletion: e.target.checked }))}
+                className="accent-primary"
+              />
+              <span className="text-sm text-text">{t("peerRequiredForCompletion")}</span>
+            </label>
+          </div>
+        </div>
+      );
+    }
+
     return null;
   };
 
@@ -942,9 +1095,36 @@ export function LessonWizard({
           )}
 
           {type === "PEER_REVIEW" && (
-            <div className="p-4">
-              <p className="text-sm text-text leading-relaxed">{t("peerReviewDesc")}</p>
-            </div>
+            <>
+              <div className="flex gap-3 p-3">
+                <span className="w-28 text-sm text-text-muted shrink-0">{t("peerLinkedAssignment")}</span>
+                <span className="text-sm text-text">
+                  {peerReview.linkedAssignmentLessonId
+                    ? assignmentLessons.find((a) => a.id === peerReview.linkedAssignmentLessonId)?.title ?? "—"
+                    : t("peerLinkedAssignmentNone")}
+                </span>
+              </div>
+              <div className="flex gap-3 p-3">
+                <span className="w-28 text-sm text-text-muted shrink-0">{t("peerMinReviews")}</span>
+                <span className="text-sm text-text">{peerReview.minReviews}</span>
+              </div>
+              <div className="flex gap-3 p-3">
+                <span className="w-28 text-sm text-text-muted shrink-0">{t("peerAnonymous")}</span>
+                <span className="text-sm text-text">{peerReview.anonymous ? "Yes" : "No"}</span>
+              </div>
+              <div className="flex gap-3 p-3">
+                <span className="w-28 text-sm text-text-muted shrink-0">{t("peerDeadlineDays")}</span>
+                <span className="text-sm text-text">{peerReview.deadlineDays ?? "—"}</span>
+              </div>
+              <div className="flex gap-3 p-3">
+                <span className="w-28 text-sm text-text-muted shrink-0">{t("peerEligibility")}</span>
+                <span className="text-sm text-text">{peerReview.eligibility === "ANY_ENROLLED" ? t("peerEligibilityEnrolled") : t("peerEligibilitySubmitted")}</span>
+              </div>
+              <div className="flex gap-3 p-3">
+                <span className="w-28 text-sm text-text-muted shrink-0">{t("peerRequiredForCompletion")}</span>
+                <span className="text-sm text-text">{peerReview.isRequiredForCompletion ? "Yes" : "No"}</span>
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -1027,7 +1207,7 @@ export function LessonWizard({
           <div>
             {phase !== "type" && !editing && (
               <button
-                onClick={() => setPhase(type === "PEER_REVIEW" ? "type" : "content")}
+                onClick={() => setPhase("content")}
                 className="flex items-center gap-1 px-4 py-2 rounded-lg text-sm text-text-muted hover:text-text"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -1065,19 +1245,7 @@ export function LessonWizard({
                 <ChevronRight className="w-4 h-4" />
               </button>
             )}
-            {phase === "review" && type === "PEER_REVIEW" && (
-              <button
-                onClick={() => {
-                  router.push(`/dashboard/instructor/courses/${courseId}/reviews`);
-                  onClose();
-                }}
-                className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90"
-              >
-                <ExternalLink className="w-4 h-4" />
-                {t("openPeerReviewSetup")}
-              </button>
-            )}
-            {phase === "review" && type !== "PEER_REVIEW" && (
+            {phase === "review" && (
               <button
                 onClick={handleSave}
                 disabled={saving}

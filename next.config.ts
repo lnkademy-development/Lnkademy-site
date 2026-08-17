@@ -12,7 +12,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["better-auth", "bullmq", "ioredis"],
+  serverExternalPackages: ["better-auth", "bullmq", "ioredis", "resend"],
   turbopack: {
     root: __dirname,
   },

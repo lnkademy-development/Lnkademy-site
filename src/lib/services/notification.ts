@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { ResendTransport } from "@/lib/services/transports/resend-transport";
 
 // ─── Transport Abstraction (Q6) ─────────────────────────
 
@@ -22,14 +23,40 @@ export class ConsoleLogTransport implements NotificationTransport {
   }
 }
 
-let activeTransport: NotificationTransport = new ConsoleLogTransport();
+let activeTransport: NotificationTransport | null = null;
 
 export function setNotificationTransport(transport: NotificationTransport): void {
   activeTransport = transport;
 }
 
+function resolveTransport(): NotificationTransport {
+  if (activeTransport) return activeTransport;
+
+  const transportPref = process.env.NOTIFICATION_TRANSPORT?.toLowerCase();
+  const hasResendKey = Boolean(process.env.RESEND_API_KEY);
+
+  const useResend =
+    transportPref === "resend" ||
+    (transportPref === undefined && hasResendKey);
+
+  if (useResend) {
+    try {
+      activeTransport = new ResendTransport();
+      console.log("[notification] Transport: ResendTransport (RESEND_API_KEY detected)");
+    } catch (e) {
+      console.error("[notification] Failed to initialize ResendTransport, falling back to console:", e instanceof Error ? e.message : e);
+      activeTransport = new ConsoleLogTransport();
+    }
+  } else {
+    activeTransport = new ConsoleLogTransport();
+    console.log("[notification] Transport: ConsoleLogTransport (no RESEND_API_KEY)");
+  }
+
+  return activeTransport!;
+}
+
 export function getNotificationTransport(): NotificationTransport {
-  return activeTransport;
+  return resolveTransport();
 }
 
 // ─── Notification CRUD ───────────────────────────────────

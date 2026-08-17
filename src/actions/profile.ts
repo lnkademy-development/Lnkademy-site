@@ -65,6 +65,7 @@ export async function getInstructorProfile(instructorId: string): Promise<Instru
           socialLinks: true,
           verified: true,
           themeConfig: true,
+          courseOrder: true,
         },
       },
     },
@@ -163,12 +164,26 @@ export async function getInstructorProfile(instructorId: string): Promise<Instru
       yearsActive,
     },
     badgeStanding,
-    courses: publishedCourses.map((c) => ({
-      ...c,
-      price: c.price != null ? Number(c.price) : null,
-      level: c.level,
-      language: c.language,
-    })),
+    courses: (() => {
+      const mapped = publishedCourses.map((c) => ({
+        ...c,
+        price: c.price != null ? Number(c.price) : null,
+        level: c.level,
+        language: c.language,
+      }));
+
+      const courseOrder = user.instructorProfile.courseOrder as string[] | null;
+      if (Array.isArray(courseOrder) && courseOrder.length > 0) {
+        const byId = new Map(mapped.map((c) => [c.id, c]));
+        const ordered = courseOrder
+          .map((id) => byId.get(id))
+          .filter((c): c is (typeof mapped)[number] => Boolean(c));
+        const remaining = mapped.filter((c) => !courseOrder.includes(c.id));
+        return [...ordered, ...remaining];
+      }
+
+      return mapped;
+    })(),
   };
 }
 
@@ -570,5 +585,36 @@ export async function updateMyAvatar(formData: {
   } catch (error) {
     console.error("Avatar upload error:", error);
     return { success: false, error: "Failed to upload avatar" };
+  }
+}
+
+export async function saveCourseOrder(courseOrder: string[]): Promise<{ success: boolean; error?: string }> {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) return { success: false, error: "Not authenticated" };
+
+  const profile = await db.instructorProfile.findUnique({
+    where: { userId: session.user.id },
+    select: { id: true },
+  });
+  if (!profile) return { success: false, error: "Instructor profile not found" };
+
+  try {
+    await db.instructorProfile.update({
+      where: { id: profile.id },
+      data: { courseOrder },
+    });
+
+    await createAuditLog({
+      actorUserId: session.user.id,
+      action: "profile.courseOrder.update",
+      targetType: "InstructorProfile",
+      targetId: profile.id,
+      details: { courseOrder },
+    });
+
+    return { success: true };
+  } catch (error) {
+    console.error("Course order save error:", error);
+    return { success: false, error: "Failed to save course order" };
   }
 }

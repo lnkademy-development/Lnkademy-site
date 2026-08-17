@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { loadLearnCourse } from "@/lib/learn-course";
 import { Player } from "@/components/learning/player";
 
+export const dynamic = "force-dynamic";
+
 interface LearnPageProps {
   params: Promise<{ slug: string }>;
   searchParams: Promise<{ lesson?: string }>;
@@ -51,7 +53,7 @@ export default async function LearnPage(props: LearnPageProps) {
         lessons: m.lessons.map((l) => ({
           id: l.id,
           title: l.title,
-          type: l.type as "VIDEO" | "TEXT" | "ATTACHMENT" | "ASSIGNMENT" | "QUIZ" | "CODE_EXERCISE",
+          type: l.type as "VIDEO" | "TEXT" | "ATTACHMENT" | "ASSIGNMENT" | "QUIZ" | "CODE_EXERCISE" | "PEER_REVIEW",
           content: l.content,
           videoUrl: l.videoUrl,
           videoDurationSec: l.videoDurationSec,
@@ -61,6 +63,7 @@ export default async function LearnPage(props: LearnPageProps) {
           isPreview: l.isPreview,
           sortOrder: l.sortOrder,
           quiz: l.quiz,
+          peerReview: l.peerReview,
           quizAttempt: l.quizAttempt,
           attachments: l.attachments,
           completed: l.completed,

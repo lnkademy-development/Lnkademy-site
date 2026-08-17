@@ -32,7 +32,7 @@ interface WalletBalance { balance: number; currency: string }
 interface LedgerEntry { id: string; amount: number; type: string; description: string | null; createdAt: Date }
 interface NotifItem { id: string; title: string; body: string; read: boolean; createdAt: Date; link: string | null }
 interface RecCourse { id: string; title: string; slug: string; thumbnailUrl: string | null; averageRating: number; enrolledCount: number; price: number | null; categoryName: string | null }
-interface PendingReview { id: string; title: string; submittedAt: Date; courseTitle: string; authorName: string; reviewCount: number }
+  interface PendingReview { id: string; title: string; submittedAt: Date; courseTitle: string; courseSlug: string; authorName: string; reviewCount: number }
 
 export function StudentDashboard() {
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
@@ -238,7 +238,7 @@ export function StudentDashboard() {
             <div className="bg-surface border border-border rounded-2xl p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-lg font-bold text-text">Peer Reviews Due</h2>
-                <Link href="/dashboard/reviews" className="text-xs text-primary hover:underline">Review now</Link>
+                <Link href={`/courses/${pendingReviews[0].courseSlug}/learn/peer-review`} className="text-xs text-primary hover:underline">Review now</Link>
                 <span className="px-2 py-0.5 bg-warning/10 text-warning text-xs font-bold rounded-full">
                   {pendingReviews.length}
                 </span>

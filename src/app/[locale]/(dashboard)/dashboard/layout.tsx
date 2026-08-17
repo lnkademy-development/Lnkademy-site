@@ -10,5 +10,10 @@ export default async function DashboardLayout({
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) redirect("/sign-in");
 
+  if (!session.user.emailVerified) {
+    const emailParam = encodeURIComponent(session.user.email);
+    redirect(`/check-email?email=${emailParam}`);
+  }
+
   return <>{children}</>;
 }

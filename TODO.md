@@ -1,5 +1,59 @@
 # LNKADEMY — TODO.md
-**Last updated:** 2026-08-16 (Navbar upgrade Part A + site-wide en/ar switcher with default-English COMPLETE — Part A gave Diplomas a prominent featured band + swapped primary CTA inside the Explore mega-menu and surfaced the under-surfaced Blog link in the mega-menu + mobile drawer (top-level desktop nav count stays 1 = Explore only); Part B added a site-wide en/ar language switcher (desktop dropdown + mobile segmented control) where fresh anonymous sessions ALWAYS start English regardless of browser locale, an explicit choice persists via a 1yr `NEXT_LOCALE` cookie, and Arabic renders RTL-correct with canonical unprefixed `/…` English URLs vs `/ar/…` Arabic. Critical proxy discovery: Next 16.2.11 renamed `middleware` → `proxy` and Turbopack compiled the deprecated `src/middleware.ts` while ignoring root `proxy.ts` (dead code — auth redirects never ran); fixed by `git mv proxy.ts src/proxy.ts` + deleting `src/middleware.ts`. Verified: tsc 0, `CI=1 next build` GREEN (68 routes + `ƒ Proxy (Middleware)`), prod smoke matrix, and `scripts/peer-verification/nav-locale-e2e.mjs` ALL PASS across 3 fresh browser profiles.)
+**Last updated:** 2026-08-17 (Resend email transport — ResendTransport rewritten with graceful error handling, NOTIFICATION_TRANSPORT env var switch, onboarding@resend.dev works without DNS verification, .env.example documented)
+
+---
+
+## Resend email transport (2026-08-17) — COMPLETE
+
+- [x] **ResendTransport** — Rewrote `src/lib/services/transports/resend-transport.ts`. Constructor validates `RESEND_API_KEY`. `send()` wraps `resend.emails.send()` in try/catch — errors logged, never crash calling action. `from` defaults to `Lnkademy <onboarding@resend.dev>`.
+- [x] **Boot wiring** — `src/instrumentation.ts` now uses `NOTIFICATION_TRANSPORT` env var: `"console"` → ConsoleLogTransport, `"resend"` → ResendTransport, unset → auto-detect (Resend when `RESEND_API_KEY` set, else console). No longer rejects `onboarding@resend.dev`.
+- [x] **.env.example** — Documented `RESEND_API_KEY`, `NOTIFICATION_TRANSPORT`, `EMAIL_FROM` with usage notes.
+- [x] **Test endpoint** — `GET /api/dev-test-email?to=email` sends a real email through the active transport (dev-only, blocked in production). `sendTestNotification` server action added to `notification-dashboard.ts`.
+- [x] **.env** — Updated `RESEND_API_KEY` to working key, `EMAIL_FROM` to `Lnkademy <onboarding@resend.dev>`.
+- [x] **No calling-code changes** — All callers already provide HTML and wrap `transport.send()` in try/catch.
+- [x] **Verified** — `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN; end-to-end email sent via Resend API (id: `b13aac50-1c5c-4181-9d73-aa7b2e67e795`).
+- [x] DOCS: CHANGELOG.md.
+
+---
+
+## Peer review as content-block type (2026-08-17) — COMPLETE
+
+- [x] **Schema** — Added `PEER_REVIEW` to `LessonType` enum, `peerReview Json?` to `Lesson`, `lessonId String?` FK + `@@index([lessonId])` to `RubricCriterion` and `ProjectSubmission`. Back-relations added. `npx prisma db push` applied.
+- [x] **Validations** — `peerReviewConfigValidationSchema` (minReviews, anonymous, deadlineDays, minFeedbackLength, eligibility, isRequiredForCompletion). `peerReview` added to `createLessonSchema` and `updateLessonSchema`.
+- [x] **Backend** — `createLesson`/`updateLesson` persist peerReview JSON. `savePeerReviewConfig` action. `getModulesForCourse` selects peerReview.
+- [x] **Certificate gate** — `issueCertificate` separates required vs optional lessons. PEER_REVIEW required only when `isRequiredForCompletion: true`. Completion = `ProjectSubmission` with status `REVIEWED`.
+- [x] **markLessonComplete guard** — PEER_REVIEW rejected (like QUIZ). Auto-completes when submission reviewed.
+- [x] **Review auto-complete** — On `REVIEWED` status, `LessonProgress.upsert` + best-effort `issueCertificate`.
+- [x] **Lesson-scoped criteria** — `getCriteria` supports `lessonId`. `createReview`/`getReviewPageData` pass lessonId.
+- [x] **Data layer** — `LearnCourseLesson` type + `loadLearnCourse` select peerReview.
+- [x] **UI — lesson wizard** — Full config form (min reviews, feedback length, deadline, eligibility, anonymous, required-for-certificate). Review step shows summary. Save persists JSON + `savePeerReviewConfig`.
+- [x] **UI — course edit** — PEER_REVIEW gets `Users` icon.
+- [x] **UI — player** — `PeerReviewPlayer` component renders config + link. Sidebar shows `Users` icon.
+- [x] **UI — learn page** — Type cast + peerReview passthrough.
+- [x] **i18n** — en + ar keys for courseBuilder + learning sections.
+- [x] **End-to-end submission flow** — `submitProject` accepts optional `lessonId`. Duplicate check scoped per user+lesson. `getSubmissions` accepts `lessonId`. `SubmissionForm` accepts `lessonId`. Peer review page accepts `?lesson=lessonId`. `getMyReviewHub` accepts `lessonId` — uses lesson config from JSON, filters by lessonId, scopes rubric counts.
+- [x] **Rubric CRUD** — `getRubric`/`createCriterion` accept optional `lessonId`. Criterion verified against PEER_REVIEW lesson type.
+- [x] **Verified** — `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN.
+- [x] DOCS: CHANGELOG.md.
+
+---
+
+## Three-part feature: unified catalog + enrollment exclusion + display order (2026-08-16) — COMPLETE
+
+- [x] **Part 1 — Unified catalog with type filter** — `/courses` page now shows both courses AND diplomas. New `type` URL param (`all`/`courses`/`diplomas`) filters content. Server action `getCatalogItems()` fetches both types in parallel, normalizes to a unified `CatalogItem` type (discriminated union of `CatalogCourseItem` | `CatalogDiplomaItem`), and merges/sorts them. `FilterBar` component gains type filter pills with counts. Level and language filters are hidden when viewing diplomas only. `/diplomas` page remains unchanged for direct navigation.
+- [x] **Part 2 — Homepage enrollment exclusion** — Logged-in users no longer see courses they're already enrolled in on homepage rails (popular, trending, new releases, curated). `getHomepageData(excludeCourseIds)` accepts an array of course IDs to exclude. Homepage server component fetches active enrollment IDs and passes them. "Continue learning" strip (if activated) still shows enrolled courses. Logged-out users see all courses.
+- [x] **Part 3 — Drag-and-drop display order** — Added `displayOrder: Float?` field to `Course` and `Diploma` models. New admin page `/dashboard/admin/catalog-order` with drag-and-drop reordering using `@hello-pangea/dnd`. API route `/api/admin/catalog-order` persists display order. `getCatalogCourses` and `getCatalogDiplomas` support `display` sort option. Added `courseOrder: Json?` field to `InstructorProfile`. Instructor profile customize page now has a `CoursesEditor` component with drag-and-drop reordering — instructors can reorder their published courses on their public profile. `getInstructorProfile` respects custom course order.
+- [x] **Verified** — `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (routes include `/api/admin/catalog-order`). Schema: `displayOrder` nullable Float on Course and Diploma; `courseOrder` nullable JSON on InstructorProfile.
+- [x] DOCS: CHANGELOG.md.
+
+---
+
+## Live enrollment progress + certificate logo reliability (2026-08-16) — COMPLETE
+
+- [x] **Bug 4 — Dashboard progress stuck at 0%** — Root cause: `Enrollment.progressPercent` field was never updated after lesson completion. `getMyEnrollments()` returned the stale DB column (always 0). Fix: new `computeEnrollmentProgress(userId, courseIds)` helper in `src/actions/enrollment.ts` groups lessons by course via `Lesson.groupBy` + `module.courseId`, counts completed via `LessonProgress` + `lesson.module.courseId`, and returns `Map<courseId, percent>`. Applied to: `getMyEnrollments` (enrollment.ts), `getContinueLearning`/`getContinueLearningFull`/`getPersonalizedInsight` (student-dashboard.ts), `getStudentRecommendations` (homepage.ts), `listEnrollments` (admin.ts with multi-user variant `computeEnrollmentProgressForAdmin`).
+- [x] **Bug 5 — Platform logo missing from certificates** — Root cause: `readStorageBuffer()` fetched logo via signed URL API route which had `Content-Security-Policy: default-src 'none'; sandbox` header causing silent server-side fetch failures. Fix: `readStorageBuffer` now reads directly from local disk first (`fs.readFile` from `storage/`), falling back to signed URL for remote providers.
+- [x] **Verified** — `npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (68 routes). DB check: logo file exists at `storage/certificates/logos/lnkademy-platform.png` (232KB), DB setting `certificate_platform_logo` correct, 14 LessonProgress rows exist, all enrollments show stale `progressPercent: 0`.
+- [x] DOCS: CHANGELOG.md.
 
 ---
 

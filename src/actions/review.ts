@@ -91,11 +91,17 @@ export async function getPeerReviewConfig(courseId: string): Promise<ReviewConfi
   };
 }
 
-async function getCriteria(courseId: string): Promise<CriterionView[]> {
-  const rows = await db.rubricCriterion.findMany({
-    where: { courseId },
+async function getCriteria(courseId: string, lessonId?: string): Promise<CriterionView[]> {
+  let rows = await db.rubricCriterion.findMany({
+    where: lessonId ? { lessonId } : { courseId },
     orderBy: { sortOrder: "asc" },
   });
+  if (rows.length === 0 && lessonId) {
+    rows = await db.rubricCriterion.findMany({
+      where: { courseId },
+      orderBy: { sortOrder: "asc" },
+    });
+  }
   return rows.map((r) => ({
     id: r.id,
     title: r.title,
@@ -341,7 +347,7 @@ export async function createReview(input: {
 
   const submission = await db.projectSubmission.findUnique({
     where: { id: parsed.submissionId },
-    select: { id: true, courseId: true, userId: true, title: true },
+    select: { id: true, courseId: true, userId: true, title: true, lessonId: true },
   });
   if (!submission) throw new Error("NOT_FOUND: Submission not found");
 
@@ -393,8 +399,18 @@ export async function createReview(input: {
     );
   }
 
-  const criteria = await getCriteria(submission.courseId);
-  const { normalized } = validateAnswers(criteria, parsed.rubricScores);
+  const criteria = await getCriteria(submission.courseId, submission.lessonId ?? undefined);
+
+  let normalized: number;
+  if (criteria.length === 0 && parsed.rubricScores._starRating) {
+    const starVal = Number(parsed.rubricScores._starRating);
+    if (starVal < 1 || starVal > 5 || !Number.isInteger(starVal)) {
+      throw new Error("INVALID_SCORE: Star rating must be an integer between 1 and 5");
+    }
+    normalized = starVal;
+  } else {
+    ({ normalized } = validateAnswers(criteria, parsed.rubricScores));
+  }
 
   const review = await db.peerReview.create({
     data: {
@@ -439,6 +455,39 @@ export async function createReview(input: {
       where: { id: parsed.submissionId },
       data: { status: "REVIEWED" },
     });
+
+    // Auto-complete the PEER_REVIEW lesson for the submitter when enough reviews received
+    if (submission.lessonId) {
+      const lesson = await db.lesson.findUnique({
+        where: { id: submission.lessonId },
+        select: { id: true, type: true },
+      });
+      if (lesson?.type === "PEER_REVIEW") {
+        await db.lessonProgress.upsert({
+          where: { userId_lessonId: { userId: submission.userId, lessonId: submission.lessonId } },
+          update: { completed: true, completedAt: new Date(), lastPingAt: new Date() },
+          create: {
+            userId: submission.userId,
+            lessonId: submission.lessonId,
+            completed: true,
+            completedAt: new Date(),
+          },
+        });
+        // Check if course is now complete
+        const mod = await db.lesson.findUnique({
+          where: { id: submission.lessonId },
+          select: { module: { select: { courseId: true } } },
+        });
+        if (mod) {
+          try {
+            const { issueCertificate } = await import("@/actions/certificate");
+            await issueCertificate({ userId: submission.userId, courseId: mod.module.courseId });
+          } catch {
+            // Best-effort: don't fail the review if certificate issuance has an issue
+          }
+        }
+      }
+    }
   }
 
   return review;
@@ -642,6 +691,7 @@ export interface ReviewHubPendingItem {
   minReviews: number;
   deadlineDays: number | null;
   rubricCount: number;
+  submissionStatus: string;
 }
 
 export interface ReviewHubMySubmission {
@@ -664,33 +714,71 @@ export interface ReviewHubCourse {
   hasSubmission: boolean;
 }
 
-export async function getMyReviewHub() {
+export async function getMyReviewHub(lessonId?: string) {
   const { userId } = await requireReviewerSession();
 
-  const courseIds = (
-    await db.enrollment.findMany({
-      where: { userId, status: "ACTIVE" },
-      select: { courseId: true },
-    })
-  ).map((e) => e.courseId);
+  // If lessonId provided, scope to that lesson's course
+  let courseIds: string[];
+  let lessonConfig: { minReviews: number; anonymous: boolean; deadlineDays: number | null; eligibility: string } | null = null;
+  let lessonRubricCount = 0;
+  let linkedAssignmentLessonId: string | null = null;
+
+  if (lessonId) {
+    const lesson = await db.lesson.findUnique({
+      where: { id: lessonId },
+      select: { id: true, type: true, moduleId: true, peerReview: true, module: { select: { courseId: true } } },
+    });
+    if (!lesson || lesson.type !== "PEER_REVIEW") {
+      return { pending: [], mySubmissions: [], courses: [] };
+    }
+    courseIds = [lesson.module.courseId];
+    const pr = lesson.peerReview as Record<string, unknown> | null;
+    if (pr) {
+      lessonConfig = {
+        minReviews: (pr.minReviews as number) ?? 3,
+        anonymous: (pr.anonymous as boolean) ?? false,
+        deadlineDays: (pr.deadlineDays as number) ?? null,
+        eligibility: (pr.eligibility as string) ?? "ANY_ENROLLED",
+      };
+      linkedAssignmentLessonId = (pr.linkedAssignmentLessonId as string) ?? null;
+    }
+    lessonRubricCount = await db.rubricCriterion.count({ where: { lessonId } });
+  } else {
+    courseIds = (
+      await db.enrollment.findMany({
+        where: { userId, status: "ACTIVE" },
+        select: { courseId: true },
+      })
+    ).map((e) => e.courseId);
+  }
 
   if (courseIds.length === 0) {
     return { pending: [], mySubmissions: [], courses: [] };
   }
 
+  // If linked to an assignment, find users who submitted it
+  let linkedAssignmentSubmitterIds: Set<string> | null = null;
+  if (linkedAssignmentLessonId) {
+    const submitters = await db.projectSubmission.findMany({
+      where: { lessonId: linkedAssignmentLessonId, courseId: { in: courseIds } },
+      select: { userId: true },
+    });
+    linkedAssignmentSubmitterIds = new Set(submitters.map((s) => s.userId));
+  }
+
   const [pendingSubmissions, mySubmissions, rubricCounts, configs, myOwnSubmissions, myAssignments] =
     await Promise.all([
       db.projectSubmission.findMany({
-        where: {
-          courseId: { in: courseIds },
-          status: { in: ["SUBMITTED", "UNDER_REVIEW"] },
-        },
+        where: lessonId
+          ? { lessonId: linkedAssignmentLessonId ?? lessonId, courseId: { in: courseIds }, status: { in: ["SUBMITTED", "UNDER_REVIEW"] as const } }
+          : { courseId: { in: courseIds }, status: { in: ["SUBMITTED", "UNDER_REVIEW"] as const } },
         select: {
           id: true,
           title: true,
           submittedAt: true,
           courseId: true,
           userId: true,
+          lessonId: true,
           course: { select: { title: true, slug: true } },
           user: { select: { name: true } },
           reviews: { select: { reviewerId: true } },
@@ -698,34 +786,43 @@ export async function getMyReviewHub() {
         orderBy: { submittedAt: "desc" },
       }),
       db.projectSubmission.findMany({
-        where: { userId, courseId: { in: courseIds } },
+        where: lessonId
+          ? { userId, lessonId: linkedAssignmentLessonId ?? lessonId, courseId: { in: courseIds } }
+          : { userId, courseId: { in: courseIds } },
         select: {
           id: true,
           title: true,
           submittedAt: true,
           status: true,
           courseId: true,
+          lessonId: true,
           course: { select: { id: true, title: true, slug: true } },
           reviews: { select: { score: true } },
         },
         orderBy: { submittedAt: "desc" },
       }),
-      db.rubricCriterion.groupBy({
-        by: ["courseId"],
-        _count: { _all: true },
-      }),
-      db.peerReviewConfig.findMany({
-        where: { courseId: { in: courseIds } },
-        select: { courseId: true, minReviews: true, anonymous: true, deadlineDays: true, eligibility: true },
-      }),
+      lessonId
+        ? Promise.resolve([])
+        : db.rubricCriterion.groupBy({
+            by: ["courseId"],
+            _count: { _all: true },
+          }),
+      lessonId
+        ? Promise.resolve([])
+        : db.peerReviewConfig.findMany({
+            where: { courseId: { in: courseIds } },
+            select: { courseId: true, minReviews: true, anonymous: true, deadlineDays: true, eligibility: true },
+          }),
       db.projectSubmission.findMany({
-        where: { userId, courseId: { in: courseIds } },
+        where: lessonId
+          ? { userId, lessonId: linkedAssignmentLessonId ?? lessonId, courseId: { in: courseIds } }
+          : { userId, courseId: { in: courseIds } },
         select: { courseId: true },
       }),
       db.peerReviewAssignment.findMany({
         where: {
           reviewerId: userId,
-          submission: { courseId: { in: courseIds } },
+          submission: { courseId: { in: courseIds }, ...(lessonId ? { lessonId: linkedAssignmentLessonId ?? lessonId } : {}) },
         },
         select: { submissionId: true, dueAt: true },
       }),
@@ -742,31 +839,39 @@ export async function getMyReviewHub() {
   const capstoneSubmittedCourseIds = new Set(myOwnSubmissions.map((s) => s.courseId));
   const assignmentDueBy = new Map(myAssignments.map((a) => [a.submissionId, a.dueAt]));
 
+  function getConfig(courseId: string) {
+    if (lessonConfig) return lessonConfig;
+    return configByCourse.get(courseId) ?? {
+      minReviews: 3,
+      anonymous: false,
+      deadlineDays: null,
+      eligibility: "ANY_ENROLLED",
+    };
+  }
+
+  function getRubricCount(courseId: string) {
+    if (lessonId) return lessonRubricCount;
+    return rubricCountByCourse.get(courseId) ?? 0;
+  }
+
   const now = new Date();
 
   const pending = pendingSubmissions
     .filter((s) => {
-      const config = configByCourse.get(s.courseId) ?? {
-        minReviews: 3,
-        anonymous: false,
-        deadlineDays: null,
-        eligibility: "ANY_ENROLLED",
-      };
+      const config = getConfig(s.courseId);
       if (s.user.name === undefined || s.userId === userId) return false;
       if (s.reviews.length >= config.minReviews) return false;
       if (s.reviews.some((r) => r.reviewerId === userId)) return false;
       if (config.eligibility === "CAPSTONE_SUBMITTED" && !capstoneSubmittedCourseIds.has(s.courseId)) return false;
+      if (linkedAssignmentSubmitterIds && !linkedAssignmentSubmitterIds.has(s.userId)) return false;
       const dueAt = assignmentDueBy.get(s.id);
       if (config.deadlineDays && dueAt && dueAt < now) return false;
       return true;
     })
     .map((s) => {
-      const config = configByCourse.get(s.courseId) ?? {
-        minReviews: 3,
-        anonymous: false,
-        deadlineDays: null,
-        eligibility: "ANY_ENROLLED",
-      };
+      const config = getConfig(s.courseId);
+      const reviewCount = s.reviews.length;
+      const submissionStatus = reviewCount >= config.minReviews ? "REVIEWED" : reviewCount > 0 ? "UNDER_REVIEW" : "SUBMITTED";
       return {
         id: s.id,
         title: s.title,
@@ -775,16 +880,17 @@ export async function getMyReviewHub() {
         courseTitle: s.course.title,
         courseSlug: s.course.slug,
         authorName: s.user.name as string,
-        reviewCount: s.reviews.length,
+        reviewCount,
         minReviews: config.minReviews,
         deadlineDays: config.deadlineDays,
-        rubricCount: rubricCountByCourse.get(s.courseId) ?? 0,
+        rubricCount: getRubricCount(s.courseId),
+        submissionStatus,
       };
     });
 
   const mySubmissionsView = mySubmissions.map((s) => {
     const scores = s.reviews.map((r) => r.score);
-    const config = configByCourse.get(s.courseId) ?? { minReviews: 3, anonymous: false, deadlineDays: null, eligibility: "ANY_ENROLLED" };
+    const config = getConfig(s.courseId);
     return {
       id: s.id,
       title: s.title,
@@ -918,6 +1024,7 @@ export async function getReviewPageData(submissionId: string) {
       status: true,
       userId: true,
       courseId: true,
+      lessonId: true,
       course: { select: { title: true, slug: true } },
       user: { select: { name: true } },
     },
@@ -937,7 +1044,7 @@ export async function getReviewPageData(submissionId: string) {
   });
 
   const [criteria, config, assignment, ownSubmission] = await Promise.all([
-    getCriteria(submission.courseId),
+    getCriteria(submission.courseId, submission.lessonId ?? undefined),
     getPeerReviewConfig(submission.courseId),
     db.peerReviewAssignment.findUnique({
       where: {

@@ -127,12 +127,18 @@ const heroDataSchema = z.object({
   layout: z.enum(HERO_LAYOUTS).default("default").optional(),
 });
 
+const coursesDataSchema = z.object({
+  type: z.literal("courses"),
+  courseOrder: z.array(z.string()).optional(),
+});
+
 const sectionDataSchema = z.discriminatedUnion("type", [
   heroDataSchema,
   z.object({ type: z.literal("testimonials"), items: z.array(testimonialItemSchema).max(10) }),
   z.object({ type: z.literal("faq"), items: z.array(faqItemSchema).max(10) }),
   z.object({ type: z.literal("why_learn"), ...whyLearnSchema.shape }),
   customHtmlSchema,
+  coursesDataSchema,
 ]).optional();
 
 export const profileSectionSchema = z.object({

@@ -78,6 +78,13 @@ export function ReviewHubClient({ pending, mySubmissions, courses }: ReviewHubCl
                     <span className="text-xs text-text-muted block">
                       {t("reviewCount", { count: item.reviewCount })} / {item.minReviews}
                     </span>
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium mt-1 ${
+                      item.submissionStatus === "REVIEWED" ? "bg-success/10 text-success" :
+                      item.submissionStatus === "UNDER_REVIEW" ? "bg-primary/10 text-primary" :
+                      "bg-warning/10 text-warning"
+                    }`}>
+                      {t(statusKey(item.submissionStatus))}
+                    </span>
                     <span className="text-xs text-text-muted block mt-0.5">
                       {t("criteriaCount", { count: item.rubricCount })}
                     </span>

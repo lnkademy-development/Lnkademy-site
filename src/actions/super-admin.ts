@@ -206,6 +206,7 @@ export async function inviteAdmin(input: { name: string; email: string; pages: s
       email: parsed.email,
       name: parsed.name,
       username,
+      emailVerified: true,
     },
   });
 

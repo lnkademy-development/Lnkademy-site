@@ -2,30 +2,45 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { Upload, Loader2, CheckCircle } from "lucide-react";
-import { submitProject } from "@/actions/submission";
+import { Upload, Loader2, CheckCircle, Pencil } from "lucide-react";
+import { submitProject, updateSubmission } from "@/actions/submission";
+
+interface ExistingSubmission {
+  id: string;
+  title: string;
+  description: string;
+  submissionUrl: string;
+}
 
 interface SubmissionFormProps {
   courseId: string;
+  lessonId?: string;
+  existingSubmission?: ExistingSubmission | null;
   onSubmit?: () => void;
 }
 
-export function SubmissionForm({ courseId, onSubmit }: SubmissionFormProps) {
+export function SubmissionForm({ courseId, lessonId, existingSubmission, onSubmit }: SubmissionFormProps) {
   const t = useTranslations("course.peer");
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [submissionUrl, setSubmissionUrl] = useState("");
+  const [title, setTitle] = useState(existingSubmission?.title ?? "");
+  const [description, setDescription] = useState(existingSubmission?.description ?? "");
+  const [submissionUrl, setSubmissionUrl] = useState(existingSubmission?.submissionUrl ?? "");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [isEditing, setIsEditing] = useState(!existingSubmission);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
     try {
-      await submitProject({ courseId, title, description, submissionUrl });
+      if (existingSubmission) {
+        await updateSubmission({ submissionId: existingSubmission.id, title, description, submissionUrl });
+      } else {
+        await submitProject({ courseId, lessonId, title, description, submissionUrl });
+      }
       setSuccess(true);
+      setIsEditing(false);
       onSubmit?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : t("reviewFailed"));
@@ -34,11 +49,34 @@ export function SubmissionForm({ courseId, onSubmit }: SubmissionFormProps) {
     }
   };
 
-  if (success) {
+  if (success && !existingSubmission) {
     return (
       <div role="status" aria-live="polite" className="bg-success/10 border border-success/20 rounded-lg p-4 text-center">
         <CheckCircle className="w-8 h-8 text-success mx-auto mb-2" aria-hidden="true" />
         <p className="text-sm font-medium text-success">{t("submitSuccess")}</p>
+      </div>
+    );
+  }
+
+  if (existingSubmission && !isEditing && !success) {
+    return (
+      <div className="space-y-3">
+        <div className="bg-success/10 border border-success/20 rounded-lg p-3 text-sm text-success flex items-center gap-2">
+          <CheckCircle className="w-4 h-4 shrink-0" />
+          {t("assignmentAlreadySubmitted")}
+        </div>
+        <div className="bg-surface-muted rounded-lg p-3 space-y-1 text-sm">
+          <p className="text-text font-medium">{existingSubmission.title}</p>
+          <p className="text-text-muted truncate">{existingSubmission.submissionUrl}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setIsEditing(true)}
+          className="flex items-center gap-1.5 text-sm text-primary hover:text-primary/80 transition-colors"
+        >
+          <Pencil className="w-3.5 h-3.5" />
+          {t("editSubmission")}
+        </button>
       </div>
     );
   }
@@ -98,14 +136,31 @@ export function SubmissionForm({ courseId, onSubmit }: SubmissionFormProps) {
         </div>
       )}
 
-      <button
-        type="submit"
-        disabled={loading || !title.trim() || !description.trim() || !submissionUrl.trim()}
-        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-      >
-        {loading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Upload className="w-4 h-4" aria-hidden="true" />}
-        {loading ? t("submitLoading") : t("submitButton")}
-      </button>
+      {success && existingSubmission && (
+        <div role="status" aria-live="polite" className="bg-success/10 border border-success/20 rounded-lg p-3 text-sm text-success">
+          {t("updateSuccess")}
+        </div>
+      )}
+
+      <div className="flex gap-2">
+        {existingSubmission && (
+          <button
+            type="button"
+            onClick={() => { setIsEditing(false); setTitle(existingSubmission.title); setDescription(existingSubmission.description); setSubmissionUrl(existingSubmission.submissionUrl); setError(null); setSuccess(false); }}
+            className="px-4 py-2.5 bg-surface-muted text-text rounded-lg text-sm font-medium hover:bg-surface-muted/80 transition-colors"
+          >
+            {t("cancel")}
+          </button>
+        )}
+        <button
+          type="submit"
+          disabled={loading || !title.trim() || !description.trim() || !submissionUrl.trim()}
+          className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {loading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Upload className="w-4 h-4" aria-hidden="true" />}
+          {loading ? t("submitLoading") : existingSubmission ? t("updateSubmission") : t("submitButton")}
+        </button>
+      </div>
     </form>
   );
 }
