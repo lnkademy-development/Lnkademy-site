@@ -47,6 +47,12 @@ export const FEATURE_FLAGS = {
     description: "Shows the Explore mega-menu in the main navigation.",
     defaultValue: true,
   },
+  help_tab: {
+    label: "Help / How To Use LNKADEMY",
+    description:
+      "Shows the 'How to use LNKADEMY' help tab in all user dashboards (Student, Instructor, Volunteer, Affiliate).",
+    defaultValue: true,
+  },
 } as const;
 
 export type FeatureFlagKey = keyof typeof FEATURE_FLAGS;

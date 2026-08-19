@@ -118,6 +118,18 @@ async function CourseView({
               <span className="text-text-muted">{t('instructor')}</span>
               <span className="font-medium text-text">{certificate.course.instructor.name}</span>
             </div>
+            {certificate.organizationName && (
+              <div className="flex justify-between text-sm">
+                <span className="text-text-muted">{t('certifiedBy')}</span>
+                <span className="font-medium text-text flex items-center gap-1.5">
+                  {certificate.organizationLogoUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={certificate.organizationLogoUrl} alt="" className="w-4 h-4 rounded object-cover" />
+                  )}
+                  {certificate.organizationName}
+                </span>
+              </div>
+            )}
             {certificate.course.category && (
               <div className="flex justify-between text-sm">
                 <span className="text-text-muted">{t('category')}</span>
@@ -140,6 +152,8 @@ async function CourseView({
               data={{
                 recipientName: certificate.user.name,
                 mainLine: certificate.course.title,
+                organizationName: certificate.organizationName,
+                organizationLogoDataUrl: certificate.organizationLogoUrl,
                 details: [
                   { label: "Instructor", value: certificate.course.instructor.name },
                   { label: "Level", value: certificate.course.level },
@@ -210,6 +224,18 @@ async function DiplomaView({
               <span className="text-text-muted">{t('instructor')}</span>
               <span className="font-medium text-text">{certificate.diploma.instructor.name}</span>
             </div>
+            {certificate.organizationName && (
+              <div className="flex justify-between text-sm">
+                <span className="text-text-muted">{t('certifiedBy')}</span>
+                <span className="font-medium text-text flex items-center gap-1.5">
+                  {certificate.organizationLogoUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={certificate.organizationLogoUrl} alt="" className="w-4 h-4 rounded object-cover" />
+                  )}
+                  {certificate.organizationName}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between text-sm">
               <span className="text-text-muted">{t('dateIssued')}</span>
               <span className="font-medium text-text">{formattedDate}</span>
@@ -222,6 +248,8 @@ async function DiplomaView({
               data={{
                 recipientName: certificate.user.name,
                 mainLine: certificate.diploma.title,
+                organizationName: certificate.organizationName,
+                organizationLogoDataUrl: certificate.organizationLogoUrl,
                 details: [
                   { label: "Diploma", value: certificate.diploma.title },
                   { label: "Instructor", value: certificate.diploma.instructor.name },

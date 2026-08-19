@@ -44,6 +44,7 @@ export default function EditDiplomaPage() {
   const [status, setStatus] = useState("DRAFT");
   const [certificateAvailable, setCertificateAvailable] = useState(true);
   const [certificateIncludeInstructorLogo, setCertificateIncludeInstructorLogo] = useState(false);
+  const [certificateIncludeOrganizationLogo, setCertificateIncludeOrganizationLogo] = useState(false);
   const [certificateLogoKey, setCertificateLogoKey] = useState<string | null>(null);
   const [courses, setCourses] = useState<PublishedCourse[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -61,6 +62,7 @@ export default function EditDiplomaPage() {
         setStatus(diploma.status);
         setCertificateAvailable(diploma.certificateAvailable);
         setCertificateIncludeInstructorLogo(diploma.certificateIncludeInstructorLogo ?? false);
+        setCertificateIncludeOrganizationLogo(diploma.certificateIncludeOrganizationLogo ?? false);
         setCertificateLogoKey(diploma.certificateLogoKey ?? null);
         setSelected(diploma.courseIds);
         setCourses(allCourses as PublishedCourse[]);
@@ -100,6 +102,7 @@ export default function EditDiplomaPage() {
         courseIds: selected,
         certificateAvailable,
         certificateIncludeInstructorLogo,
+        certificateIncludeOrganizationLogo,
         certificateLogoKey: certificateLogoKey ?? null,
       });
       setSaved(true);
@@ -123,6 +126,7 @@ export default function EditDiplomaPage() {
         courseIds: selected,
         certificateAvailable,
         certificateIncludeInstructorLogo,
+        certificateIncludeOrganizationLogo,
         certificateLogoKey: certificateLogoKey ?? null,
       });
       await submitDiplomaForReview({ diplomaId: id });
@@ -264,6 +268,7 @@ export default function EditDiplomaPage() {
         </label>
 
         {status === "DRAFT" && certificateAvailable && (
+          <>
           <InstructorLogoField
             scope="diploma"
             scopeId={id}
@@ -272,6 +277,19 @@ export default function EditDiplomaPage() {
             onIncludeChange={setCertificateIncludeInstructorLogo}
             onLogoKeyChange={setCertificateLogoKey}
           />
+
+          <label className="flex items-start gap-2 text-sm text-text cursor-pointer">
+            <input
+              type="checkbox"
+              checked={certificateIncludeOrganizationLogo}
+              onChange={(e) => setCertificateIncludeOrganizationLogo(e.target.checked)}
+              className="w-4 h-4 mt-0.5 rounded border-border text-primary focus:ring-primary"
+            />
+            <span>
+              Show partner organization logo on issued certificates (rendered top-left when your instructor profile is linked to an organization).
+            </span>
+          </label>
+          </>
         )}
 
         <div>

@@ -28,6 +28,7 @@ interface CourseData {
   estimatedHours: number | null;
   certificateAvailable: boolean;
   certificateIncludeInstructorLogo: boolean;
+  certificateIncludeOrganizationLogo: boolean;
   certificateLogoKey: string | null;
   tags: string[];
   faqs: { question: string; answer: string }[] | null;
@@ -62,6 +63,7 @@ export default function EditCourseDetailsPage({
   const [estimatedHours, setEstimatedHours] = useState("");
   const [certificateAvailable, setCertificateAvailable] = useState(true);
   const [certificateIncludeInstructorLogo, setCertificateIncludeInstructorLogo] = useState(false);
+  const [certificateIncludeOrganizationLogo, setCertificateIncludeOrganizationLogo] = useState(false);
   const [certificateLogoKey, setCertificateLogoKey] = useState<string | null>(null);
   const [tags, setTags] = useState("");
   const [faqs, setFaqs] = useState("");
@@ -89,6 +91,7 @@ export default function EditCourseDetailsPage({
       setEstimatedHours(c.estimatedHours ? String(c.estimatedHours) : "");
       setCertificateAvailable(c.certificateAvailable);
       setCertificateIncludeInstructorLogo(c.certificateIncludeInstructorLogo);
+      setCertificateIncludeOrganizationLogo(c.certificateIncludeOrganizationLogo);
       setCertificateLogoKey(c.certificateLogoKey);
       setTags(c.tags.join(", "));
       setFaqs((c.faqs ?? []).map((f) => `${f.question} :: ${f.answer}`).join("\n"));
@@ -125,6 +128,7 @@ export default function EditCourseDetailsPage({
         estimatedHours: estimatedHours ? parseInt(estimatedHours, 10) : undefined,
         certificateAvailable,
         certificateIncludeInstructorLogo,
+        certificateIncludeOrganizationLogo,
         certificateLogoKey: certificateLogoKey ?? null,
         tags: tags.split(",").map((tag) => tag.trim()).filter(Boolean),
         faqs: faqs
@@ -362,6 +366,7 @@ export default function EditCourseDetailsPage({
         </label>
 
         {certificateAvailable && (
+          <>
           <InstructorLogoField
             scope="course"
             scopeId={id}
@@ -370,6 +375,19 @@ export default function EditCourseDetailsPage({
             onIncludeChange={setCertificateIncludeInstructorLogo}
             onLogoKeyChange={setCertificateLogoKey}
           />
+
+          <label className="flex items-start gap-2 text-sm text-text cursor-pointer">
+            <input
+              type="checkbox"
+              checked={certificateIncludeOrganizationLogo}
+              onChange={(e) => setCertificateIncludeOrganizationLogo(e.target.checked)}
+              className="w-4 h-4 mt-0.5 rounded border-border text-primary focus:ring-primary"
+            />
+            <span>
+              Show partner organization logo on issued certificates (rendered top-left when your instructor profile is linked to an organization).
+            </span>
+          </label>
+          </>
         )}
 
         <div>

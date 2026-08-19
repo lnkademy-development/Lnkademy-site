@@ -115,11 +115,14 @@
       "system": "النظام"
     },
     "reportedReviews": "التقييمات المبلّغ عنها",
+    "organizations": "المنظمات",
     "myDiplomas": "دبلوماتي",
     "diplomasTagline": "برامج متعددة المسارات مع شهادات",
     "language": "اللغة",
     "languageEnglish": "الإنجليزية",
-    "languageArabic": "العربية"
+    "languageArabic": "العربية",
+    "howToUse": "كيفية استخدام LNKADEMY",
+    "helpContent": "محتوى المساعدة"
   },
   "footer": {
     "description": "لينكاديمي هي منصة تعليم إلكتروني ثنائية اللغة تربط الطلاب بخبراء التدريس في مصر.",
@@ -349,6 +352,7 @@
     "totalLessons": "إجمالي الدروس",
     "language": "اللغة",
     "certificate": "شهادة إتمام",
+    "certifiedBy": "معتمد من",
     "share": "مشاركة",
     "report": "إبلاغ",
     "studentsEnrolled": "{count} مسجل",
@@ -840,6 +844,7 @@
       "instructorLabel": "المدرب: {name}",
       "issued": "صدر في {date}",
       "verified": "موثقة",
+      "certifiedBy": "شهادة صادرة عن",
       "yourEarnedCertificates": "شهاداتك التي حصلت عليها",
       "all": "الكل",
       "diplomaLabel": "دبلومة",
@@ -1218,7 +1223,8 @@
       "instructorApplications": "طلبات المدربين",
       "approvalQueue": "قائمة الموافقات",
       "certificates": "الشهادات",
-      "affiliates": "التسويق بالعمولة",
+    "affiliates": "التسويق بالعمولة",
+    "affiliate": "التسويق بالعمولة",
       "committees": "اللجان",
       "homepageEditor": "محرر الصفحة الرئيسية",
       "topupRequests": "طلبات الشحن",
@@ -1462,7 +1468,19 @@
       "viewCourse": "عرض الدورة",
       "averageScore": "متوسط الدرجة",
       "reviewFailed": "حدث خطأ ما",
-      "typeDiploma": "دبلومات"
+      "typeDiploma": "دبلومات",
+      "helpContent": {
+        "title": "إدارة محتوى المساعدة",
+        "subtitle": "إدارة محتوى تبويب المساعدة المعروض للمستخدمين عبر جميع لوحات التحكم",
+        "videoUrl": "رابط فيديو يوتيوب",
+        "videoTitle": "عنوان الفيديو",
+        "articles": "مقالات المساعدة",
+        "articleTitle": "عنوان المقال",
+        "articleUrl": "رابط المقال",
+        "articleDescription": "وصف قصير",
+        "addArticle": "إضافة مقال",
+        "saved": "تم حفظ محتوى المساعدة."
+      }
     },
     "superAdmin": {
       "title": "لوحة تحكم المشرف العام",
@@ -1643,6 +1661,16 @@
       "committeeInfoTitle": "معلومات اللجنة",
       "description": "الوصف",
       "joined": "انضم"
+    },
+    "help": {
+      "title": "كيفية استخدام LNKADEMY",
+      "subtitle": "أدلة ودروس تعليمية للبدء",
+      "videoSection": "فيديو تعليمي",
+      "articlesSection": "مقالات مفيدة",
+      "noContent": "لا يوجد محتوى مساعدة متاح بعد. تواصل مع المسؤول.",
+      "featureDisabled": "ميزة المساعدة معطلة حالياً من قبل المسؤول.",
+      "viewArticle": "قراءة المقال",
+      "watchVideo": "مشاهدة الفيديو"
     }
   },
   "wallet": {
@@ -1924,7 +1952,8 @@
     "diplomaCertificate": "شهادة دبلومة",
     "verifiedDiplomaCertificate": "تم التحقق من شهادة الدبلومة هذه بواسطة LNKADEMY",
     "diploma": "الدبلومة",
-    "viewDiploma": "عرض الدبلومة"
+    "viewDiploma": "عرض الدبلومة",
+    "certifiedBy": "شهادة صادرة عن"
   },
   "forInstructors": {
     "title": "درّس على لينكاديمي",
@@ -2556,6 +2585,53 @@
       "fieldPartnersHint": "اختر شريكًا نشطًا واحدًا على الأقل",
       "deleteConfirm": "حذف نوع الخدمة هذا؟ الطلبات الموجودة تمنع الحذف."
     }
+  },
+  "organizationAdmin": {
+    "title": "المنظمات",
+    "subtitle": "إدارة المنظمات الشريكة التي تُعتمد المدرّبين",
+    "addOrg": "إضافة منظمة",
+    "name": "الاسم",
+    "slug": "الرابط",
+    "description": "الوصف",
+    "logoUrl": "رابط الشعار",
+    "websiteUrl": "رابط الموقع",
+    "sortOrder": "ترتيب العرض",
+    "active": "نشط",
+    "status": "الحالة",
+    "instructors": "المدرّبون",
+    "actions": "الإجراءات",
+    "empty": "لا توجد منظمات بعد. أضف أول منظمة شريكة.",
+    "createOrg": "إنشاء منظمة",
+    "editOrg": "تعديل المنظمة",
+    "create": "إنشاء",
+    "update": "تحديث",
+    "cancel": "إلغاء",
+    "delete": "حذف",
+    "deleteConfirmTitle": "حذف المنظمة",
+    "deleteConfirmDesc": "هل تريد حذف \"{name}\"؟ سيتم فصل المدرّبين المرتبطين.",
+    "assignedInstructors": "المدرّبون المعيّنون",
+    "noInstructors": "لا يوجد مدرّبون معيّنون لهذه المنظمة.",
+    "unassign": "إزالة",
+    "loadError": "فشل تحميل المنظمات",
+    "saveError": "فشل حفظ المنظمة",
+    "deleteError": "فشل حذف المنظمة",
+    "assignError": "فشل تحديث تعيين المدرب",
+    "searchInstructors": "ابحث عن مدرّبين للتعيين…",
+    "inactive": "غير نشط"
+  },
+  "organizationsPage": {
+    "title": "المنظمات الشريكة",
+    "subtitle": "المدرّبون المعتمدون من منظماتنا الشريكة",
+    "metaDescription": "اكتشف منظمات LNKADEMY الشريكة والمدرّبين المعتمدين منها",
+    "instructor": "مدرب",
+    "instructors": "مدربون",
+    "courses": "دورة",
+    "students": "طالب",
+    "verified": "موثّق",
+    "emptyTitle": "لا توجد منظمات بعد",
+    "emptyDescription": "تحقق قريباً من منظماتنا الشريكة",
+    "noInstructors": "لا يوجد مدرّبون في هذه المنظمة بعد",
+    "home": "الرئيسية"
   },
   "resourceLibraryAdmin": {
     "title": "إدارة مكتبة الموارد",

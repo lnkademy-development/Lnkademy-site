@@ -115,11 +115,14 @@
       "system": "System"
     },
     "reportedReviews": "Reported Peer Reviews",
+    "organizations": "Organizations",
     "myDiplomas": "My Diplomas",
     "diplomasTagline": "Structured multi-course programs with certificates",
     "language": "Language",
     "languageEnglish": "English",
-    "languageArabic": "Arabic"
+    "languageArabic": "Arabic",
+    "howToUse": "How to Use LNKADEMY",
+    "helpContent": "Help Content"
   },
   "footer": {
     "description": "LNKADEMY is a bilingual EdTech marketplace connecting students with expert instructors in Egypt.",
@@ -349,6 +352,7 @@
     "totalLessons": "Total Lessons",
     "language": "Language",
     "certificate": "Certificate of Completion",
+    "certifiedBy": "Certified by",
     "share": "Share",
     "report": "Report",
     "studentsEnrolled": "{count} enrolled",
@@ -840,6 +844,7 @@
       "instructorLabel": "Instructor: {name}",
       "issued": "Issued {date}",
       "verified": "Verified",
+      "certifiedBy": "Certified by",
       "yourEarnedCertificates": "Your earned certificates",
       "all": "All",
       "diplomaLabel": "Diploma",
@@ -1218,7 +1223,8 @@
       "instructorApplications": "Instructor Applications",
       "approvalQueue": "Approval Queue",
       "certificates": "Certificates",
-      "affiliates": "Affiliates",
+    "affiliates": "Affiliates",
+    "affiliate": "Affiliate",
       "committees": "Committees",
       "homepageEditor": "Homepage Editor",
       "topupRequests": "Top-Up Requests",
@@ -1462,7 +1468,19 @@
       "viewCourse": "View course",
       "averageScore": "Average score",
       "reviewFailed": "Something went wrong",
-      "typeDiploma": "Diplomas"
+      "typeDiploma": "Diplomas",
+      "helpContent": {
+        "title": "Help Content Management",
+        "subtitle": "Manage the help tab content shown to users across all dashboards",
+        "videoUrl": "YouTube Video URL",
+        "videoTitle": "Video Title",
+        "articles": "Help Articles",
+        "articleTitle": "Article Title",
+        "articleUrl": "Article URL",
+        "articleDescription": "Short description",
+        "addArticle": "Add Article",
+        "saved": "Help content saved."
+      }
     },
     "superAdmin": {
       "title": "Super Admin Dashboard",
@@ -1643,6 +1661,16 @@
       "committeeInfoTitle": "Committee Info",
       "joined": "Joined",
       "description": "Description"
+    },
+    "help": {
+      "title": "How to Use LNKADEMY",
+      "subtitle": "Guides and tutorials to get you started",
+      "videoSection": "Video Tutorial",
+      "articlesSection": "Helpful Articles",
+      "noContent": "No help content available yet. Contact your administrator.",
+      "featureDisabled": "The help feature is currently disabled by an administrator.",
+      "viewArticle": "Read Article",
+      "watchVideo": "Watch Video"
     }
   },
   "wallet": {
@@ -1924,7 +1952,8 @@
     "diplomaCertificate": "Diploma Certificate",
     "verifiedDiplomaCertificate": "This diploma certificate has been verified by LNKADEMY",
     "diploma": "Diploma",
-    "viewDiploma": "View diploma"
+    "viewDiploma": "View diploma",
+    "certifiedBy": "Certified by"
   },
   "forInstructors": {
     "title": "Teach on LNKADEMY",
@@ -2556,6 +2585,53 @@
       "fieldPartnersHint": "Select at least one active partner",
       "deleteConfirm": "Delete this service type? Existing requests block deletion."
     }
+  },
+  "organizationAdmin": {
+    "title": "Organizations",
+    "subtitle": "Manage partner organizations that accredit instructors",
+    "addOrg": "Add Organization",
+    "name": "Name",
+    "slug": "Slug",
+    "description": "Description",
+    "logoUrl": "Logo URL",
+    "websiteUrl": "Website URL",
+    "sortOrder": "Sort Order",
+    "active": "Active",
+    "status": "Status",
+    "instructors": "Instructors",
+    "actions": "Actions",
+    "empty": "No organizations yet. Add your first partner organization.",
+    "createOrg": "Create Organization",
+    "editOrg": "Edit Organization",
+    "create": "Create",
+    "update": "Update",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "deleteConfirmTitle": "Delete Organization",
+    "deleteConfirmDesc": "Delete \"{name}\"? Instructors will be unlinked.",
+    "assignedInstructors": "Assigned Instructors",
+    "noInstructors": "No instructors assigned to this organization.",
+    "unassign": "Remove",
+    "loadError": "Failed to load organizations",
+    "saveError": "Failed to save organization",
+    "deleteError": "Failed to delete organization",
+    "assignError": "Failed to update instructor assignment",
+    "searchInstructors": "Search instructors to assign…",
+    "inactive": "Inactive"
+  },
+  "organizationsPage": {
+    "title": "Partner Organizations",
+    "subtitle": "Instructors accredited by our partner organizations",
+    "metaDescription": "Discover LNKADEMY partner organizations and their accredited instructors",
+    "instructor": "instructor",
+    "instructors": "instructors",
+    "courses": "courses",
+    "students": "students",
+    "verified": "Verified",
+    "emptyTitle": "No organizations yet",
+    "emptyDescription": "Check back soon for our partner organizations",
+    "noInstructors": "No instructors in this organization yet",
+    "home": "Home"
   },
   "resourceLibraryAdmin": {
     "title": "Resource Library Admin",

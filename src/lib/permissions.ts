@@ -330,6 +330,7 @@ export const ADMIN_PAGES: AdminPage[] = [
   { href: "/dashboard/admin/feature-flags", label: "Feature Flags", actions: ["featureflag.manage"] },
   { href: "/dashboard/admin/enrollments", label: "Enrollments", actions: ["admin.users.manage"] },
   { href: "/dashboard/admin/reported-reviews", label: "Reported Peer Reviews", actions: ["review.report.resolve"] },
+  { href: "/dashboard/admin/organizations", label: "Organizations", actions: ["instructor.hub.manage"] },
 ];
 
 // Core operational admin pages guaranteed to any ADMIN by virtue of the role,

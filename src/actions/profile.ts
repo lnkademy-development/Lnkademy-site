@@ -23,6 +23,7 @@ export interface InstructorProfileData {
     domains: string[];
     socialLinks: Record<string, string>;
     verified: boolean;
+    organization: { id: string; name: string; slug: string; logoUrl: string | null } | null;
   };
   themeConfig: unknown;
   stats: {
@@ -66,6 +67,9 @@ export async function getInstructorProfile(instructorId: string): Promise<Instru
           verified: true,
           themeConfig: true,
           courseOrder: true,
+          organization: {
+            select: { id: true, name: true, slug: true, logoUrl: true },
+          },
         },
       },
     },
@@ -155,6 +159,7 @@ export async function getInstructorProfile(instructorId: string): Promise<Instru
       domains: user.instructorProfile.domains,
       socialLinks,
       verified: user.instructorProfile.verified,
+      organization: user.instructorProfile.organization ?? null,
     },
     themeConfig: user.instructorProfile.themeConfig,
     stats: {

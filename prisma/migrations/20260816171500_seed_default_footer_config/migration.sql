@@ -9,12 +9,11 @@ SET "groups" = '[{"id":"cat-en","title":"Categories","links":[{"id":"web-dev","l
 WHERE "locale" = 'en' AND ("groups" IS NULL OR "groups" = '[]'::jsonb);
 
 -- AR: create if missing
-INSERT INTO "SiteFooterConfig" ("id", "locale", "groups", "updatedAt", "updatedByUserId")
+INSERT INTO "SiteFooterConfig" ("id", "locale", "groups", "updatedAt")
 SELECT
   gen_random_uuid()::text, 'ar',
   '[{"id":"cat-ar","title":"التصنيفات","links":[{"id":"web-dev","label":"تطوير الويب","href":"/courses?category=web-development","external":false},{"id":"mob-dev","label":"تطوير التطبيقات","href":"/courses?category=mobile-development","external":false},{"id":"data-sci","label":"علوم البيانات","href":"/courses?category=data-science","external":false},{"id":"cyber","label":"الأمن السيبراني","href":"/courses?category=ciberseguridad","external":false},{"id":"all-cat","label":"جميع التصنيفات","href":"/courses","external":false}]},{"id":"comp-ar","title":"الشركة","links":[{"id":"instr","label":"للمدربين","href":"/for-instructors","external":false},{"id":"apply","label":"قدّم كمدرّب","href":"/apply/instructor","external":false}]},{"id":"supp-ar","title":"الدعم","links":[{"id":"faq","label":"الأسئلة الشائعة","href":"/faq","external":false},{"id":"contact","label":"اتصل بنا","href":"/contact","external":false}]},{"id":"legal-ar","title":"القانوني","links":[{"id":"tos","label":"شروط الخدمة","href":"/terms","external":false},{"id":"pp","label":"سياسة الخصوصية","href":"/privacy","external":false}]}]'::jsonb,
-  NOW(),
-  (SELECT "id" FROM "User" LIMIT 1)
+  NOW()
 ON CONFLICT ("locale") DO NOTHING;
 
 -- AR: fill empty groups

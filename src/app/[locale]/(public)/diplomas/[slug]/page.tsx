@@ -190,6 +190,19 @@ export default async function DiplomaDetailPage(props: DiplomaDetailPageProps) {
               </div>
             </Link>
 
+            {diploma.instructor.organization && (
+              <Link
+                href={`/organizations/${diploma.instructor.organization.slug}`}
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/10 text-white/90 text-sm font-medium hover:bg-white/20 transition-colors mb-4"
+              >
+                {diploma.instructor.organization.logoUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={diploma.instructor.organization.logoUrl} alt="" className="w-5 h-5 rounded object-cover" />
+                )}
+                {t("course.certifiedBy")} {diploma.instructor.organization.name}
+              </Link>
+            )}
+
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
               {rollup.total > 0 && (
                 <div className="flex items-center gap-1.5">

@@ -119,7 +119,7 @@ const heroDataSchema = z.object({
     .string()
     .max(1000)
     .refine(
-      (v) => v === "" || /^(https?:\/\/|mailto:|tel:)/i.test(v),
+      (v) => v === "" || v === "#" || /^(https?:\/\/|mailto:|tel:)/i.test(v),
       "CTA link must use http(s), mailto:, or tel:",
     )
     .optional(),

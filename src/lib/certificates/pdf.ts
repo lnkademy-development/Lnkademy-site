@@ -8,8 +8,9 @@ export interface CertificatePdfData {
   code: string;
   dateIssued: string;
   verifyUrl: string;
-  /** Instructor's own logo (opt-in at course/diploma setup) rendered top-right. */
   instructorLogoDataUrl?: string | null;
+  organizationLogoDataUrl?: string | null;
+  organizationName?: string | null;
 }
 
 export interface CertificateTemplateLike {
@@ -21,7 +22,6 @@ export interface CertificateTemplateLike {
   message?: string | null;
   accentColor: string;
   fontFamily: string;
-  /** LNKADEMY platform logo (Super-Admin managed) rendered top-center. */
   logoDataUrl?: string | null;
 }
 
@@ -53,12 +53,6 @@ function detectImageFormat(dataUrl: string): "PNG" | "JPEG" | "WEBP" {
   return "JPEG";
 }
 
-/**
- * Draws a logo image scaled to fit within maxW×maxH while preserving aspect
- * ratio. `anchorX` is the horizontal anchor position and `hAlign` controls how
- * the scaled box aligns to it (left edge / centered / right edge). Returns the
- * rendered size in mm, or null when the image cannot be rendered.
- */
 function addScaledLogo(
   pdf: jsPDF,
   dataUrl: string,
@@ -86,9 +80,34 @@ function addScaledLogo(
   }
 }
 
+function drawDecorativeCorner(
+  pdf: jsPDF,
+  x: number,
+  y: number,
+  size: number,
+  r: number,
+  g: number,
+  b: number,
+  flipX: boolean,
+  flipY: boolean,
+) {
+  pdf.setDrawColor(r, g, b);
+  pdf.setLineWidth(0.8);
+  const sx = flipX ? -1 : 1;
+  const sy = flipY ? -1 : 1;
+  // Horizontal arm
+  pdf.line(x, y, x + sx * size, y);
+  // Vertical arm
+  pdf.line(x, y, x, y + sy * size);
+  // Small inner arc approximated with lines
+  pdf.setLineWidth(0.4);
+  pdf.line(x + sx * 2, y + sy * 1, x + sx * (size * 0.4), y + sy * 1);
+  pdf.line(x + sx * 1, y + sy * 2, x + sx * 1, y + sy * (size * 0.4));
+}
+
 /**
- * Renders a certificate to an A4 landscape jsPDF document using a template.
- * Pure function — safe to call from both client (save) and server (buffer).
+ * Renders a certificate to an A4 landscape jsPDF document.
+ * Professional layout with decorative corners, logo row, and styled sections.
  */
 export function buildCertificatePdf(template: CertificateTemplateLike, data: CertificatePdfData): jsPDF {
   const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
@@ -97,110 +116,178 @@ export function buildCertificatePdf(template: CertificateTemplateLike, data: Cer
   const height = pdf.internal.pageSize.getHeight();
   const [r, g, b] = hexToRgb(template.accentColor);
   const baseFont = resolveJsFont(template.fontFamily);
+  const cx = width / 2;
 
-  pdf.setFillColor(248, 250, 252);
+  // ─── Background ────────────────────────────────────────────────
+  pdf.setFillColor(250, 250, 252);
   pdf.rect(0, 0, width, height, "F");
 
+  // ─── Outer decorative border ───────────────────────────────────
   pdf.setDrawColor(r, g, b);
-  pdf.setLineWidth(2);
-  pdf.rect(8, 8, width - 16, height - 16);
-  pdf.setLineWidth(0.5);
-  pdf.rect(12, 12, width - 24, height - 24);
+  pdf.setLineWidth(1.5);
+  pdf.rect(10, 10, width - 20, height - 20);
+  pdf.setLineWidth(0.3);
+  pdf.rect(14, 14, width - 28, height - 28);
 
-  // LNKADEMY platform logo (default branding) — centered below the top frame.
-  // When present, the organization header shifts down to keep breathing room.
-  let orgY = 30;
-  let dividerY = 35;
-  if (template.logoDataUrl) {
-    if (addScaledLogo(pdf, template.logoDataUrl, width / 2, 17, 34, 11, "center") !== null) {
-      orgY = 36;
-      dividerY = 41;
-    }
+  // ─── Decorative corners ────────────────────────────────────────
+  drawDecorativeCorner(pdf, 16, 16, 14, r, g, b, false, false);
+  drawDecorativeCorner(pdf, width - 16, 16, 14, r, g, b, true, false);
+  drawDecorativeCorner(pdf, 16, height - 16, 14, r, g, b, false, true);
+  drawDecorativeCorner(pdf, width - 16, height - 16, 14, r, g, b, true, true);
+
+  // ─── Top logo row: org (left) ─ center ─ instructor (right) ───
+  const logoY = 20;
+  const logoMaxH = 10;
+
+  if (data.organizationLogoDataUrl) {
+    addScaledLogo(pdf, data.organizationLogoDataUrl, 22, logoY, 20, logoMaxH, "left");
   }
-
-  // Instructor's own logo (opt-in at course/diploma setup) — top-right corner,
-  // inside the border frame, max ~20mm wide per the brand-safety requirement.
   if (data.instructorLogoDataUrl) {
-    const rightEdge = width - 12 - 4;
-    addScaledLogo(pdf, data.instructorLogoDataUrl, rightEdge, 17, 20, 9, "right");
+    addScaledLogo(pdf, data.instructorLogoDataUrl, width - 22, logoY, 20, logoMaxH, "right");
   }
 
+  // Platform logo centered
+  let textStartY = 32;
+  if (template.logoDataUrl) {
+    const logoSize = addScaledLogo(pdf, template.logoDataUrl, cx, logoY - 1, 28, 13, "center");
+    if (logoSize) textStartY = logoY + logoSize.h + 5;
+  }
+
+  // ─── Org name text ─────────────────────────────────────────────
   pdf.setTextColor(100, 116, 139);
   pdf.setFont(baseFont.family, baseFont.style);
-  pdf.setFontSize(13);
-  pdf.text(template.organizationName.toUpperCase(), width / 2, orgY, { align: "center" });
+  pdf.setFontSize(11);
+  pdf.text(template.organizationName.toUpperCase(), cx, textStartY, { align: "center" });
+  textStartY += 4;
 
+  // ─── Decorative divider under org name ─────────────────────────
+  const divW = 50;
   pdf.setDrawColor(r, g, b);
-  pdf.setLineWidth(1);
-  pdf.line(width / 2 - 45, dividerY, width / 2 + 45, dividerY);
+  pdf.setLineWidth(0.8);
+  pdf.line(cx - divW, textStartY, cx + divW, textStartY);
+  // Small diamond at center
+  const dY = textStartY;
+  pdf.setFillColor(r, g, b);
+  pdf.triangle(cx - 2, dY, cx, dY - 2, cx + 2, dY, "F");
+  pdf.triangle(cx - 2, dY, cx, dY + 2, cx + 2, dY, "F");
+  textStartY += 6;
 
+  // ─── Certificate title ─────────────────────────────────────────
+  pdf.setFont(baseFont.family, "bold");
+  pdf.setFontSize(28);
+  pdf.setTextColor(r, g, b);
+  const titleLines = pdf.splitTextToSize(template.title, width - 70);
+  pdf.text(titleLines, cx, textStartY, { align: "center" });
+  textStartY += titleLines.length * 10 + 4;
+
+  // ─── Recipient label ───────────────────────────────────────────
+  pdf.setFont(baseFont.family, baseFont.style);
+  pdf.setFontSize(11);
+  pdf.setTextColor(120, 120, 130);
+  pdf.text(template.recipientLabel, cx, textStartY, { align: "center" });
+  textStartY += 7;
+
+  // ─── Recipient name ────────────────────────────────────────────
   pdf.setFont(baseFont.family, "bold");
   pdf.setFontSize(26);
-  pdf.setTextColor(r, g, b);
-  pdf.text(pdf.splitTextToSize(template.title, width - 60), width / 2, 46, {
-    align: "center",
-  });
+  pdf.setTextColor(20, 20, 30);
+  const nameLines = pdf.splitTextToSize(data.recipientName, width - 100);
+  pdf.text(nameLines, cx, textStartY, { align: "center" });
+  textStartY += nameLines.length * 10 + 2;
 
+  // ─── Underline below name ──────────────────────────────────────
+  const nameW = Math.min(pdf.getTextWidth(data.recipientName) + 10, width - 120);
+  pdf.setDrawColor(r, g, b);
+  pdf.setLineWidth(0.4);
+  pdf.line(cx - nameW / 2, textStartY, cx + nameW / 2, textStartY);
+  textStartY += 6;
+
+  // ─── Achievement label ─────────────────────────────────────────
   pdf.setFont(baseFont.family, baseFont.style);
-  pdf.setFontSize(12);
-  pdf.setTextColor(100, 116, 139);
-  pdf.text(template.recipientLabel, width / 2, 58, { align: "center" });
+  pdf.setFontSize(11);
+  pdf.setTextColor(120, 120, 130);
+  pdf.text(template.achievementLabel, cx, textStartY, { align: "center" });
+  textStartY += 7;
 
+  // ─── Course / diploma title (mainLine) ─────────────────────────
   pdf.setFont(baseFont.family, "bold");
-  pdf.setFontSize(24);
-  pdf.setTextColor(15, 23, 42);
-  pdf.text(pdf.splitTextToSize(data.recipientName, width - 80), width / 2, 69, {
-    align: "center",
-  });
-
-  pdf.setFont(baseFont.family, baseFont.style);
-  pdf.setFontSize(12);
-  pdf.setTextColor(100, 116, 139);
-  pdf.text(template.achievementLabel, width / 2, 79, { align: "center" });
-
-  pdf.setFont(baseFont.family, "bold");
-  pdf.setFontSize(15);
+  pdf.setFontSize(16);
   pdf.setTextColor(r, g, b);
-  pdf.text(pdf.splitTextToSize(data.mainLine, width - 70), width / 2, 88, {
-    align: "center",
-  });
+  const mainLines = pdf.splitTextToSize(data.mainLine, width - 80);
+  pdf.text(mainLines, cx, textStartY, { align: "center" });
+  textStartY += mainLines.length * 8 + 6;
 
-  let y = 112;
-  pdf.setFontSize(10);
-  pdf.setTextColor(100, 116, 139);
-  for (const detail of data.details) {
-    pdf.setFont(baseFont.family, baseFont.style);
-    pdf.text(detail.label, 45, y);
+  // ─── "Certified by" badge ──────────────────────────────────────
+  if (data.organizationName) {
+    const badgeText = `Certified by ${data.organizationName}`;
     pdf.setFont(baseFont.family, "bold");
-    pdf.setTextColor(15, 23, 42);
-    pdf.text(pdf.splitTextToSize(detail.value, 90), 120, y);
-    pdf.setTextColor(100, 116, 139);
-    y += 8;
+    pdf.setFontSize(9);
+    const badgeTextW = pdf.getTextWidth(badgeText);
+    const badgePad = 6;
+    const badgeW = badgeTextW + badgePad * 2;
+    const badgeH = 7;
+    const badgeX = cx - badgeW / 2;
+
+    // Badge with accent color
+    pdf.setFillColor(r, g, b);
+    pdf.roundedRect(badgeX, textStartY - 3.5, badgeW, badgeH, 1.5, 1.5, "F");
+    pdf.setTextColor(255, 255, 255);
+    pdf.text(badgeText, cx, textStartY, { align: "center" });
+    textStartY += badgeH + 4;
   }
 
-  pdf.setDrawColor(r, g, b);
-  pdf.setLineWidth(0.5);
-  pdf.line(width / 2 - 60, height - 34, width / 2 + 60, height - 34);
+  // ─── Detail rows ───────────────────────────────────────────────
+  const detailStartY = Math.max(textStartY, height - 80);
+  let rowY = detailStartY;
+  const labelX = cx - 60;
+  const valueX = cx + 15;
 
-  if (data.message) {
+  for (const detail of data.details) {
+    if (detail.label === "Certified by") continue;
+
+    // Label
     pdf.setFont(baseFont.family, baseFont.style);
     pdf.setFontSize(9);
-    pdf.setTextColor(71, 85, 105);
-    pdf.text(pdf.splitTextToSize(data.message, width - 80), width / 2, height - 24, {
+    pdf.setTextColor(120, 120, 130);
+    pdf.text(`${detail.label}:`, labelX, rowY, { align: "right" });
+
+    // Value
+    pdf.setFont(baseFont.family, "bold");
+    pdf.setFontSize(9);
+    pdf.setTextColor(30, 30, 40);
+    const valLines = pdf.splitTextToSize(detail.value, 95);
+    pdf.text(valLines, valueX, rowY);
+    rowY += Math.max(valLines.length, 1) * 5.5 + 2;
+  }
+
+  // ─── Bottom decorative divider ─────────────────────────────────
+  const bottomY = height - 30;
+  pdf.setDrawColor(r, g, b);
+  pdf.setLineWidth(0.6);
+  pdf.line(cx - 55, bottomY, cx - 5, bottomY);
+  pdf.line(cx + 5, bottomY, cx + 55, bottomY);
+  // Small diamond
+  pdf.setFillColor(r, g, b);
+  pdf.triangle(cx - 3, bottomY, cx, bottomY - 2, cx + 3, bottomY, "F");
+  pdf.triangle(cx - 3, bottomY, cx, bottomY + 2, cx + 3, bottomY, "F");
+
+  // ─── Message ───────────────────────────────────────────────────
+  if (data.message) {
+    pdf.setFont(baseFont.family, baseFont.style);
+    pdf.setFontSize(8);
+    pdf.setTextColor(100, 100, 110);
+    pdf.text(pdf.splitTextToSize(data.message, width - 100), cx, bottomY + 8, {
       align: "center",
-      maxWidth: width - 80,
+      maxWidth: width - 100,
     });
   }
 
+  // ─── Verification footer ───────────────────────────────────────
   pdf.setFont(baseFont.family, baseFont.style);
-  pdf.setFontSize(9);
-  pdf.setTextColor(120, 120, 120);
-  pdf.text(`Verification Code: ${data.code}`, width / 2, height - 16, {
-    align: "center",
-  });
-  pdf.text(`Verify at: ${data.verifyUrl}`, width / 2, height - 11, {
-    align: "center",
-  });
+  pdf.setFontSize(7.5);
+  pdf.setTextColor(150, 150, 160);
+  pdf.text(`Verification Code: ${data.code}`, cx, height - 16, { align: "center" });
+  pdf.text(data.verifyUrl, cx, height - 12, { align: "center" });
 
   return pdf;
 }

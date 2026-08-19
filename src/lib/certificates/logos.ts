@@ -46,6 +46,18 @@ export async function resolveStorageLogoDataUrl(key: string | null | undefined):
   const buffer = await readStorageBuffer(key);
   if (!buffer) return null;
   const ext = key.includes(".") ? `.${key.split(".").pop()!.toLowerCase()}` : "";
+
+  // Convert SVG → PNG via sharp (jsPDF cannot render SVG)
+  if (ext === ".svg" || buffer.subarray(0, 5).toString().trimStart().startsWith("<svg")) {
+    try {
+      const sharp = (await import("sharp")).default;
+      const pngBuf = await sharp(buffer).png().toBuffer();
+      return logoDataUrlFromBuffer(pngBuf, ".png");
+    } catch {
+      return null;
+    }
+  }
+
   return logoDataUrlFromBuffer(buffer, ext);
 }
 
@@ -89,4 +101,38 @@ export function instructorLogoStorageKey(
   ext: string,
 ): string {
   return `${CERTIFICATE_LOGO_STORAGE_PREFIX}/instructors/${instructorId}/${scope}/${scopeId}${ext}`;
+}
+
+// ─── Organization logo — partner org logo from a public/signed URL ───
+
+/** Fetches an image URL (e.g. organization logo) and returns a data URL for jsPDF.
+ *  SVG images are converted to PNG via sharp since jsPDF does not support SVG. */
+export async function resolveUrlLogoDataUrl(url: string | null | undefined): Promise<string | null> {
+  if (!url) return null;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const arrayBuf = await res.arrayBuffer();
+    const buf = Buffer.from(arrayBuf);
+    const contentType = res.headers.get("content-type") ?? "";
+    const isSvg = contentType.includes("svg") || url.endsWith(".svg") || buf.subarray(0, 5).toString().trimStart().startsWith("<svg");
+
+    if (isSvg) {
+      // Convert SVG → PNG via sharp (jsPDF cannot render SVG)
+      try {
+        const sharp = (await import("sharp")).default;
+        const pngBuf = await sharp(buf).png().toBuffer();
+        return logoDataUrlFromBuffer(pngBuf, ".png");
+      } catch {
+        return null;
+      }
+    }
+
+    let ext = ".png";
+    if (contentType.includes("jpeg") || contentType.includes("jpg")) ext = ".jpeg";
+    else if (contentType.includes("webp")) ext = ".webp";
+    return logoDataUrlFromBuffer(buf, ext);
+  } catch {
+    return null;
+  }
 }

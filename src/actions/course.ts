@@ -134,6 +134,9 @@ export async function updateCourse(input: UpdateCourseInput) {
       ...(parsed.certificateIncludeInstructorLogo !== undefined && {
         certificateIncludeInstructorLogo: parsed.certificateIncludeInstructorLogo,
       }),
+      ...(parsed.certificateIncludeOrganizationLogo !== undefined && {
+        certificateIncludeOrganizationLogo: parsed.certificateIncludeOrganizationLogo,
+      }),
       ...(parsed.certificateLogoKey !== undefined && { certificateLogoKey: parsed.certificateLogoKey }),
       ...(parsed.tags !== undefined && { tags: parsed.tags }),
       ...(parsed.faqs !== undefined && { faqs: parsed.faqs }),
@@ -553,7 +556,12 @@ export async function getCourseBySlug(slug: string) {
           name: true,
           username: true,
           avatarUrl: true,
-          instructorProfile: { select: { verified: true } },
+          instructorProfile: {
+            select: {
+              verified: true,
+              organization: { select: { id: true, name: true, slug: true, logoUrl: true } },
+            },
+          },
         },
       },
       modules: {
@@ -588,6 +596,7 @@ export async function getCourseBySlug(slug: string) {
     instructor: {
       ...course.instructor,
       verified: course.instructor.instructorProfile?.verified ?? false,
+      organization: course.instructor.instructorProfile?.organization ?? null,
       badgePoints: points,
       badgeTitleKey: titleKeyForPoints(points),
     },

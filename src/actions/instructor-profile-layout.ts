@@ -89,7 +89,7 @@ function sanitizeSection(s: ProfileSection): ProfileSection {
               tagline: d.tagline !== undefined ? stripHtml(d.tagline) : undefined,
               ctaLabel: d.ctaLabel !== undefined ? stripHtml(d.ctaLabel) : undefined,
               ctaTarget: d.ctaTarget,
-              ctaUrl: d.ctaUrl !== undefined ? sanitizeCtaUrl(d.ctaUrl) : undefined,
+              ctaUrl: d.ctaTarget === "custom" ? sanitizeCtaUrl(d.ctaUrl) : undefined,
               background: d.background,
               layout: d.layout,
             };

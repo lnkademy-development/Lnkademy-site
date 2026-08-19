@@ -1102,6 +1102,9 @@ export default function ProfileCustomizePage() {
                     <p className="text-xs font-medium text-text-muted mb-1">
                       {tc("editLabel")}: {section.title}
                     </p>
+                    <p className="text-[11px] text-text-muted mb-2">
+                      {tc(`sectionDescriptions.${section.type}`)}
+                    </p>
                     <HeroEditor
                       section={section}
                       onUpdate={(data) => updateSectionData(section.id, data)}

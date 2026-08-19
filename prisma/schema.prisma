@@ -557,6 +557,7 @@ model Course {
   estimatedHours                   Int?
   certificateAvailable             Boolean        @default(true)
   certificateIncludeInstructorLogo Boolean        @default(false)
+  certificateIncludeOrganizationLogo Boolean      @default(false)
   certificateLogoKey               String?
   tags                             String[]       @default([])
   faqs                             Json?
@@ -605,6 +606,7 @@ model Diploma {
   publishedAt                      DateTime?
   certificateAvailable             Boolean              @default(true)
   certificateIncludeInstructorLogo Boolean              @default(false)
+  certificateIncludeOrganizationLogo Boolean            @default(false)
   certificateLogoKey               String?
   displayOrder                     Float?
   createdAt                        DateTime             @default(now())
@@ -642,6 +644,9 @@ model DiplomaCertificate {
   verificationCode String   @unique
   issuedAt         DateTime @default(now())
   pdfUrl           String?
+
+  organizationName    String?
+  organizationLogoUrl String?
 
   certificateTemplateId String?
   certificateTemplate   CertificateTemplate? @relation(fields: [certificateTemplateId], references: [id], onDelete: SetNull)
@@ -962,6 +967,9 @@ model Certificate {
   verificationCode String   @unique
   issuedAt         DateTime @default(now())
   pdfUrl           String?
+
+  organizationName    String?
+  organizationLogoUrl String?
 
   certificateTemplateId String?
   certificateTemplate   CertificateTemplate? @relation(fields: [certificateTemplateId], references: [id], onDelete: SetNull)
@@ -1301,6 +1309,9 @@ model InstructorProfile {
   averageRating    Float    @default(0)
   createdAt        DateTime @default(now())
 
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+
   hubTrack             InstructorHubTrack?
   hubTrackAssignedAt   DateTime?
   hubTrackAssignedById String?
@@ -1471,8 +1482,8 @@ model SiteFooterConfig {
   locale          String   @default("en")
   groups          Json
   updatedAt       DateTime @updatedAt
-  updatedByUserId String
-  updatedBy       User     @relation(fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  updatedByUserId String?
+  updatedBy       User?    @relation(fields: [updatedByUserId], references: [id], onDelete: Restrict)
 
   @@unique([locale])
 }
@@ -1954,6 +1965,27 @@ model HubAssistantIntentRule {
   updatedAt  DateTime @updatedAt
 
   @@index([enabled, sortOrder])
+}
+
+// ─── ORGANIZATIONS (Partner Accreditation) ─────────────
+
+model Organization {
+  id          String  @id @default(cuid())
+  name        String
+  slug        String  @unique
+  description String?
+  logoUrl     String?
+  logoKey     String?
+  websiteUrl  String?
+  isActive    Boolean @default(true)
+  sortOrder   Int     @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  instructors InstructorProfile[]
+
+  @@index([isActive])
+  @@index([sortOrder])
 }
 
 // ─── PARTNER SERVICES ──────────────────────────────────

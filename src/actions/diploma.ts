@@ -223,6 +223,9 @@ export async function updateDiploma(input: UpdateDiplomaInput) {
         ...(parsed.certificateIncludeInstructorLogo !== undefined && {
           certificateIncludeInstructorLogo: parsed.certificateIncludeInstructorLogo,
         }),
+        ...(parsed.certificateIncludeOrganizationLogo !== undefined && {
+          certificateIncludeOrganizationLogo: parsed.certificateIncludeOrganizationLogo,
+        }),
         ...(parsed.certificateLogoKey !== undefined && { certificateLogoKey: parsed.certificateLogoKey }),
         slug,
       },
@@ -385,7 +388,13 @@ export async function getDiplomaBySlug(slug: string) {
           name: true,
           username: true,
           avatarUrl: true,
-          instructorProfile: { select: { verified: true, bio: true } },
+          instructorProfile: {
+            select: {
+              verified: true,
+              bio: true,
+              organization: { select: { id: true, name: true, slug: true, logoUrl: true } },
+            },
+          },
         },
       },
       courses: {
@@ -428,6 +437,7 @@ export async function getDiplomaBySlug(slug: string) {
     instructor: {
       ...diploma.instructor,
       verified: diploma.instructor.instructorProfile?.verified ?? false,
+      organization: diploma.instructor.instructorProfile?.organization ?? null,
       badgePoints: badgeData.points,
       badgeTitleKey: badgeData.titleKey,
     },

@@ -48,6 +48,8 @@ import {
   ClipboardCheck,
   ToggleLeft,
   Newspaper,
+  Building2,
+  HelpCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -73,6 +75,7 @@ const STUDENT_NAV: NavItem[] = [
   { labelKey: "dashboard", href: "/dashboard", icon: LayoutDashboard },
   { labelKey: "myCourses", href: "/dashboard/enrollments", icon: BookOpen },
   { labelKey: "notifications", href: "/dashboard/notifications", icon: Bell },
+  { labelKey: "howToUse", href: "/dashboard/help", icon: HelpCircle },
 ];
 
 const STUDENT_GROUPS: NavGroup[] = [
@@ -100,6 +103,7 @@ const INSTRUCTOR_NAV: NavItem[] = [
   { labelKey: "myDiplomas", href: "/dashboard/instructor/diplomas", icon: Layers, roles: ["INSTRUCTOR"] },
   { labelKey: "analytics", href: "/dashboard/instructor/analytics", icon: BarChart3, roles: ["INSTRUCTOR"] },
   { labelKey: "earnings", href: "/dashboard/instructor/earnings", icon: DollarSign, roles: ["INSTRUCTOR"] },
+  { labelKey: "howToUse", href: "/dashboard/help", icon: HelpCircle, roles: ["INSTRUCTOR"] },
 ];
 
 const INSTRUCTOR_GROUPS: NavGroup[] = [
@@ -126,6 +130,7 @@ const INSTRUCTOR_GROUPS: NavGroup[] = [
 
 const AFFILIATE_NAV: NavItem[] = [
   { labelKey: "affiliateHome", href: "/dashboard/affiliate", icon: Share2, roles: ["AFFILIATE"] },
+  { labelKey: "howToUse", href: "/dashboard/help", icon: HelpCircle, roles: ["AFFILIATE"] },
 ];
 
 const AFFILIATE_GROUPS: NavGroup[] = [
@@ -143,6 +148,7 @@ const VOLUNTEER_NAV: NavItem[] = [
   { labelKey: "leadership", href: "/dashboard/volunteer/leadership", icon: Users, roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS"] },
   { labelKey: "tasks", href: "/dashboard/volunteer/tasks", icon: FileText, roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD"] },
   { labelKey: "points", href: "/dashboard/volunteer/points", icon: Star, roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD"] },
+  { labelKey: "howToUse", href: "/dashboard/help", icon: HelpCircle, roles: ["VOLUNTEER", "COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD"] },
 ];
 
 const ADMIN_NAV: NavItem[] = [
@@ -164,6 +170,7 @@ const ADMIN_GROUPS: NavGroup[] = [
       { labelKey: "committees", href: "/dashboard/admin/committees", icon: Users, actions: ["admin.committee.manage"] },
       { labelKey: "volunteerOversight", href: "/dashboard/admin/volunteer-oversight", icon: Heart, actions: ["committee.view.all"] },
       { labelKey: "reportedReviews", href: "/dashboard/admin/reported-reviews", icon: Flag, actions: ["review.report.resolve"] },
+      { labelKey: "organizations", href: "/dashboard/admin/organizations", icon: Building2, actions: ["instructor.hub.manage"] },
     ],
   },
   {
@@ -201,6 +208,7 @@ const ADMIN_GROUPS: NavGroup[] = [
       { labelKey: "newsletter", href: "/dashboard/admin/newsletter", icon: Mail, actions: ["admin.sitePages.manage"] },
       { labelKey: "dynamicForms", href: "/dashboard/admin/dynamic-forms", icon: ClipboardList, actions: ["admin.sitePages.manage"] },
       { labelKey: "blog", href: "/dashboard/admin/blog", icon: Newspaper, actions: ["blog.manage"] },
+      { labelKey: "helpContent", href: "/dashboard/admin/help-content", icon: HelpCircle, actions: ["admin.sitePages.manage"] },
     ],
   },
   {

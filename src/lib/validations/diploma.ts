@@ -20,6 +20,7 @@ export const updateDiplomaSchema = z.object({
   courseIds: z.array(z.string().min(1)).min(1, "A diploma requires at least one course").max(20).optional(),
   certificateAvailable: z.boolean().optional(),
   certificateIncludeInstructorLogo: z.boolean().optional(),
+  certificateIncludeOrganizationLogo: z.boolean().optional(),
   certificateLogoKey: z.string().min(1).max(512).nullable().optional(),
 });
 

@@ -17,7 +17,6 @@ import {
   Award,
   CheckCircle2,
   Megaphone,
-  Route,
   Share2,
 } from "lucide-react";
 import { getInstructorDashboardSummary, getInstructorAnalytics, getInstructorEarnings, getMyBadgeStanding, getMyCoursesWithPendingSubmissions, type MyBadgeStanding, type CourseWithPendingSubmissions } from "@/actions/instructor";
@@ -25,7 +24,6 @@ import { formatPrice } from "@/lib/format";
 import { TiltCard } from "@/components/dashboard/tilt-card";
 import { EarningsChart } from "@/components/dashboard/earnings-chart";
 import { HubEntryCard } from "@/components/hub/hub-entry-card";
-import { InstructorJourneyTimeline } from "@/components/hub/instructor-journey";
 import { useTranslations } from "next-intl";
 
 interface CourseAnalytics {
@@ -427,18 +425,6 @@ export default function InstructorDashboardPage() {
             )}
           </>
         )}
-      </div>
-
-      {/* ─── Instructor Journey Timeline ─────────────── */}
-      <div className="bg-surface border border-border rounded-2xl p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-bold text-text flex items-center gap-2">
-            <Route className="w-5 h-5 text-primary" />
-            {t("journeyTitle")}
-          </h2>
-        </div>
-        <p className="text-sm text-text-muted mb-5">{t("journeySubtitle")}</p>
-        <InstructorJourneyTimeline />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

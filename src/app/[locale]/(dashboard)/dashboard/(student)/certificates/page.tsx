@@ -11,6 +11,7 @@ interface Certificate {
   id: string;
   verificationCode: string;
   issuedAt: Date;
+  organizationName?: string | null;
   course: {
     title: string;
     slug: string;
@@ -22,6 +23,7 @@ interface DiplomaCertificate {
   id: string;
   verificationCode: string;
   issuedAt: Date;
+  organizationName?: string | null;
   diploma: {
     title: string;
     slug: string;
@@ -30,8 +32,8 @@ interface DiplomaCertificate {
 }
 
 type Item =
-  | { kind: "course"; id: string; code: string; issuedAt: Date; title: string; slug: string; instructor: string }
-  | { kind: "diploma"; id: string; code: string; issuedAt: Date; title: string; slug: string; instructor: string };
+  | { kind: "course"; id: string; code: string; issuedAt: Date; title: string; slug: string; instructor: string; organizationName?: string | null }
+  | { kind: "diploma"; id: string; code: string; issuedAt: Date; title: string; slug: string; instructor: string; organizationName?: string | null };
 
 export default function CertificatesPage() {
   const t = useTranslations("dashboard.student");
@@ -53,6 +55,7 @@ export default function CertificatesPage() {
             title: c.course.title,
             slug: c.course.slug,
             instructor: c.course.instructor.name,
+            organizationName: c.organizationName,
           })),
           ...diplomaCerts.map((c) => ({
             kind: "diploma" as const,
@@ -62,6 +65,7 @@ export default function CertificatesPage() {
             title: c.diploma.title,
             slug: c.diploma.slug,
             instructor: c.diploma.instructor.name,
+            organizationName: c.organizationName,
           })),
         ].sort((a, b) => b.issuedAt.getTime() - a.issuedAt.getTime());
         setItems(all);
@@ -115,6 +119,11 @@ export default function CertificatesPage() {
                 <p className="text-sm font-medium text-text truncate">
                   {item.title}
                 </p>
+                {item.organizationName && (
+                  <p className="text-xs text-primary font-medium truncate">
+                    {t("certifiedBy")} {item.organizationName}
+                  </p>
+                )}
                 <p className="text-xs text-text-muted">
                   {item.kind === "diploma" ? t("diplomaLabel") : t("instructorLabel", { name: item.instructor })}{" "}
                   {item.kind === "course" && `— ${t("issued", { date: new Date(item.issuedAt).toLocaleDateString() })}`}

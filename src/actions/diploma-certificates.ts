@@ -12,7 +12,7 @@ import {
   generateVerificationCode,
   certificateVerifyUrl,
 } from "@/lib/certificates/templates";
-import { resolveStorageLogoDataUrl } from "@/lib/certificates/logos";
+import { resolveStorageLogoDataUrl, resolveUrlLogoDataUrl } from "@/lib/certificates/logos";
 
 function isPrismaUniqueViolation(err: unknown): boolean {
   return typeof err === "object" && err !== null && (err as { code?: string }).code === "P2002";
@@ -41,14 +41,25 @@ export async function tryIssueDiplomaCertificate(
       slug: true,
       title: true,
       status: true,
-      instructor: { select: { name: true } },
-      courses: { select: { courseId: true } },
+      instructor: {
+        select: {
+          name: true,
+          instructorProfile: {
+            select: { organization: { select: { name: true, logoUrl: true } } },
+          },
+        },
+      },
+      courses: { select: { courseId: true, course: { select: { title: true } } } },
       certificateLogoKey: true,
       certificateIncludeInstructorLogo: true,
+      certificateIncludeOrganizationLogo: true,
     },
   });
   if (!diploma) return { issued: false, certificateId: null };
   if (diploma.status !== "PUBLISHED") return { issued: false, certificateId: null };
+
+  const organizationName = diploma.instructor.instructorProfile?.organization?.name ?? null;
+  const organizationLogoUrl = diploma.instructor.instructorProfile?.organization?.logoUrl ?? null;
 
   const componentIds = diploma.courses.map((c) => c.courseId);
   if (componentIds.length === 0) return { issued: false, certificateId: null };
@@ -77,6 +88,9 @@ export async function tryIssueDiplomaCertificate(
     diploma.certificateIncludeInstructorLogo && diploma.certificateLogoKey
       ? await resolveStorageLogoDataUrl(diploma.certificateLogoKey)
       : null;
+  const organizationLogoDataUrl = organizationLogoUrl
+    ? await resolveUrlLogoDataUrl(organizationLogoUrl)
+    : null;
 
   let certificate: { id: string; verificationCode: string; issuedAt: Date };
   try {
@@ -86,6 +100,8 @@ export async function tryIssueDiplomaCertificate(
         diplomaId,
         verificationCode,
         certificateTemplateId: template.id ?? null,
+        organizationName,
+        organizationLogoUrl,
       },
       select: { id: true, verificationCode: true, issuedAt: true },
     });
@@ -106,9 +122,15 @@ export async function tryIssueDiplomaCertificate(
     recipientName: recipient.name,
     mainLine: diploma.title,
     instructorLogoDataUrl,
+    organizationLogoDataUrl,
+    organizationName,
     details: [
       { label: "Diploma", value: diploma.title },
       { label: "Instructor", value: diploma.instructor.name },
+      ...(organizationName ? [{ label: "Certified by", value: organizationName }] : []),
+      ...(diploma.courses.length > 0
+        ? [{ label: "Courses", value: diploma.courses.map((c) => c.course.title).join(", ") }]
+        : []),
       {
         label: "Date Issued",
         value: certificate.issuedAt.toLocaleDateString("en-US", {
@@ -161,6 +183,8 @@ export async function getDiplomaCertificateByCode(code: string) {
       verificationCode: true,
       issuedAt: true,
       pdfUrl: true,
+      organizationName: true,
+      organizationLogoUrl: true,
       certificateTemplateId: true,
       user: { select: { name: true, username: true } },
       diploma: {
@@ -186,6 +210,8 @@ export async function getMyDiplomaCertificates() {
       id: true,
       verificationCode: true,
       issuedAt: true,
+      organizationName: true,
+      organizationLogoUrl: true,
       diploma: {
         select: {
           title: true,
@@ -195,4 +221,115 @@ export async function getMyDiplomaCertificates() {
       },
     },
   });
+}
+
+// ─── Regenerate PDF for an existing diploma certificate ────────
+
+export async function regenerateDiplomaCertificatePdf(certificateId: string) {
+  const cert = await db.diplomaCertificate.findUnique({
+    where: { id: certificateId },
+    select: {
+      id: true,
+      verificationCode: true,
+      issuedAt: true,
+      organizationName: true,
+      organizationLogoUrl: true,
+      certificateTemplateId: true,
+      user: { select: { name: true } },
+      diploma: {
+        select: {
+          title: true,
+          slug: true,
+          certificateLogoKey: true,
+          certificateIncludeInstructorLogo: true,
+          instructor: {
+            select: {
+              name: true,
+              instructorProfile: {
+                select: {
+                  organization: { select: { name: true, logoUrl: true } },
+                },
+              },
+            },
+          },
+          courses: {
+            select: { course: { select: { title: true } } },
+          },
+        },
+      },
+    },
+  });
+  if (!cert) throw new Error("NOT_FOUND");
+
+  const organizationName = cert.organizationName || cert.diploma.instructor.instructorProfile?.organization?.name || null;
+  const organizationLogoUrl = cert.organizationLogoUrl || cert.diploma.instructor.instructorProfile?.organization?.logoUrl || null;
+
+  const template = await resolveCertificateTemplate("DIPLOMA", cert.certificateTemplateId);
+  const instructorLogoDataUrl =
+    cert.diploma.certificateIncludeInstructorLogo && cert.diploma.certificateLogoKey
+      ? await resolveStorageLogoDataUrl(cert.diploma.certificateLogoKey)
+      : null;
+  const organizationLogoDataUrl = organizationLogoUrl
+    ? await resolveUrlLogoDataUrl(organizationLogoUrl)
+    : null;
+
+  const pdfKey = `certificates/diploma/${cert.id}.pdf`;
+  const pdfBuffer = certificatePdfBuffer(template, {
+    recipientName: cert.user.name,
+    mainLine: cert.diploma.title,
+    instructorLogoDataUrl,
+    organizationLogoDataUrl,
+    organizationName,
+    details: [
+      { label: "Diploma", value: cert.diploma.title },
+      { label: "Instructor", value: cert.diploma.instructor.name },
+      ...(organizationName ? [{ label: "Certified by", value: organizationName }] : []),
+      ...(cert.diploma.courses.length > 0
+        ? [{ label: "Courses", value: cert.diploma.courses.map((c) => c.course.title).join(", ") }]
+        : []),
+      {
+        label: "Date Issued",
+        value: cert.issuedAt.toLocaleDateString("en-US", {
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+        }),
+      },
+    ],
+    code: cert.verificationCode,
+    dateIssued: cert.issuedAt.toLocaleDateString("en-US"),
+    verifyUrl: certificateVerifyUrl(cert.verificationCode),
+  });
+  await storage.upload(pdfKey, pdfBuffer, "application/pdf");
+
+  await db.diplomaCertificate.update({
+    where: { id: cert.id },
+    data: {
+      pdfUrl: `/api/storage/signed?key=${encodeURIComponent(pdfKey)}`,
+      organizationName,
+      organizationLogoUrl,
+    },
+  });
+
+  return { pdfUrl: `/api/storage/signed?key=${encodeURIComponent(pdfKey)}` };
+}
+
+// ─── Bulk regenerate all diploma certificate PDFs (admin) ──────
+
+export async function regenerateAllDiplomaCertificatePdfs() {
+  const certs = await db.diplomaCertificate.findMany({
+    select: { id: true },
+    orderBy: { issuedAt: "asc" },
+  });
+
+  let regenerated = 0;
+  for (const cert of certs) {
+    try {
+      await regenerateDiplomaCertificatePdf(cert.id);
+      regenerated++;
+    } catch {
+      // skip failures
+    }
+  }
+  return { total: certs.length, regenerated };
 }

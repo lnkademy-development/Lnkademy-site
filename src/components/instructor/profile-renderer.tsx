@@ -51,6 +51,7 @@ interface ProfileRendererProps {
     domains: string[];
     socialLinks: Record<string, string>;
     verified: boolean;
+    organization: { id: string; name: string; slug: string; logoUrl: string | null } | null;
   };
   stats: {
     totalStudents: number;
@@ -244,6 +245,17 @@ function HeroSection({
           <Award className="w-3.5 h-3.5" />
           {TIER_TITLES[badgeStanding.titleKey] ?? badgeStanding.titleKey}
         </span>
+      )}
+      {profile.organization && (
+        <a
+          href={`/organizations/${profile.organization.slug}`}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full bg-white/20 text-white hover:bg-white/30 transition-colors"
+        >
+          {profile.organization.logoUrl ? (
+            <img src={profile.organization.logoUrl} alt="" className="w-4 h-4 rounded object-cover" />
+          ) : null}
+          {profile.organization.name}
+        </a>
       )}
     </div>
   );
