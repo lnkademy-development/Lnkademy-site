@@ -67,7 +67,8 @@ export async function submitTopUpRequest(input: TopUpRequestInput) {
       amount: parsed.amount,
       paymentMethod: parsed.paymentMethod,
       transactionRef: parsed.transactionRef,
-      receiptUrl: parsed.receiptUrl,
+      receiptUrl: parsed.receiptUrl || null,
+      phoneNumber: parsed.phoneNumber,
       status: "PENDING_APPROVAL",
     },
   });
@@ -520,4 +521,12 @@ export async function getMyWalletLedger() {
     amount: Number(e.amount),
     balanceAfter: Number(e.balanceAfter),
   }));
+}
+
+// ─── Get Top-Up Info Text ──────────────────────────────
+
+export async function getTopUpInfoText(): Promise<string> {
+  const { getSettingValue } = await import("@/lib/services/settings");
+  const text = await getSettingValue<string>("topup_info_text");
+  return text ?? "";
 }

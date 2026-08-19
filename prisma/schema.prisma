@@ -754,7 +754,8 @@ model TopUpRequest {
   amount           Decimal       @db.Decimal(10, 2)
   paymentMethod    PaymentMethod
   transactionRef   String
-  receiptUrl       String
+  receiptUrl       String?
+  phoneNumber      String?
   status           TopUpStatus   @default(PENDING_APPROVAL)
   reviewedByUserId String?
   reviewedBy       User?         @relation("TopUpReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)

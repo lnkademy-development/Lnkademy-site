@@ -63,6 +63,7 @@ export function FilterBar({ categories, currentFilters, showTypeFilter, courseCo
     { value: "rating", label: t('catalog.filters.rating') },
     { value: "price-low", label: t('catalog.filters.priceLow') },
     { value: "price-high", label: t('catalog.filters.priceHigh') },
+    { value: "display", label: t('catalog.filters.displayOrder', { defaultValue: 'Display Order' }) },
   ];
 
   const TYPE_OPTIONS = [

@@ -21,7 +21,8 @@ interface TopUpRequest {
   amount: number;
   paymentMethod: string;
   transactionRef: string;
-  receiptUrl: string;
+  receiptUrl: string | null;
+  phoneNumber: string | null;
   status: string;
   createdAt: Date;
   user: { id: string; name: string; email: string; username: string | null };
@@ -137,6 +138,12 @@ export default function AdminTopUpRequestsPage() {
                   <Clock className="w-3 h-3" />
                   {new Date(req.createdAt).toLocaleDateString()}
                 </span>
+                {req.phoneNumber && (
+                  <span>Phone: {req.phoneNumber}</span>
+                )}
+                {req.receiptUrl && (
+                  <a href={req.receiptUrl} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Receipt</a>
+                )}
               </div>
 
               <div className="flex items-center gap-3 pt-4 border-t border-border">

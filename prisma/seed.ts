@@ -25,6 +25,9 @@ const PLATFORM_SETTINGS = [
   { key: "instructor_badge_weight", value: "0.05", valueType: "NUMBER" as const, description: "Weight (0-1) of instructor badge standing inside the Phase 11 recommendation composite score" },
   { key: "affiliate_program_enabled", value: "true", valueType: "BOOLEAN" as const, description: "Whether the affiliate program is active platform-wide (paused disables new commission attribution)" },
   { key: "affiliate_attribution_window_days", value: "7", valueType: "NUMBER" as const, description: "Attribution window in days: a referred user's first purchase must happen within this window to earn the affiliate commission" },
+  { key: "require_email_verification", value: "true", valueType: "BOOLEAN" as const, description: "Whether new users must verify their email before accessing the dashboard. Disable to allow immediate access." },
+  { key: "topup_phone_required", value: "true", valueType: "BOOLEAN" as const, description: "Whether the phone number used to top up is required in the top-up form" },
+  { key: "topup_info_text", value: "We are transitioning from Egyptian wallets to International payment methods. International will work soon.", valueType: "STRING" as const, description: "Informational text displayed on the top-up form" },
   { key: "default_homepage_layout", value: JSON.stringify([
     { type: "search_hero", enabled: true, order: 0, config: {} },
     { type: "category_pills", enabled: true, order: 1, config: {} },

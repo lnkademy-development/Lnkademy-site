@@ -7,6 +7,7 @@ import Link from "next/link";
 import { enrollCourse, isEnrolledInCourse } from "@/actions/enrollment";
 import { getMyWalletBalance } from "@/actions/wallet";
 import { PromoInput, type AppliedPromo } from "@/components/checkout/promo-input";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 interface EnrollButtonProps {
   courseId: string;
@@ -24,6 +25,7 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
   const [bundleOnlyDiplomaSlug, setBundleOnlyDiplomaSlug] = useState<string | null>(null);
   const [promoCode, setPromoCode] = useState<string | undefined>(undefined);
   const [appliedPromo, setAppliedPromo] = useState<AppliedPromo | null>(null);
+  const [showConfirm, setShowConfirm] = useState(false);
 
   useEffect(() => {
     if (!session) {
@@ -193,7 +195,7 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
   return (
     <div className="space-y-3">
       <button
-        onClick={handleEnroll}
+        onClick={() => setShowConfirm(true)}
         disabled={state === "enrolling"}
         className="w-full py-3 px-4 bg-primary text-white rounded-lg font-semibold text-center hover:bg-primary-light transition-colors disabled:opacity-50"
       >
@@ -222,6 +224,14 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
             setState("insufficient_balance");
           }
         }}
+      />
+      <ConfirmDialog
+        open={showConfirm}
+        title={t("wallet.confirmBuyTitle")}
+        description={t("wallet.confirmBuyDesc", { amount: `${finalPrice.toLocaleString()} EGP` })}
+        confirmLabel={price === 0 ? t("course.enrollForFree") : t("course.enrollPrice", { price: finalPrice.toLocaleString(), currency: "EGP" })}
+        onConfirm={() => { setShowConfirm(false); handleEnroll(); }}
+        onCancel={() => setShowConfirm(false)}
       />
     </div>
   );

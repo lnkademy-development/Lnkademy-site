@@ -4,7 +4,8 @@ export const topUpRequestSchema = z.object({
   amount: z.number().positive("Amount must be positive").max(100000, "Amount too large"),
   paymentMethod: z.enum(["VODAFONE_CASH", "INSTAPAY", "BANK_TRANSFER", "OTHER"]),
   transactionRef: z.string().min(1, "Transaction reference is required").max(100),
-  receiptUrl: z.string().url("Invalid receipt URL"),
+  receiptUrl: z.string().url("Invalid receipt URL").optional().or(z.literal("")),
+  phoneNumber: z.string().min(1, "Phone number is required").max(20),
 });
 
 export const adminCreditSchema = z.object({

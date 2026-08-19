@@ -307,6 +307,7 @@
       "popular": "Most Popular",
       "priceLow": "Price: Low to High",
       "priceHigh": "Price: High to Low",
+      "displayOrder": "Display Order",
       "rating": "Highest Rated",
       "clearFilters": "Clear Filters",
       "apply": "Apply",
@@ -1727,7 +1728,19 @@
     "pendingApproval": "Pending Approval",
     "processing": "Processing",
     "enterValidWithdrawAmount": "Please enter a valid withdrawal amount",
-    "paymentDetailsRequired": "Payment details are required"
+    "paymentDetailsRequired": "Payment details are required",
+    "phoneNumber": "Phone Number Used to Top Up",
+    "phoneNumberPlaceholder": "e.g. +20 100 123 4567",
+    "phoneRequired": "Phone number is required",
+    "topupInfoText": "We are transitioning from Egyptian wallets to International payment methods. International will work soon.",
+    "tabTopUp": "Top Up",
+    "tabWithdraw": "Withdraw",
+    "confirmTopUpTitle": "Confirm Top-Up Request",
+    "confirmTopUpDesc": "You are about to submit a top-up request for {amount}. This will be reviewed by an admin before funds are added to your wallet.",
+    "confirmWithdrawTitle": "Confirm Withdrawal Request",
+    "confirmWithdrawDesc": "You are about to request a withdrawal of {amount}. This will be reviewed by an admin before funds are transferred.",
+    "confirmBuyTitle": "Confirm Purchase",
+    "confirmBuyDesc": "You are about to purchase this course for {amount}. The amount will be deducted from your wallet balance."
   },
   "community": {
     "title": "Community",

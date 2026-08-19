@@ -307,6 +307,7 @@
       "popular": "الأكثر شهرة",
       "priceLow": "السعر: من الأقل للأعلى",
       "priceHigh": "السعر: من الأعلى للأقل",
+      "displayOrder": "ترتيب العرض",
       "rating": "الأعلى تقييماً",
       "clearFilters": "مسح التصفية",
       "apply": "تطبيق",
@@ -1727,7 +1728,19 @@
     "pendingApproval": "في انتظار الموافقة",
     "processing": "قيد المعالجة",
     "enterValidWithdrawAmount": "يرجى إدخال مبلغ سحب صحيح",
-    "paymentDetailsRequired": "تفاصيل الدفع مطلوبة"
+    "paymentDetailsRequired": "تفاصيل الدفع مطلوبة",
+    "phoneNumber": "رقم الهاتف المستخدم للشحن",
+    "phoneNumberPlaceholder": "مثال: +20 100 123 4567",
+    "phoneRequired": "رقم الهاتف مطلوب",
+    "topupInfoText": "نحن في مرحلة انتقالية من المحافظ المصرية إلى طرق الدفع الدولية. ستكون الدفعات الدولية متاحة قريباً.",
+    "tabTopUp": "شحن الرصيد",
+    "tabWithdraw": "سحب الأرباح",
+    "confirmTopUpTitle": "تأكيد طلب الشحن",
+    "confirmTopUpDesc": "أنت على وشك إرسال طلب شحن بمبلغ {amount}. سيتم مراجعته من قبل المسؤول قبل إضافة الأموال إلى محفظتك.",
+    "confirmWithdrawTitle": "تأكيد طلب السحب",
+    "confirmWithdrawDesc": "أنت على وشك طلب سحب بمبلغ {amount}. سيتم مراجعته من قبل المسؤول قبل تحويل الأموال.",
+    "confirmBuyTitle": "تأكيد الشراء",
+    "confirmBuyDesc": "أنت على وشراء هذا الدورة بمبلغ {amount}. سيتم خصم المبلغ من رصيد محفظتك."
   },
   "community": {
     "title": "المجتمع",

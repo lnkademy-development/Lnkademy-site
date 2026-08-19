@@ -451,7 +451,7 @@ export async function getCatalogItems(
           m.getCatalogDiplomas({
             search: rest.search,
             category: rest.category,
-            sort: rest.sort === "popular" ? "popular" : rest.sort === "newest" ? "newest" : rest.sort === "rating" ? "rating" : rest.sort === "price-low" ? "price-low" : rest.sort === "price-high" ? "price-high" : "newest",
+            sort: rest.sort === "popular" ? "popular" : rest.sort === "newest" ? "newest" : rest.sort === "rating" ? "rating" : rest.sort === "price-low" ? "price-low" : rest.sort === "price-high" ? "price-high" : rest.sort === "display" ? "display" : "newest",
             limit: rest.limit ?? 50,
             offset: rest.offset ?? 0,
           })
@@ -524,6 +524,8 @@ export async function getCatalogItems(
     items.sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
   } else if (rest.sort === "price-high") {
     items.sort((a, b) => (b.price ?? -Infinity) - (a.price ?? -Infinity));
+  } else if (rest.sort === "display") {
+    items.sort((a, b) => (a.displayOrder ?? Infinity) - (b.displayOrder ?? Infinity));
   } else {
     items.sort((a, b) => {
       const aCount = a.type === "course" ? a.enrolledCount : a.totalEnrolled;
