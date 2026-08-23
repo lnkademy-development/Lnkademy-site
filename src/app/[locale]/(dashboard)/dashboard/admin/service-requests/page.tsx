@@ -25,6 +25,10 @@ import {
   type ServiceRequestAdminView,
   type ServiceRequestQueueFilters,
 } from "@/actions/partner-services";
+import {
+  addServiceRequestNote,
+  getServiceRequestNotes,
+} from "@/actions/hub-service-form";
 import { getAllowedTransitions } from "@/lib/services/service-request-state";
 import type { ServiceRequestStatus } from "@prisma/client";
 
@@ -46,6 +50,9 @@ export default function AdminServiceRequestsPage() {
   const [handledNote, setHandledNote] = useState<Record<string, string>>({});
   const [routeResult, setRouteResult] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState<string | null>(null);
+  const [adminNotes, setAdminNotes] = useState<Record<string, Array<{ id: string; note: string; authorName: string | null; createdAt: Date }>>>({});
+  const [noteText, setNoteText] = useState<Record<string, string>>({});
+  const [noteLoading, setNoteLoading] = useState<string | null>(null);
 
   const load = useCallback((filters: ServiceRequestQueueFilters) => {
     getServiceRequestQueue(filters)
@@ -86,7 +93,13 @@ export default function AdminServiceRequestsPage() {
     });
   }, [requests, filterStatus, filterPartner, filterService]);
 
-  const toggle = (id: string) => setExpanded((e) => ({ ...e, [id]: !e[id] }));
+  const toggle = (id: string) => {
+    const willOpen = !expanded[id];
+    setExpanded((e) => ({ ...e, [id]: !e[id] }));
+    if (willOpen && !adminNotes[id]) {
+      loadNotes(id);
+    }
+  };
 
   const run = async (id: string, fn: () => Promise<unknown>) => {
     setBusy(id);
@@ -108,6 +121,27 @@ export default function AdminServiceRequestsPage() {
       setTimeout(() => setCopied(null), 1500);
     } catch {
       // clipboard unavailable
+    }
+  };
+
+  const loadNotes = async (requestId: string) => {
+    try {
+      const notes = await getServiceRequestNotes(requestId);
+      setAdminNotes((prev) => ({ ...prev, [requestId]: notes }));
+    } catch {}
+  };
+
+  const handleAddNote = async (requestId: string) => {
+    const text = noteText[requestId]?.trim();
+    if (!text) return;
+    setNoteLoading(requestId);
+    const result = await addServiceRequestNote(requestId, text);
+    setNoteLoading(null);
+    if (result.ok) {
+      setNoteText((prev) => ({ ...prev, [requestId]: "" }));
+      await loadNotes(requestId);
+    } else {
+      setError(result.error);
     }
   };
 
@@ -192,8 +226,46 @@ export default function AdminServiceRequestsPage() {
                     <ChevronDown className="w-4 h-4 text-text-muted" />
                   ) : (
                     <ChevronRight className="w-4 h-4 text-text-muted" />
-                  )}
-                </div>
+                    )}
+                  </div>
+
+                  {/* Admin Notes */}
+                  <div className="pt-3 border-t border-border">
+                    <p className="text-xs font-medium text-text-muted mb-2">Admin Notes</p>
+                    {adminNotes[req.id] && adminNotes[req.id].length > 0 && (
+                      <div className="space-y-2 mb-3">
+                        {adminNotes[req.id].map((n) => (
+                          <div key={n.id} className="bg-surface-muted rounded-lg p-3">
+                            <p className="text-sm text-text">{n.note}</p>
+                            <p className="text-[10px] text-text-muted mt-1">
+                              {n.authorName ?? "Admin"} · {n.createdAt.toLocaleString()}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex items-end gap-2">
+                      <input
+                        value={noteText[req.id] ?? ""}
+                        onChange={(e) => setNoteText((n) => ({ ...n, [req.id]: e.target.value }))}
+                        placeholder="Add a note..."
+                        className="flex-1 px-3 py-2 text-sm bg-surface-alt border border-border rounded-lg outline-none focus:border-primary"
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !e.shiftKey) {
+                            e.preventDefault();
+                            void handleAddNote(req.id);
+                          }
+                        }}
+                      />
+                      <button
+                        onClick={() => void handleAddNote(req.id)}
+                        disabled={noteLoading === req.id || !(noteText[req.id]?.trim())}
+                        className="px-3 py-2 text-sm font-medium bg-surface-muted text-text border border-border rounded-lg hover:bg-surface-alt disabled:opacity-50 transition-colors"
+                      >
+                        {noteLoading === req.id ? <Loader2 className="w-4 h-4 animate-spin" /> : "Add"}
+                      </button>
+                    </div>
+                  </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-mono text-xs text-text-muted">{req.requestNumber}</span>

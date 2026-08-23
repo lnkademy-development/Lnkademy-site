@@ -3,10 +3,11 @@
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import {
-  GraduationCap, Wallet, Bell, BookOpen, ArrowRight, Loader2, Clock, Award,
+  GraduationCap, Wallet, Bell, BookOpen, ArrowRight, Loader2, Clock, Award, Layers,
 } from "lucide-react";
 import { getMyEnrollments } from "@/actions/enrollment";
 import { getMyCertificates } from "@/actions/certificate";
+import { getMyDiplomaEnrollmentsWithCourses } from "@/actions/diploma";
 import { getMyWalletBalance, getMyWalletLedger } from "@/actions/wallet";
 import { getUnreadCount, getMyNotifications } from "@/actions/notification-dashboard";
 import { getRecommendedCoursesForDashboard, getMyPendingPeerReviews } from "@/actions/recommendation";
@@ -32,7 +33,15 @@ interface WalletBalance { balance: number; currency: string }
 interface LedgerEntry { id: string; amount: number; type: string; description: string | null; createdAt: Date }
 interface NotifItem { id: string; title: string; body: string; read: boolean; createdAt: Date; link: string | null }
 interface RecCourse { id: string; title: string; slug: string; thumbnailUrl: string | null; averageRating: number; enrolledCount: number; price: number | null; categoryName: string | null }
-  interface PendingReview { id: string; title: string; submittedAt: Date; courseTitle: string; courseSlug: string; authorName: string; reviewCount: number }
+interface PendingReview { id: string; title: string; submittedAt: Date; courseTitle: string; courseSlug: string; authorName: string; reviewCount: number }
+interface DiplomaItem {
+  id: string; enrolledAt: Date;
+  diploma: {
+    id: string; slug: string; title: string; coverImageUrl: string | null;
+    totalCourses: number; completedCourses: number; averageProgress: number;
+    courses: { id: string; title: string; slug: string; status: string | null; progressPercent: number }[];
+  };
+}
 
 export function StudentDashboard() {
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
@@ -43,6 +52,7 @@ export function StudentDashboard() {
   const [notifications, setNotifications] = useState<NotifItem[]>([]);
   const [recommendations, setRecommendations] = useState<RecCourse[]>([]);
   const [pendingReviews, setPendingReviews] = useState<PendingReview[]>([]);
+  const [diplomas, setDiplomas] = useState<DiplomaItem[]>([]);
 
   const [continueLearning, setContinueLearning] = useState<ContinueLearningData | null>(null);
   const [insight, setInsight] = useState<InsightData | null>(null);
@@ -51,7 +61,7 @@ export function StudentDashboard() {
   const load = useCallback(async () => {
     const [
       e, c, w, l, n, notif, recs, pr,
-      cl, ins,
+      cl, ins, dipl,
     ] = await Promise.all([
       getMyEnrollments().catch(() => []),
       getMyCertificates().catch(() => []),
@@ -63,6 +73,7 @@ export function StudentDashboard() {
       getMyPendingPeerReviews().catch(() => []),
       getContinueLearningFull().catch(() => null),
       getPersonalizedInsight().catch(() => null),
+      getMyDiplomaEnrollmentsWithCourses().catch(() => []),
     ]);
     setEnrollments(e as Enrollment[]);
     setCertificates(c as CertificateItem[]);
@@ -74,6 +85,7 @@ export function StudentDashboard() {
     setPendingReviews(pr as PendingReview[]);
     setContinueLearning(cl);
     setInsight(ins);
+    setDiplomas(dipl as DiplomaItem[]);
   }, []);
 
   useEffect(() => {
@@ -325,6 +337,42 @@ export function StudentDashboard() {
                     </div>
                   </Link>
                 ))}
+              </div>
+            )}
+          </div>
+
+          {/* My Diplomas */}
+          <div className="bg-surface border border-border rounded-2xl p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-bold text-text">My Diplomas</h3>
+              <Link href="/dashboard/diplomas" className="text-xs text-primary hover:underline">View all</Link>
+            </div>
+            {diplomas.length === 0 ? (
+              <div className="text-center py-6">
+                <Layers className="w-8 h-8 text-text-muted mx-auto mb-2" />
+                <p className="text-xs text-text-muted">No diplomas yet</p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {diplomas.slice(0, 3).map((item) => {
+                  const d = item.diploma;
+                  const progress = d.averageProgress;
+                  return (
+                    <Link key={item.id} href={`/diplomas/${d.slug}`}
+                      className="block p-3 rounded-xl hover:bg-surface-muted transition-colors border border-border">
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-lg bg-amber-100 flex items-center justify-center flex-shrink-0">
+                          <Layers className="w-4 h-4 text-amber-700" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium text-text truncate">{d.title}</p>
+                          <p className="text-xs text-text-muted">{d.completedCourses}/{d.totalCourses} courses</p>
+                        </div>
+                        <span className="text-xs font-bold text-primary">{progress}%</span>
+                      </div>
+                    </Link>
+                  );
+                })}
               </div>
             )}
           </div>

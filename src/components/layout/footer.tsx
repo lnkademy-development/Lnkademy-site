@@ -60,6 +60,7 @@ export async function Footer() {
         links: [
           { label: t("faq"), href: "/faq", external: false },
           { label: t("contactUs"), href: "/contact", external: false },
+          { label: t("reportProblem"), href: "/report-problem", external: false },
         ],
       },
       {

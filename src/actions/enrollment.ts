@@ -111,6 +111,16 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
       },
     });
 
+    await db.course.update({
+      where: { id: parsed.courseId },
+      data: { enrolledCount: { increment: 1 } },
+    });
+
+    await db.instructorProfile.update({
+      where: { userId: course.instructorId },
+      data: { totalStudents: { increment: 1 } },
+    });
+
     if (shouldClearReferralCookie) clearReferralCookie().catch(console.error);
 
     await createAuditLog({
@@ -171,6 +181,16 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
           status: "ACTIVE",
           ...(referringInstructorId ? { referredByUserId: referringInstructorId } : {}),
         },
+      });
+
+      await tx.course.update({
+        where: { id: parsed.courseId },
+        data: { enrolledCount: { increment: 1 } },
+      });
+
+      await tx.instructorProfile.update({
+        where: { userId: course.instructorId },
+        data: { totalStudents: { increment: 1 } },
       });
 
       return { enrollment };
@@ -257,6 +277,16 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
         walletDebitEntryId: ledgerEntry.id,
         ...(referringInstructorId ? { referredByUserId: referringInstructorId } : {}),
       },
+    });
+
+    await tx.course.update({
+      where: { id: parsed.courseId },
+      data: { enrolledCount: { increment: 1 } },
+    });
+
+    await tx.instructorProfile.update({
+      where: { userId: course.instructorId },
+      data: { totalStudents: { increment: 1 } },
     });
 
     // ─── Atomic settlement: instructor NET + platform commission ───
@@ -383,6 +413,22 @@ export async function refundEnrollment(input: { enrollmentId: string; reason: st
     where: { id: enrollment.id },
     data: { status: "CANCELLED" },
   });
+
+  await db.course.update({
+    where: { id: enrollment.courseId },
+    data: { enrolledCount: { decrement: 1 } },
+  });
+
+  const enrollmentCourse = await db.course.findUnique({
+    where: { id: enrollment.courseId },
+    select: { instructorId: true },
+  });
+  if (enrollmentCourse) {
+    await db.instructorProfile.update({
+      where: { userId: enrollmentCourse.instructorId },
+      data: { totalStudents: { decrement: 1 } },
+    });
+  }
 
   await createAuditLog({
     actorUserId: adminUserId,

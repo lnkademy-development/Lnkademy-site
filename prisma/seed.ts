@@ -26,6 +26,8 @@ const PLATFORM_SETTINGS = [
   { key: "affiliate_program_enabled", value: "true", valueType: "BOOLEAN" as const, description: "Whether the affiliate program is active platform-wide (paused disables new commission attribution)" },
   { key: "affiliate_attribution_window_days", value: "7", valueType: "NUMBER" as const, description: "Attribution window in days: a referred user's first purchase must happen within this window to earn the affiliate commission" },
   { key: "require_email_verification", value: "true", valueType: "BOOLEAN" as const, description: "Whether new users must verify their email before accessing the dashboard. Disable to allow immediate access." },
+  { key: "deep_analysis_course_price", value: "50", valueType: "NUMBER" as const, description: "Price in EGP for an instructor deep analysis request per standard course" },
+  { key: "deep_analysis_diploma_price", value: "100", valueType: "NUMBER" as const, description: "Price in EGP for an instructor deep analysis request per diploma/bundle" },
   { key: "topup_phone_required", value: "true", valueType: "BOOLEAN" as const, description: "Whether the phone number used to top up is required in the top-up form" },
   { key: "topup_info_text", value: "We are transitioning from Egyptian wallets to International payment methods. International will work soon.", valueType: "STRING" as const, description: "Informational text displayed on the top-up form" },
   { key: "help_content", value: JSON.stringify({ student: { en: { videoUrl: "", videoTitle: "", articles: [] }, ar: { videoUrl: "", videoTitle: "", articles: [] } }, instructor: { en: { videoUrl: "", videoTitle: "", articles: [] }, ar: { videoUrl: "", videoTitle: "", articles: [] } }, volunteer: { en: { videoUrl: "", videoTitle: "", articles: [] }, ar: { videoUrl: "", videoTitle: "", articles: [] } }, affiliate: { en: { videoUrl: "", videoTitle: "", articles: [] }, ar: { videoUrl: "", videoTitle: "", articles: [] } } }), valueType: "JSON" as const, description: "Per-role help/How-to content for the LNKADEMY help tab (video + articles per role per language)" },
@@ -50,6 +52,8 @@ const FEATURE_FLAGS_SEED = [
   { key: "promo_codes", label: "Promo Codes", description: "Enables promo code redemption on course/diploma purchases and instructor promo-code package purchases.", enabled: true, defaultValue: true },
   { key: "advertising_purchases", label: "Advertising / Boost Purchases", description: "Enables instructor purchases of sponsored placements and advertising campaigns.", enabled: true, defaultValue: true },
   { key: "explore_menu", label: "Explore Menu", description: "Shows the Explore mega-menu in the main navigation.", enabled: true, defaultValue: true },
+  { key: "help_tab", label: "Help / How To Use LNKADEMY", description: "Shows the 'How to use LNKADEMY' help tab in all user dashboards.", enabled: true, defaultValue: true },
+  { key: "recording_places", label: "Nearby Recording Places", description: "Shows the 'Nearby Recording Places' tab in the Instructor Hub.", enabled: true, defaultValue: true },
 ];
 
 const PAYMENT_METHOD_SEED = [

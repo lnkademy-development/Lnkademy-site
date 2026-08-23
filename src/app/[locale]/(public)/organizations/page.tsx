@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import { Building2 } from "lucide-react";
+import { Building2, BookOpen, Users, GraduationCap } from "lucide-react";
 import { getActiveOrganizations } from "@/actions/organizations";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
@@ -64,14 +64,29 @@ export default async function OrganizationsPage() {
                   )}
                   <div className="flex-1 min-w-0">
                     <h3 className="text-lg font-bold text-text group-hover:text-primary transition-colors truncate">{org.name}</h3>
-                    <p className="text-sm text-text-muted">{org._count.instructors} {org._count.instructors === 1 ? t("instructor") : t("instructors")}</p>
+                    <p className="text-sm text-text-muted">{org.instructorCount} {org.instructorCount === 1 ? t("instructor") : t("instructors")}</p>
                   </div>
                 </div>
                 {org.description && (
                   <p className="text-sm text-text-muted line-clamp-3 mb-3">{org.description}</p>
                 )}
+                {/* Stats */}
+                <div className="flex items-center gap-4 pt-3 border-t border-border">
+                  <div className="flex items-center gap-1.5 text-xs text-text-muted">
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>{org.totalCourses} {t("courses")}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs text-text-muted">
+                    <Users className="w-3.5 h-3.5" />
+                    <span>{org.totalStudents} {t("students")}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs text-text-muted">
+                    <GraduationCap className="w-3.5 h-3.5" />
+                    <span>{org.instructorCount} {t("instructors")}</span>
+                  </div>
+                </div>
                 {org.websiteUrl && (
-                  <div className="text-xs text-primary group-hover:underline truncate">{org.websiteUrl}</div>
+                  <div className="text-xs text-primary group-hover:underline truncate mt-3">{org.websiteUrl}</div>
                 )}
               </Link>
             ))}

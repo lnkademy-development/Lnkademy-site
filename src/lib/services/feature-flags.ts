@@ -53,6 +53,12 @@ export const FEATURE_FLAGS = {
       "Shows the 'How to use LNKADEMY' help tab in all user dashboards (Student, Instructor, Volunteer, Affiliate).",
     defaultValue: true,
   },
+  recording_places: {
+    label: "Nearby Recording Places",
+    description:
+      "Shows the 'Nearby Recording Places' tab in the Instructor Hub where instructors can find studios and venues.",
+    defaultValue: true,
+  },
 } as const;
 
 export type FeatureFlagKey = keyof typeof FEATURE_FLAGS;

@@ -39,7 +39,8 @@ const MIME_BY_EXT: Record<string, string> = {
 
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"]);
 const VIDEO_EXTS = new Set([".mp4", ".webm", ".mov", ".m4v", ".ogv"]);
-const INLINE_EXTS = new Set([...IMAGE_EXTS, ...VIDEO_EXTS]);
+const PDF_EXTS = new Set([".pdf"]);
+const INLINE_EXTS = new Set([...IMAGE_EXTS, ...VIDEO_EXTS, ...PDF_EXTS]);
 
 function isSafeKey(key: string): boolean {
   if (!key) return false;

@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import { Building2, Star, Users, GraduationCap, ExternalLink, ChevronRight } from "lucide-react";
+import { Building2, Star, Users, GraduationCap, ExternalLink, ChevronRight, BookOpen } from "lucide-react";
 import { getOrganizationBySlug, getActiveOrganizations } from "@/actions/organizations";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
@@ -73,6 +73,25 @@ export default async function OrganizationDetailPage(props: OrgPageProps) {
       </section>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        {/* Stats Bar */}
+        <div className="grid grid-cols-3 gap-4 mb-8">
+          <div className="bg-surface rounded-xl border border-border p-4 text-center">
+            <BookOpen className="w-5 h-5 text-primary mx-auto mb-1" />
+            <p className="text-2xl font-bold text-text">{org.totalCourses}</p>
+            <p className="text-xs text-text-muted">{t("courses")}</p>
+          </div>
+          <div className="bg-surface rounded-xl border border-border p-4 text-center">
+            <GraduationCap className="w-5 h-5 text-primary mx-auto mb-1" />
+            <p className="text-2xl font-bold text-text">{org.instructorCount}</p>
+            <p className="text-xs text-text-muted">{t("instructors")}</p>
+          </div>
+          <div className="bg-surface rounded-xl border border-border p-4 text-center">
+            <Users className="w-5 h-5 text-primary mx-auto mb-1" />
+            <p className="text-2xl font-bold text-text">{org.totalStudents}</p>
+            <p className="text-xs text-text-muted">{t("students")}</p>
+          </div>
+        </div>
+
         {/* Description */}
         {org.description && (
           <div className="bg-surface rounded-xl border border-border p-6 mb-8">

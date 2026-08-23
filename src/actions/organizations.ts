@@ -155,7 +155,7 @@ export async function searchInstructors(query: string) {
 // ─── Public ────────────────────────────────────────────
 
 export async function getActiveOrganizations() {
-  return db.organization.findMany({
+  const orgs = await db.organization.findMany({
     where: { isActive: true },
     orderBy: { sortOrder: "asc" },
     select: {
@@ -166,12 +166,30 @@ export async function getActiveOrganizations() {
       logoUrl: true,
       websiteUrl: true,
       _count: { select: { instructors: true } },
+      instructors: {
+        select: {
+          publishedCourses: true,
+          totalStudents: true,
+        },
+      },
     },
   });
+
+  return orgs.map((org) => ({
+    id: org.id,
+    name: org.name,
+    slug: org.slug,
+    description: org.description,
+    logoUrl: org.logoUrl,
+    websiteUrl: org.websiteUrl,
+    instructorCount: org._count.instructors,
+    totalCourses: org.instructors.reduce((sum, i) => sum + i.publishedCourses, 0),
+    totalStudents: org.instructors.reduce((sum, i) => sum + i.totalStudents, 0),
+  }));
 }
 
 export async function getOrganizationBySlug(slug: string) {
-  return db.organization.findUnique({
+  const org = await db.organization.findUnique({
     where: { slug },
     select: {
       id: true,
@@ -195,4 +213,15 @@ export async function getOrganizationBySlug(slug: string) {
       },
     },
   });
+  if (!org) return null;
+
+  const totalCourses = org.instructors.reduce((sum, i) => sum + i.publishedCourses, 0);
+  const totalStudents = org.instructors.reduce((sum, i) => sum + i.totalStudents, 0);
+
+  return {
+    ...org,
+    totalCourses,
+    totalStudents,
+    instructorCount: org.instructors.length,
+  };
 }

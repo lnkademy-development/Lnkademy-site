@@ -2,6 +2,411 @@
 
 ---
 
+## 2026-08-23 (Contact Page — working contact form + email delivery)
+
+### Phase
+Rewrote the static Contact Us page into a functional contact form that sends emails to `lnkademy.edu@gmail.com` via the Resend transport.
+
+### Key Changes
+
+**Server action (`src/actions/contact.ts`):**
+- `sendContactEmail(name, email, subject, message)` — validates all fields, rate-limited (`FORM_SUBMIT`), sends styled HTML email via `getNotificationTransport()` to `lnkademy.edu@gmail.com`.
+
+**Public page (`src/app/[locale]/(public)/contact/page.tsx`):**
+- Full rewrite from static info cards to interactive contact form. Hero gradient + info sidebar (email, location, response time) + form card (name, email, subject, message textarea with 5000 char counter, submit button with loading state). Success/error banners.
+
+**i18n (`messages/en/common.json`, `messages/ar/common.json`):**
+- `contact` namespace rewritten: removed old `social`/`socialDesc`/`faq`/`faqDesc`/`faqLinkText` keys, added `formTitle`, `nameLabel`/`namePlaceholder`, `emailLabel`/`emailPlaceholder`, `subjectLabel`/`subjectPlaceholder`, `messageLabel`/`messagePlaceholder`, `send`, `sending`, `successMessage`, `errorRequired`, `errorGeneric`, `location`/`locationValue`, `responseTime`/`responseTimeValue`. Both EN + AR.
+
+**Verified:** `npx tsc --noEmit` exit 0; `npx next build` passes.
+
+---
+
+## 2026-08-23 (Support Request System — public submission + admin management)
+
+### Phase
+New feature: public "Report a Problem" page where any user (signed-in preferred) can submit a support request with category, description, and optional file attachment. Submissions create trackable records in the Admin Panel where admins can update status and notify the submitter.
+
+### Type
+Feature + schema + UI. `SupportRequest` model with status lifecycle. Public submission page + admin queue page. Admin notifications on submission; user notifications on status change.
+
+### Key Changes
+
+**Schema (`prisma/schema.prisma`):**
+- Added `SupportRequestStatus` enum: OPEN, IN_PROGRESS, RESOLVED.
+- Added `SupportRequest` model: id, userId (nullable), category (string), description, attachmentUrl, attachmentName, pageContext, status (default OPEN), adminNotes, resolvedById, createdAt, updatedAt. Indexes on [status], [category], [userId], [createdAt].
+- Added `supportRequests` relation on User. `npx prisma db push` applied.
+
+**Server actions (`src/actions/support-requests.ts`):**
+- `submitSupportRequest` — public/authenticated submission. Validates category (5 options), description (1–5000 chars), optional attachment. Rate-limited (`FORM_SUBMIT`). Creates record + audit log `support.submit`. Notifies all admins via `createNotifications`.
+- `listSupportRequests(status?)` — admin-only. Returns records with submitter name/email. Filterable by status.
+- `updateSupportRequestStatus(requestId, status, adminNotes?)` — admin-only. Changes status + audit log `support.status.update`. Notifies submitter via `createNotifications`.
+- `getSupportRequest(requestId)` — admin-only single-record fetch.
+- `getOpenSupportRequestCount()` — admin-only, for sidebar badge.
+
+**Public page (`src/app/[locale]/(public)/report-problem/page.tsx`):**
+- Client component with gradient hero + form card. Category dropdown (5 options), description textarea (5000 char limit), optional file upload (10 MB max, images/PDF/TXT/ZIP). File preview for images. Uploads via `/api/support-attachments/upload` before submitting. Success/error banners. Back-to-home link.
+- Accessible from footer Support section (link at `/report-problem`).
+
+**Admin page (`src/app/[locale]/(dashboard)/dashboard/admin/support-requests/page.tsx`):**
+- 4 stat cards (All/Open/In Progress/Resolved) with filter buttons. Search bar (description, category, name, email). List view with status badge, category tag, date, submitter info, description (2-line clamp), attachment download link. Inline status dropdown (OPEN/IN_PROGRESS/RESOLVED) with loader. Empty state.
+
+**File upload API (`src/app/api/support-attachments/upload/route.ts`):**
+- Public POST endpoint. Validates file type (images, PDF, TXT, ZIP), max 10 MB. Stores via `storage.upload` to `support-attachments/{date}/{uuid}{ext}`. Returns `{ fileUrl, fileName }`.
+
+**Sidebar (`src/components/layout/sidebar.tsx`):**
+- Added `supportRequests` entry in System group: `href="/dashboard/admin/support-requests"`, `icon=MessageSquare`, `actions=["admin.sitePages.manage"]`.
+
+**Permissions (`src/lib/permissions.ts`):**
+- Added `ADMIN_PAGES` entry for `/dashboard/admin/support-requests` with action `admin.sitePages.manage`.
+
+**Footer (`src/components/layout/footer.tsx`):**
+- Added "Report a Problem" link (`/report-problem`) to Support section.
+
+**Notifications (`src/lib/services/notification.ts`):**
+- Added `support_request_submitted` and `support_request_status_changed` to `NotificationType` union.
+
+**i18n (`messages/en/common.json`, `messages/ar/common.json`):**
+- `nav.supportRequests` ("Support Requests" / "طلبات الدعم").
+- `footer.reportProblem` ("Report a Problem" / "الإبلاغ عن مشكلة").
+- `reportProblem.*` — full namespace (title, subtitle, category labels, description, attachment, submit, success/error messages, back-to-home). Both EN + AR.
+- `admin.supportRequests.*` — full namespace (title, subtitle, search, status labels, category labels, empty state). Both EN + AR.
+
+**Verified:** `npx tsc --noEmit` exit 0; `npx next build` passes.
+
+---
+
+## 2026-08-23 (Advanced Analytics View + i18n Label Cleanup — both Admin + Instructor)
+
+### Phase
+Rewrote both admin and instructor analytics detail views into full advanced dashboards. Renamed ALL i18n keys from variable-style to natural human-readable labels across both admin and instructor sections.
+
+### Key Changes
+
+**Admin Analytics Dashboard (`admin/student-analytics/page.tsx`):**
+- `AnalyticsDashboard` rewritten to match instructor's advanced version: Key Metrics (5 stat cards), Critical Drop-off Alert, Student Progression (dual-bar funnel), Module Performance (card grid), Video Engagement (color-coded bars), Enrollment Trend (30-day bar chart), Quiz Results (table with badges), Where Students Stop (drop-off bars with labels).
+- Table headers in `RequestQueueTab` and `GrantAccessTab` changed from `t("tableInstructor")` → `t("instructor")`, `t("tableItems")` → `t("items")`, etc.
+- Added `approve` key for approve button, `source` for grant table header.
+- Added missing imports: `Zap`, `Target`, `PlayCircle`, `Award`, `AlertTriangle`, `Activity`, `TrendingUp`, `BookOpen`.
+
+**Instructor Analytics Detail (`instructor/student-analytics/page.tsx`):**
+- Same advanced dashboard as admin (Key Metrics, Journey Timeline, Drop-off Alert, Progression, Modules, Video, Enrollment Trend, Quiz, Where Students Stop).
+
+**i18n (`messages/en/common.json`, `messages/ar/common.json`):**
+- **Admin `studentAnalytics`** — Complete rewrite: removed all `table` prefixes (`tableInstructor` → `instructor`, `tableItems` → `items`, etc.), added `tabAnalytics`/`tabQueue`/`tabGrant`/`tabPrices` for tabs, added `selectCourse`, `approvedAccess`, `approve`, `source`, `grantNewAccess`, `selectInstructor`, `chooseInstructor`, `selectCourses`, `grantAccess`, `grantedAccess`, `existingAccess`, `noAccess`, `sourceRequest`, `sourceGrant`, `revoke`. Added all analytics view keys matching instructor: `enrolledStudents`, `activeStudents`, `completedStudents`, `completionRate`, `averageProgress`, `criticalDropOff`, `studentProgression`, `lessonStartedLabel`, `lessonStarted`, `lessonCompleted`, `modulePerformance`, `moduleCompletion`, `moduleDropOff`, `videoEngagement`, `videoEngagementDesc`, `noVideoLessons`, `enrollmentTrend`, `enrollmentTrendDesc`, `quizResults`, `quizName`, `quizModuleName`, `quizTotalAttempts`, `quizAverageScore`, `quizPassRate`, `quizLowPerformance`, `quizGoodPerformance`, `quizExcellentPerformance`, `whereStudentsStop`, `whereStudentsStopDesc`, `dropOffLow`, `dropOffMedium`, `dropOffHigh`.
+- **Instructor `studentAnalytics`** — Same advanced view keys as before.
+- Both EN and AR fully updated.
+
+**Verified:** `npx tsc --noEmit` exit 0; `npx next build` passes.
+
+---
+
+## 2026-08-23 (Advanced Analytics View + i18n Label Cleanup)
+
+### Phase
+Rewrote instructor analytics detail view into a full advanced dashboard with rich visualizations. Renamed all i18n keys from variable-style (`videoWatchCompletion`, `avgProgress`) to natural human-readable labels (`Video Engagement`, `Average Completion Progress`).
+
+### Key Changes
+
+**Instructor Analytics Detail (`instructor/student-analytics/page.tsx`):**
+- **Key Metrics Row** — 5 bordered stat cards: Enrolled Students, Active Students, Completed Students, Completion Rate, Average Progress. Color-coded left border.
+- **Student Journey Timeline** — Visual 3-node timeline: Avg Days to First Lesson → Typical Drop-off → Completion %. Icons + value + label + description per node.
+- **Critical Drop-off Alert** — Gradient banner highlighting the worst drop-off point with rate badge.
+- **Student Progression (Completion Funnel)** — Dual-bar visualization per lesson: blue-200 for started, blue-500 for completed. Module labels, legend at bottom.
+- **Performance by Module** — Card grid: one card per module with completion % bar and drop-off rate (color-coded green/amber/red).
+- **Video Engagement** — Per-video horizontal bars: color-coded (green ≥70%, amber ≥40%, red <40%) watch % with module labels.
+- **Enrollment Trend** — Bar chart of enrollment over last 30 days using `enrollmentTrend` data (was previously unused). Date range labels at edges.
+- **Quiz Results** — Table with color-coded scores + performance badges ("Excellent", "Good", "Needs attention").
+- **Where Students Stop** — Per-lesson drop-off bars with color-coded labels ("Low drop-off", "Medium", "High drop-off").
+
+**i18n (`messages/en/common.json`, `messages/ar/common.json`):**
+- Renamed all instructor analytics keys from camelCase/variable-style to descriptive labels:
+  - `behaviorAnalytics` → `overview`, `totalEnrolled` → `enrolledStudents`, `totalCompleted` → `completedStudents`, `avgProgress` → `averageProgress`, `avgTimeToFirstLesson` → `daysToFirstLesson`, `avgDropOffTime` → `daysToDropOff`, `dropOffPoint` → `criticalDropOff`, `completionFunnel` → `studentProgression`, `videoWatchCompletion` → `videoEngagement`, `quizPerformance` → `quizResults`, `dropOffByLesson` → `whereStudentsStop`
+- Added new keys: `activeStudents`, `completionRate`, `modulePerformance`, `moduleLessons`, `moduleAvgProgress`, `moduleDropOff`, `moduleCompletion`, `videoEngagementDesc`, `watchPercentLabel`, `quizTotalAttempts`, `quizAverageScore`, `quizPassRate`, `quizLowPerformance`, `quizGoodPerformance`, `quizExcellentPerformance`, `whereStudentsStopDesc`, `dropOffLow`, `dropOffMedium`, `dropOffHigh`, `enrollmentTrend`, `enrollmentTrendDesc`, `noEnrollments`, `studentJourney`, `studentJourneyDesc`, `journeyFirstLesson`, `journeyFirstLessonDesc`, `journeyDropOff`, `journeyDropOffDesc`, `journeyCompletion`, `journeyCompletionDesc`, `lessonStarted`, `lessonCompleted`, `lessonStartedLabel`, `lessonCompletedLabel`
+- Both EN and AR fully updated.
+
+**Verified:** `npx tsc --noEmit` exit 0; `npx next build` passes.
+
+---
+
+## 2026-08-23 (Analytics Access Model — Admin Grant + Instructor Full View + Homepage Notification)
+
+### Phase
+AnalyticsAccess model: admin can grant/revoke analytics access to instructors independently of request flow. Admin keeps full advanced course analytics view. Instructor gets read-only analytics view for granted courses. Admin homepage shows pending request count.
+
+### Type
+Feature + schema + UI. `AnalyticsAccess` model tracks instructor→course access grants. Admin page expanded to 4 tabs (Course Analytics, Request Queue, Grant Access, Price Settings). Instructor page expanded to 2 tabs (My Analytics with full view + Request New). Admin homepage has pending analytics request notification.
+
+### Key Changes
+
+**Schema (`prisma/schema.prisma`):**
+- Added `AnalyticsAccess` model: id, instructorId, courseId, source ("REQUEST"|"ADMIN_GRANT"), grantedByUserId, analyticsRequestId, createdAt. @@unique([instructorId, courseId]).
+- Added `analyticsAccess` + `analyticsAccessGranted` relations on User. Added `analyticsAccessEntries` on Course. Added `accessGrants` on AnalyticsRequest.
+- `npx prisma db push` applied.
+
+**Server actions (`src/actions/analytics.ts`):**
+- Added: `approveAnalyticsRequest`, `grantAnalyticsAccess`, `revokeAnalyticsAccess`, `listAllAnalyticsAccess`, `listMyAnalyticsAccess`, `hasAnalyticsAccess`, `getCourseBehaviorAnalyticsForInstructor`, `getAdminPendingRequestCount`, `listInstructorsForGrant`, `listCoursesForGrant`, `listInstructorItemsForAnalytics`.
+- `getCourseBehaviorAnalytics` stays admin-only; instructors use `getCourseBehaviorAnalyticsForInstructor` which checks `AnalyticsAccess` first.
+
+**Admin UI (`admin/student-analytics/page.tsx`):**
+- 4 tabs: Course Analytics (course selector + full `AnalyticsDashboard` component with stat cards, completion funnel, video watch, quiz stats, drop-off), Request Queue (status filter, approve/start review/upload PDF), Grant Access (instructor picker + course multi-select + existing access list with revoke), Price Settings.
+
+**Instructor UI (`instructor/student-analytics/page.tsx`):**
+- 2 tabs: My Analytics (courses with granted access → full read-only analytics view with stat cards, completion funnel, video watch, quiz stats, drop-off by lesson) + Request New (item picker with search, message textarea, pricing breakdown, submit).
+- Uses `listInstructorItemsForAnalytics` to load instructor's own courses/diplomas from DB (replaces broken `/api/catalog` fetch).
+
+**Admin Homepage (`admin/page.tsx`):**
+- `getAdminPendingRequestCount()` called on load. Pending count added to `pendingTotal` and displayed as a `HealthIndicator` card linking to `/dashboard/admin/student-analytics`.
+
+**i18n:**
+- Added `myAnalytics`, `backToList`, `noAccessYet`, `noAccessHint`, `tableCourse`, `students`, `tableSource`, `sourceRequest`, `sourceGrant`, `behaviorAnalytics`, `totalEnrolled`, `avgProgress`, `totalCompleted`, `avgTimeToFirstLesson`, `avgDropOffTime`, `dropOffPoint`, `completionFunnel`, `videoWatchCompletion`, `quizPerformance`, `dropOffByLesson`, `noVideoLessons`, `quiz`, `module`, `attempts`, `avgScore`, `passRate` to `dashboard.instructor.studentAnalytics.*` (en + ar).
+
+**Verified:** `npx tsc --noEmit` exit 0; `npx next build` passes.
+
+---
+
+## 2026-08-21 (Student Behavior Analytics — request-based deep analysis with PDF delivery)
+
+### Phase
+Feature: request-based deep analysis system. Instructors select courses/diplomas, write a note, pay via wallet, and receive a finalized PDF report delivered by admin. Replaced the earlier instant-purchase model.
+
+### Type
+Feature + schema + API. `AnalyticsRequest` model added with status lifecycle (PENDING → IN_PROGRESS → DELIVERED / CANCELLED). `ANALYTICS_DEEP_ANALYSIS` ledger type for wallet debits. PDF upload endpoint for admin delivery.
+
+### Breaking Changes
+- Removed `purchaseAnalyticsReport`, `hasPurchasedAnalyticsReport`, `listInstructorCoursesForAnalytics`, `getAnalyticsReportPrice` server actions.
+- Removed `instructor_analytics_reports` feature flag.
+- `getCourseBehaviorAnalytics` is now admin-only (instructors no longer access it directly).
+- Old `ANALYTICS_REPORT` ledger type kept for backward compatibility; new requests use `ANALYTICS_DEEP_ANALYSIS`.
+
+### Key Changes
+
+**Schema (`prisma/schema.prisma`):**
+- Added `AnalyticsRequest` model with fields: id, instructorId, courseIds (Json), message, totalPrice, currency, walletDebitEntryId (@unique), status (AnalyticsRequestStatus), reportFileUrl, reportFileName, reviewedByUserId, deliveredAt, createdAt, updatedAt.
+- Added `AnalyticsRequestStatus` enum: PENDING, IN_PROGRESS, DELIVERED, CANCELLED.
+- Added `ANALYTICS_DEEP_ANALYSIS` to `WalletLedgerType` enum.
+- Added `analyticsRequests` relation to User, `analyticsRequest` to WalletLedgerEntry.
+
+**Feature flag + pricing:**
+- Removed `instructor_analytics_reports` from `FEATURE_FLAGS` and seed.
+- Removed `instructor_analytics_report_price` setting.
+- Added `deep_analysis_course_price` (default 50 EGP) and `deep_analysis_diploma_price` (default 100 EGP) PlatformSettings.
+
+**Server actions (`src/actions/analytics.ts`):**
+- Removed: `purchaseAnalyticsReport`, `hasPurchasedAnalyticsReport`, `listInstructorCoursesForAnalytics`, `getAnalyticsReportPrice`, `hasPurchasedReport`, `verifyCourseAccess`.
+- Added: `getDeepAnalysisPrices()`, `getRequestPricing(itemIds)`, `submitAnalyticsRequest(itemIds, message)`, `listMyAnalyticsRequests()`, `getDeliveredAnalysis(requestId)`, `cancelAnalyticsRequest(requestId)`, `listAnalyticsRequests(status?)`, `updateRequestStatus(requestId, status)`, `completeRequestDelivery(requestId, fileUrl, fileName)`, `updateDeepAnalysisPrices(coursePrice, diplomaPrice)`.
+- `getCourseBehaviorAnalytics` now requires admin role only.
+
+**API (`src/app/api/admin/analytics-report/upload/route.ts`):**
+- New POST endpoint for admin PDF upload. Validates session + admin permission + request status, uploads PDF via storage, calls `completeRequestDelivery`.
+
+**Admin UI (`admin/student-analytics/page.tsx`):**
+- Two tabs: Request Queue (status filter, table with instructor/items/note/price/status/date/actions, Start Review, Upload Report) + Price Settings (course/diploma price inputs, save).
+
+**Instructor UI (`instructor/student-analytics/page.tsx`):**
+- Two tabs: New Request (item picker with search, message textarea, pricing breakdown, submit) + My Requests (table with items/note/price/status/date/actions, cancel if PENDING, download if DELIVERED).
+
+**Wallet + Notifications:**
+- `ANALYTICS_DEEP_ANALYSIS` added to `WalletLedgerTypeName` union and `WALLET_LEDGER_TYPES`.
+- `analytics_request_submitted` and `analytics_report_delivered` added to `NotificationType` union.
+
+**Sidebar:**
+- `instructor/analytics` renamed to `coursesGeneralAnalytics` ("Courses Analytics").
+- `nav.studentAnalytics` kept for student analytics links.
+
+**i18n:**
+- `dashboard.instructor.studentAnalytics.*` and `dashboard.admin.studentAnalytics.*` rewritten with request-based labels (en + ar).
+- `nav.coursesGeneralAnalytics` added.
+
+### Announcements System (Parts A, B, C)
+
+**Part A — Targeted in-app notifications:**
+- `SiteAnnouncement` model with audience role/user targeting.
+- Server reads and filters by user's roles/ID.
+- Client overlay renders non-dismissable banner for targeted announcements.
+
+**Part B — Popup/modal announcements:**
+- `popupEnabled`, `popupFrequency`, `popupCooldownMinutes` settings.
+- Frequency capping via localStorage timestamps.
+- Overlay modal with dismiss, frequency-aware re-display.
+
+**Part C — Top announcement bar:**
+- `topBarEnabled` setting.
+- Dismissible banner at page top, re-appears after cooldown.
+- Priority: topBar < popup < in-app overlay.
+
+### Phase
+Feature: per-course student behavior analytics for admins and instructors. Admins view any course free from a course selector; instructors purchase per-course access with wallet credit and view the same report.
+
+### Type
+Feature + schema. `ANALYTICS_REPORT` added to the `WalletLedgerType` enum; no new models — analytics are computed on read from existing `Enrollment`, `LessonProgress`, and `QuizAttempt` rows, and purchase status is derived from ledger rows.
+
+### Breaking Changes
+None.
+
+### Key Changes
+
+**Schema (`prisma/schema.prisma`):**
+- Added `ANALYTICS_REPORT` to `WalletLedgerType` (after `HUB_SERVICE`). The negative-amount ledger row (`referenceType:"Course"`, `referenceId:<courseId>`, `createdByUserId:<purchaser>`) serves as the purchase record — no dedicated purchases table.
+
+**Feature flag + pricing:**
+- `instructor_analytics_reports` registered in `FEATURE_FLAGS` (`src/lib/services/feature-flags.ts`, default true) and seeded via `prisma/seed.ts`.
+- `PlatformSetting instructor_analytics_report_price` (NUMBER, default 50 EGP), read via `getNumberSetting("instructor_analytics_report_price", 50)` and seeded.
+
+**Server actions (`src/actions/analytics.ts`):**
+- `getCourseBehaviorAnalytics(courseId): CourseBehaviorAnalytics` — admin (`superadmin.analytics.view`) OR instructor (`instructor.analytics.view`) who owns the course AND has purchased the report, else FORBIDDEN. Computes totalEnrolled/totalCompleted/totalActive, averageProgressPercent, averageTimeToFirstLesson (enrollment → first progress ping), averageTimeToDropOff (stalled ACTIVE enrollments), funnel-style per-lesson stats (totalStarted/totalCompleted/completionRate/avgWatchPercent/dropOffRate with the denominator cascading from the previous lesson's completions), best-attempt-per-user quiz stats (avgScore/passRate), the worst drop-off lesson, and a 30-day enrollment trend.
+- `purchaseAnalyticsReport(courseId)` — instructor session required; feature flag off → CONFLICT; ownership check; duplicate purchase → CONFLICT; price ≤ 0 → CONFLICT; balance below price → INSUFFICIENT_BALANCE; atomic `$transaction` re-checks the balance, writes the −price `ANALYTICS_REPORT` ledger entry, updates `wallet.balance`; audit log `analytics_report.purchase`; notification `analytics_report_purchased` linking `/dashboard/instructor/student-analytics/{courseId}`.
+- `getAnalyticsReportPrice()` — returns the configured price (fallback 50).
+- `hasPurchasedAnalyticsReport(courseId)` — ledger-row existence check for the current instructor.
+- `listInstructorCoursesForAnalytics()` — the instructor's courses with a `purchased` flag each, plus `reportPrice` and `featureEnabled`.
+- `listCoursesForAdminAnalytics()` — all courses `{id,title,slug,enrolledCount,instructorName}` ordered by enrolledCount desc for the admin dropdown.
+
+**Permissions:**
+- No new permission strings — reuses `superadmin.analytics.view` (free admin access, bypasses ownership + purchase checks) and `instructor.analytics.view`.
+
+**Admin UI (`src/app/[locale]/(dashboard)/dashboard/admin/student-analytics/page.tsx`):**
+- Course selector dropdown (title + enrolledCount + instructor name, auto-selects first course) + full analytics view (totals cards, per-lesson funnel table, quiz stats, drop-off highlight, enrollment trend). Client-gated via `usePermission` + `<Forbidden>`.
+
+**Instructor UI (`src/app/[locale]/(dashboard)/dashboard/instructor/student-analytics/page.tsx`):**
+- Loads `listInstructorCoursesForAnalytics`: course list distinguishing purchased (openable) vs locked courses, price card, purchase button wired to `purchaseAnalyticsReport`, per-course detail view with back navigation, and a feature-disabled screen when the flag is off.
+
+**Sidebar (`src/components/layout/sidebar.tsx`):**
+- Added `studentAnalytics` nav items: admin entry gated by `actions: ["superadmin.analytics.view"]` and instructor entry gated by `roles: ["INSTRUCTOR"]`, both with the BarChart3 icon.
+
+**Notifications (`src/lib/services/notification.ts`):**
+- Added `analytics_report_purchased` to the `NotificationType` union.
+
+**i18n (`messages/en/common.json`, `messages/ar/common.json`):**
+- Added `sidebar.studentAnalytics` ("Student Analytics" / "تحليلات الطلاب") plus the `dashboard.admin.studentAnalytics.*` and `dashboard.instructor.studentAnalytics.*` namespaces in both locales.
+
+### Files Changed
+- `prisma/schema.prisma` (ANALYTICS_REPORT enum value)
+- `prisma/seed.ts` (flag + price setting seeds)
+- `src/lib/services/feature-flags.ts` (instructor_analytics_reports)
+- `src/lib/services/notification.ts` (analytics_report_purchased type)
+- `src/actions/analytics.ts` (six new actions + shared helpers)
+- `src/app/[locale]/(dashboard)/dashboard/admin/student-analytics/page.tsx` (new)
+- `src/app/[locale]/(dashboard)/dashboard/instructor/student-analytics/page.tsx` (new)
+- `src/components/layout/sidebar.tsx` (studentAnalytics entries)
+- `messages/en/common.json`, `messages/ar/common.json`
+
+### Verification
+- `npx tsc --noEmit` exit 0.
+- Build passes (both `/dashboard/*/student-analytics` routes present).
+
+---
+
+## 2026-08-21 (Inline PDF Viewer + Richer Certificate PDFs)
+
+### Phase
+Feature: Two PDF-handling improvements — inline PDF rendering for course content and richer, better-designed certificate PDFs.
+
+### Type
+Feature + UI + PDF pipeline. No schema changes.
+
+### Part A — Inline PDF Viewer for Course Content
+
+**Storage route (`src/app/api/storage/signed/route.ts`):**
+- Added `.pdf` to `INLINE_EXTS` set. PDFs now serve with `Content-Disposition: inline` instead of `attachment`, enabling browser-native PDF rendering in iframes.
+
+**Player component (`src/components/learning/player.tsx`):**
+- New `AttachmentViewer` component renders in the main pane for `ATTACHMENT` type lessons (previously showed a generic "not previewed" placeholder).
+- PDF detection: checks if `fileUrl` contains `.pdf` (case-insensitive).
+- PDFs render in a full-height `<iframe>` with native browser PDF viewer (page navigation, zoom, search — zero dependencies).
+- Non-PDF files show a centered download prompt with file icon, name, size, description, and download button.
+- Multi-file selector bar when lesson has multiple attachments (tab-style buttons).
+- Bottom info bar with filename, size, and "Open in new tab" / "Download" link.
+
+### Part B — Richer Certificate PDFs
+
+**PDF builder (`src/lib/certificates/pdf.ts`):**
+- Extended `CertificatePdfData` interface with `syllabus?: string[]` (chapter/module titles or component course titles) and `gradeText?: string | null` (computed grade or "Completed" status).
+- New `drawSyllabusSection()` function renders a two-column numbered list with:
+  - Section label ("COURSE SYLLABUS" or "INCLUDED COURSES")
+  - Thin decorative divider
+  - Two-column layout when >6 items, single column when ≤6
+  - Numbered entries with bold序号 and truncated text with ellipsis
+  - Overflow handling: caps at 20 visible items, shows "...and N more" in italic
+- Grade displayed in green below the course/diploma title, above the "Certified by" badge.
+- Layout restructured to accommodate syllabus section between main title and detail rows, with bottom reserve space for details + footer.
+
+**Course certificate (`src/actions/certificate.ts`):**
+- Syllabus: queries `Module` → `Lesson` ordered by `sortOrder`, builds flat list of lesson titles (e.g., "1. Introduction to React\n2. JSX Fundamentals\n...").
+- Grade computation: averages quiz `gradePercent` scores (best per lesson) + peer review `PeerReview.score` averages (0–5 scale). Combined as "Quiz Average: 87% | Peer Review: 4.2/5". Falls back to "Completed" if no graded elements.
+- Both `syllabus` and `gradeText` passed to `certificatePdfBuffer`.
+
+**Diploma certificate (`src/actions/diploma-certificates.ts`):**
+- Syllabus: component course titles passed as `string[]` (was previously comma-joined in a single `details` entry, now a proper list rendered via `drawSyllabusSection`).
+- Aggregate grade: queries all quiz attempts + peer reviews across ALL component courses, computes weighted averages. Same format as course cert.
+- Details array cleaned up — removed the old `Courses` detail entry (now rendered as a proper syllabus section).
+
+### Files Changed
+- `src/app/api/storage/signed/route.ts` (PDF inline disposition)
+- `src/components/learning/player.tsx` (AttachmentViewer component + ATTACHMENT branch)
+- `src/lib/certificates/pdf.ts` (CertificatePdfData extended, drawSyllabusSection, grade display)
+- `src/actions/certificate.ts` (syllabus query, grade computation, PDF data wiring)
+- `src/actions/diploma-certificates.ts` (syllabus array, aggregate grade, PDF data wiring)
+
+---
+
+## 2026-08-21 (Admin Wallet Debit — Draw-Down Policy)
+
+### Phase
+Feature: Admin wallet adjustment now supports both credit (increase) and debit (decrease).
+
+### Type
+Feature + schema. New `ADMIN_DEBIT` ledger entry type + draw-down policy + admin UI toggle.
+
+### Key Changes
+
+**Schema:**
+- Added `ADMIN_DEBIT` to `WalletLedgerType` enum (after `ADMIN_ADJUSTMENT`). Migration `20260821000000_add_admin_debit_ledger_type`.
+
+**Draw-down policy (debit):**
+- Debits non-withdrawable (admin-granted) funds first, then withdrawable (self-funded) funds only if the debit exceeds the non-withdrawable portion. "Claw back what we gave" default.
+- Balance is capped at zero — never pushed negative. If debit exceeds balance, the operation is capped at the available balance.
+- `ADMIN_DEBIT` entries are excluded from the withdrawable pool (same as `ADMIN_ADJUSTMENT`), so debits don't affect payout eligibility.
+
+**Server action (`src/actions/wallet.ts`):**
+- New `adminDirectDebit(input: AdminDebitInput)` — validates via `adminDebitSchema`, enforces rate limit (same bucket as credit: 10/min), computes draw-down breakdown, creates `ADMIN_DEBIT` ledger entry (negative amount), audit log (`wallet.debit.admin`), and user notification (`wallet_debited`).
+- Import of `adminDebitSchema` + `AdminDebitInput` added.
+
+**Validation (`src/lib/validations/wallet.ts`):**
+- New `adminDebitSchema` — `userId` (non-empty), `amount` (positive), `reason` (non-empty, max 500).
+- Exported `AdminDebitInput` type.
+
+**Permissions (`src/lib/permissions.ts`):**
+- New `wallet.debit.admin` action — `ADMIN` + `SUPER_ADMIN` roles.
+- `ADMIN_PAGES` entry for `/dashboard/admin/direct-credit` updated to require both `wallet.credit.admin` and `wallet.debit.admin`.
+
+**Notifications (`src/lib/services/notification.ts`):**
+- New `wallet_debited` type added to `NotificationType` union.
+
+**Admin UI (`src/app/[locale]/(dashboard)/dashboard/admin/direct-credit/page.tsx`):**
+- Full rewrite: Increase/Decrease toggle (green/red styled buttons), conditional debit warning (draw-down explanation), amount input with `min="0.01"`, conditional button color (green for credit, red for debit), dual permission gate (`wallet.credit.admin` OR `wallet.debit.admin`).
+- Confirmation modal before every money-moving action — matches the confirmation-step discipline established in the bulk-credit wizard. Modal shows action type, amount, user, reason, and for debits includes the draw-down policy note.
+
+**Sidebar (`src/components/layout/sidebar.tsx`):**
+- Label updated from `directCredit` to `walletAdjustment`, actions now `["wallet.credit.admin", "wallet.debit.admin"]`.
+
+**i18n (`messages/en/common.json`, `messages/ar/common.json`):**
+- Added `walletAdjustment` key ("Wallet Adjustment" / "تعديل المحفظة").
+
+### Files Changed
+- `prisma/schema.prisma` (ADMIN_DEBIT enum value)
+- `prisma/migrations/20260821000000_add_admin_debit_ledger_type/migration.sql` (new)
+- `src/lib/services/wallet.ts` (ADMIN_DEBIT in type + array)
+- `src/lib/validations/wallet.ts` (adminDebitSchema + AdminDebitInput)
+- `src/lib/services/notification.ts` (wallet_debited type)
+- `src/lib/permissions.ts` (wallet.debit.admin action + ADMIN_PAGES update)
+- `src/actions/wallet.ts` (adminDirectDebit function + imports)
+- `src/app/[locale]/(dashboard)/dashboard/admin/direct-credit/page.tsx` (full rewrite with toggle)
+- `src/components/layout/sidebar.tsx` (label + actions update)
+- `messages/en/common.json` (walletAdjustment key)
+- `messages/ar/common.json` (walletAdjustment key)
+
+---
+
 ## 2026-08-17 (Email verification + Transport architecture fix)
 
 ### Phase

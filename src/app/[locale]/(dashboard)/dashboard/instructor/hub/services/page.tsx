@@ -11,29 +11,37 @@ import {
   BadgeDollarSign,
   Wrench,
   CheckCircle2,
+  Wallet,
 } from "lucide-react";
 import {
-  getHubServices,
-  requestHubService,
-  type HubServiceBrowseView,
-} from "@/actions/hub-assistant";
+  getHubServicesWithFormFields,
+  requestHubServiceWithFields,
+  getInstructorWalletBalance,
+  type ServiceWithFormFields,
+} from "@/actions/hub-service-form";
 import { useTranslations } from "next-intl";
 
 export default function HubServicesPage() {
   const t = useTranslations("instructorHub");
-  const [services, setServices] = useState<HubServiceBrowseView[] | null>(null);
+  const [services, setServices] = useState<ServiceWithFormFields[] | null>(null);
+  const [walletBalance, setWalletBalance] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const [selectedPartner, setSelectedPartner] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<Record<string, string>>({});
+  const [fieldValues, setFieldValues] = useState<Record<string, Record<string, string>>>({});
   const [requestingId, setRequestingId] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<Record<string, { requestNumber: string }>>({});
+  const [confirm, setConfirm] = useState<Record<string, { requestNumber: string; costCharged: number | null }>>({});
   const highlightedRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    getHubServices()
-      .then((d) => {
-        setServices(d);
+    Promise.all([
+      getHubServicesWithFormFields(),
+      getInstructorWalletBalance(),
+    ])
+      .then(([servicesData, wallet]) => {
+        setServices(servicesData);
+        setWalletBalance(wallet.balance);
         const typeId = new URLSearchParams(window.location.search).get("type");
         if (typeId) setHighlighted(typeId);
       })
@@ -46,15 +54,38 @@ export default function HubServicesPage() {
     }
   }, [highlighted, services]);
 
-  const handleRequest = async (serviceId: string, partnerId: string) => {
-    setRequestingId(serviceId);
-    const result = await requestHubService(serviceId, partnerId, message[serviceId] || undefined);
+  const handleFieldChange = (serviceId: string, fieldKey: string, value: string) => {
+    setFieldValues((prev) => ({
+      ...prev,
+      [serviceId]: { ...(prev[serviceId] ?? {}), [fieldKey]: value },
+    }));
+  };
+
+  const handleRequest = async (service: ServiceWithFormFields) => {
+    const partnerId = selectedPartner[service.id] ?? service.partners[0]?.id ?? "";
+    if (!partnerId) return;
+
+    setRequestingId(service.id);
+    setError(null);
+
+    const result = await requestHubServiceWithFields(
+      service.id,
+      partnerId,
+      message[service.id] || undefined,
+      fieldValues[service.id] || undefined,
+    );
+
     setRequestingId(null);
     if (result.ok) {
       setConfirm((prev) => ({
         ...prev,
-        [serviceId]: { requestNumber: result.requestNumber },
+        [service.id]: { requestNumber: result.requestNumber, costCharged: result.costCharged },
       }));
+      if (result.costCharged) {
+        setWalletBalance((b) => b - result.costCharged!);
+      }
+    } else {
+      setError(result.error);
     }
   };
 
@@ -63,7 +94,8 @@ export default function HubServicesPage() {
       <div className="p-6 max-w-4xl mx-auto">
         <div className="flex items-center gap-2 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
           <AlertCircle className="w-5 h-5" />
-          {error}
+          <span className="flex-1">{error}</span>
+          <button onClick={() => setError(null)} className="underline text-xs">Dismiss</button>
         </div>
       </div>
     );
@@ -79,7 +111,7 @@ export default function HubServicesPage() {
         {t("backToHub")}
       </Link>
 
-      <div className="flex items-center justify-between mb-6 gap-3">
+      <div className="flex items-center justify-between mb-6 gap-3 flex-wrap">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-full bg-hot/10 flex items-center justify-center">
             <Puzzle className="w-5 h-5 text-hot" />
@@ -89,13 +121,19 @@ export default function HubServicesPage() {
             <p className="text-sm text-text-muted">{t("services.subtitle")}</p>
           </div>
         </div>
-        <Link
-          href="/dashboard/instructor/hub/requests"
-          className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:text-primary-light transition-colors shrink-0"
-        >
-          <CheckCircle2 className="w-4 h-4" />
-          {t("services.viewMyRequests")}
-        </Link>
+        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-surface border border-border rounded-lg text-sm">
+            <Wallet className="w-4 h-4 text-primary" />
+            <span className="font-medium text-text">{walletBalance.toLocaleString()} EGP</span>
+          </div>
+          <Link
+            href="/dashboard/instructor/hub/requests"
+            className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:text-primary-light transition-colors shrink-0"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            {t("services.viewMyRequests")}
+          </Link>
+        </div>
       </div>
 
       {!services && (
@@ -112,8 +150,10 @@ export default function HubServicesPage() {
         {services?.map((service) => {
           const isHighlighted = highlighted === service.id;
           const selectedId = selectedPartner[service.id] ?? service.partners[0]?.id ?? "";
-          const selectedPartnerObj = service.partners.find((p) => p.id === selectedId);
           const isRequested = confirm[service.id];
+          const hasCost = service.cost != null && service.cost > 0;
+          const insufficientBalance = hasCost && walletBalance < service.cost!;
+
           return (
             <div
               key={service.id}
@@ -137,7 +177,13 @@ export default function HubServicesPage() {
               </div>
 
               <div className="flex flex-wrap gap-2 mb-4">
-                {service.pricingInfo && (
+                {hasCost && (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-text bg-primary/10 border border-primary/20 rounded-full px-2.5 py-1">
+                    <BadgeDollarSign className="w-3.5 h-3.5 text-primary" />
+                    {service.cost} EGP
+                  </span>
+                )}
+                {service.pricingInfo && !hasCost && (
                   <span className="inline-flex items-center gap-1 text-xs font-medium text-text bg-surface-muted border border-border rounded-full px-2.5 py-1">
                     <BadgeDollarSign className="w-3.5 h-3.5 text-primary" />
                     {service.pricingInfo}
@@ -174,17 +220,53 @@ export default function HubServicesPage() {
                           }`}
                         >
                           <span className="block text-sm font-medium text-text">{partner.name}</span>
-                          <span className="block text-xs text-text-muted mt-0.5">
-                            {partner.averageTurnaroundDays
-                              ? `${t("services.turnaroundDays", { count: partner.averageTurnaroundDays })}`
-                              : ""}
-                            {partner.slaText ? ` — ${partner.slaText}` : ""}
-                          </span>
                         </button>
                       );
                     })}
                   </div>
                 </>
+              )}
+
+              {/* Dynamic Form Fields */}
+              {!isRequested && service.formFields.length > 0 && (
+                <div className="space-y-3 mb-3">
+                  {service.formFields.map((field) => (
+                    <div key={field.id}>
+                      <label className="block text-xs font-medium text-text-muted mb-1">
+                        {field.label}
+                        {field.required && <span className="text-red-500 ml-0.5">*</span>}
+                      </label>
+                      {field.fieldType === "SELECT" ? (
+                        <select
+                          value={fieldValues[service.id]?.[field.fieldKey] ?? ""}
+                          onChange={(e) => handleFieldChange(service.id, field.fieldKey, e.target.value)}
+                          className="w-full px-3 py-2 text-sm bg-surface-alt border border-border rounded-lg outline-none focus:border-primary"
+                        >
+                          <option value="">{field.placeholder || "Select..."}</option>
+                          {field.options.map((opt) => (
+                            <option key={opt} value={opt}>{opt}</option>
+                          ))}
+                        </select>
+                      ) : field.fieldType === "TEXTAREA" ? (
+                        <textarea
+                          value={fieldValues[service.id]?.[field.fieldKey] ?? ""}
+                          onChange={(e) => handleFieldChange(service.id, field.fieldKey, e.target.value)}
+                          placeholder={field.placeholder ?? ""}
+                          rows={3}
+                          className="w-full px-3 py-2 text-sm bg-surface-alt border border-border rounded-lg outline-none focus:border-primary resize-none"
+                        />
+                      ) : (
+                        <input
+                          type={field.fieldType === "NUMBER" ? "number" : field.fieldType === "EMAIL" ? "email" : field.fieldType === "PHONE" ? "tel" : "text"}
+                          value={fieldValues[service.id]?.[field.fieldKey] ?? ""}
+                          onChange={(e) => handleFieldChange(service.id, field.fieldKey, e.target.value)}
+                          placeholder={field.placeholder ?? ""}
+                          className="w-full px-3 py-2 text-sm bg-surface-alt border border-border rounded-lg outline-none focus:border-primary"
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
               )}
 
               {!isRequested && service.partners.length > 0 && (
@@ -203,23 +285,40 @@ export default function HubServicesPage() {
                     <CheckCircle2 className="w-4 h-4 text-accent shrink-0" />
                     {t("services.requestNote", { requestNumber: isRequested.requestNumber })}
                   </div>
+                  {isRequested.costCharged && (
+                    <p className="text-xs text-text-muted">
+                      {isRequested.costCharged} EGP deducted from your wallet.
+                    </p>
+                  )}
                   <p className="text-xs text-text-muted">{t("services.requestUnderReview")}</p>
                 </div>
               ) : (
-                <button
-                  onClick={() => void handleRequest(service.id, selectedId)}
-                  disabled={requestingId === service.id || service.partners.length === 0 || !selectedId}
-                  className="w-full px-4 py-2 text-sm font-medium bg-hot text-white rounded-lg hover:bg-hot/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                >
-                  {requestingId === service.id ? (
-                    <span className="inline-flex items-center gap-2">
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      {t("services.requesting")}
-                    </span>
-                  ) : (
-                    t("services.request")
+                <>
+                  {insufficientBalance && (
+                    <p className="text-xs text-red-600 mb-2">
+                      Insufficient wallet balance. You need {service.cost} EGP but have {walletBalance.toLocaleString()} EGP.
+                    </p>
                   )}
-                </button>
+                  <button
+                    onClick={() => void handleRequest(service)}
+                    disabled={
+                      requestingId === service.id ||
+                      service.partners.length === 0 ||
+                      !selectedId ||
+                      insufficientBalance
+                    }
+                    className="w-full px-4 py-2 text-sm font-medium bg-hot text-white rounded-lg hover:bg-hot/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  >
+                    {requestingId === service.id ? (
+                      <span className="inline-flex items-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        {t("services.requesting")}
+                      </span>
+                    ) : (
+                      hasCost ? `Request & Pay ${service.cost} EGP` : t("services.request")
+                    )}
+                  </button>
+                </>
               )}
             </div>
           );

@@ -19,9 +19,11 @@ import {
   approveTopUpSchema,
   rejectTopUpSchema,
   adminCreditSchema,
+  adminDebitSchema,
   bulkAdminCreditSchema,
   type TopUpRequestInput,
   type AdminCreditInput,
+  type AdminDebitInput,
   type BulkAdminCreditInput,
 } from "@/lib/validations/wallet";
 import type { Prisma } from "@prisma/client";
@@ -245,6 +247,84 @@ export async function adminDirectCredit(input: AdminCreditInput) {
       ledgerEntryId: ledgerEntry.id,
       isSelfFund: parsed.userId === adminUserId,
     },
+  });
+
+  return ledgerEntry;
+}
+
+// ─── Admin: Direct Wallet Debit ────────────────────────
+
+export async function adminDirectDebit(input: AdminDebitInput) {
+  const { userId: adminUserId } = await requireAdminSession();
+  const parsed = adminDebitSchema.parse(input);
+
+  const { allowed } = await checkRateLimit(`adminDebit:${adminUserId}`, RATE_LIMITS.ADMIN_CREDIT);
+  if (!allowed) throw new Error("RATE_LIMITED: Too many debit operations. Please wait.");
+
+  // Find the target user's wallet
+  const wallet = await db.wallet.findUnique({ where: { userId: parsed.userId } });
+  if (!wallet) throw new Error("NOT_FOUND: Wallet not found for target user");
+
+  const currentBalance = Number(wallet.balance);
+  if (currentBalance <= 0) {
+    throw new Error("INSUFFICIENT_BALANCE: User wallet has no balance to debit.");
+  }
+
+  // Draw-down policy: debit non-withdrawable (admin-granted) funds first,
+  // then fall through to withdrawable (self-funded) only if the debit exceeds
+  // the non-withdrawable portion.
+  const pools = await getWithdrawablePoolSums([wallet.id]);
+  const selfFunded = pools.get(wallet.id) ?? 0;
+  const nonWithdrawable = Math.max(0, currentBalance - selfFunded);
+
+  // Cap at user's current balance — never push negative
+  const debitAmount = Math.min(parsed.amount, currentBalance);
+  const fromNonWithdrawable = Math.min(debitAmount, nonWithdrawable);
+  const fromWithdrawable = debitAmount - fromNonWithdrawable;
+
+  if (debitAmount < parsed.amount) {
+    throw new Error(
+      `CAPPED: Requested ${parsed.amount} EGP but user only has ${currentBalance} EGP. Debited ${debitAmount} EGP.`
+    );
+  }
+
+  const drawDownNote = fromWithdrawable > 0
+    ? ` (${fromNonWithdrawable} non-withdrawable + ${fromWithdrawable} self-funded)`
+    : "";
+
+  // Debit wallet via transactional service (ADMIN_DEBIT is a negative amount)
+  const ledgerEntry = await createWalletEntry({
+    walletId: wallet.id,
+    amount: -debitAmount,
+    type: "ADMIN_DEBIT",
+    description: `Admin direct debit: ${parsed.reason}${drawDownNote}`,
+    createdByUserId: adminUserId,
+    reason: parsed.reason,
+  });
+
+  // Audit log
+  await createAuditLog({
+    actorUserId: adminUserId,
+    action: "wallet.debit.admin",
+    targetType: "Wallet",
+    targetId: wallet.id,
+    details: {
+      targetUserId: parsed.userId,
+      amount: debitAmount,
+      reason: parsed.reason,
+      ledgerEntryId: ledgerEntry.id,
+      drawDownNonWithdrawable: fromNonWithdrawable,
+      drawDownWithdrawable: fromWithdrawable,
+    },
+  });
+
+  // Notify the target user
+  await createNotification({
+    userId: parsed.userId,
+    type: "wallet_debited",
+    title: "Wallet Debited",
+    body: `Your wallet has been debited by ${debitAmount.toLocaleString()} EGP. Reason: ${parsed.reason}. Your new balance is ${Number(ledgerEntry.balanceAfter).toLocaleString()} EGP.`,
+    link: "/dashboard/wallet",
   });
 
   return ledgerEntry;

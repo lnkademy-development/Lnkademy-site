@@ -16,6 +16,12 @@ export const adminCreditSchema = z.object({
   message: "Amount cannot be zero",
 });
 
+export const adminDebitSchema = z.object({
+  userId: z.string().min(1),
+  amount: z.number().positive("Debit amount must be positive"),
+  reason: z.string().min(1, "Reason is required").max(500),
+});
+
 export const bulkRecipientSchema = z
   .object({
     userId: z.string().min(1),
@@ -104,6 +110,7 @@ export const issueCertificateSchema = z.object({
 
 export type TopUpRequestInput = z.infer<typeof topUpRequestSchema>;
 export type AdminCreditInput = z.infer<typeof adminCreditSchema>;
+export type AdminDebitInput = z.infer<typeof adminDebitSchema>;
 export type BulkAdminCreditInput = z.infer<typeof bulkAdminCreditSchema>;
 export type EnrollCourseInput = z.infer<typeof enrollCourseSchema>;
 export type RequestPayoutInput = z.infer<typeof requestPayoutSchema>;

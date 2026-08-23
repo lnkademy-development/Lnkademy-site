@@ -50,6 +50,8 @@ import {
   Newspaper,
   Building2,
   HelpCircle,
+  MapPin,
+  MessageSquare,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -74,6 +76,7 @@ interface NavGroup {
 const STUDENT_NAV: NavItem[] = [
   { labelKey: "dashboard", href: "/dashboard", icon: LayoutDashboard },
   { labelKey: "myCourses", href: "/dashboard/enrollments", icon: BookOpen },
+  { labelKey: "myDiplomas", href: "/dashboard/diplomas", icon: Layers },
   { labelKey: "notifications", href: "/dashboard/notifications", icon: Bell },
   { labelKey: "howToUse", href: "/dashboard/help", icon: HelpCircle },
 ];
@@ -101,7 +104,7 @@ const INSTRUCTOR_NAV: NavItem[] = [
   { labelKey: "programCertificates", href: "/dashboard/instructor/certificates", icon: Award, roles: ["INSTRUCTOR"] },
   { labelKey: "myCourses", href: "/dashboard/instructor/courses", icon: BookOpen, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
   { labelKey: "myDiplomas", href: "/dashboard/instructor/diplomas", icon: Layers, roles: ["INSTRUCTOR"] },
-  { labelKey: "analytics", href: "/dashboard/instructor/analytics", icon: BarChart3, roles: ["INSTRUCTOR"] },
+  { labelKey: "coursesGeneralAnalytics", href: "/dashboard/instructor/analytics", icon: BarChart3, roles: ["INSTRUCTOR"] },
   { labelKey: "earnings", href: "/dashboard/instructor/earnings", icon: DollarSign, roles: ["INSTRUCTOR"] },
   { labelKey: "howToUse", href: "/dashboard/help", icon: HelpCircle, roles: ["INSTRUCTOR"] },
 ];
@@ -111,6 +114,7 @@ const INSTRUCTOR_GROUPS: NavGroup[] = [
     labelKey: "groups.hub",
     items: [
       { labelKey: "partnerServices", href: "/dashboard/instructor/hub/services", icon: Puzzle, roles: ["INSTRUCTOR"] },
+      { labelKey: "nearbyPlaces", href: "/dashboard/instructor/hub/nearby-places", icon: MapPin, roles: ["INSTRUCTOR"] },
       { labelKey: "resourceLibrary", href: "/dashboard/instructor/hub/resources", icon: Library, roles: ["INSTRUCTOR"] },
       { labelKey: "myServiceRequests", href: "/dashboard/instructor/hub/requests", icon: Inbox, roles: ["INSTRUCTOR"] },
     ],
@@ -123,6 +127,7 @@ const INSTRUCTOR_GROUPS: NavGroup[] = [
       { labelKey: "promoCodes", href: "/dashboard/instructor/promo-codes", icon: Tag, roles: ["INSTRUCTOR"] },
       { labelKey: "referral", href: "/dashboard/instructor/referral", icon: Share2, roles: ["INSTRUCTOR"] },
       { labelKey: "advertising", href: "/dashboard/instructor/advertising", icon: Megaphone, roles: ["INSTRUCTOR"] },
+      { labelKey: "studentAnalytics", href: "/dashboard/instructor/student-analytics", icon: BarChart3, roles: ["INSTRUCTOR"] },
       { labelKey: "customizeProfile", href: "/dashboard/instructor/profile-customize", icon: Palette, roles: ["INSTRUCTOR"] },
     ],
   },
@@ -180,7 +185,7 @@ const ADMIN_GROUPS: NavGroup[] = [
       { labelKey: "payouts", href: "/dashboard/admin/payouts", icon: DollarSign, actions: ["payout.approve"] },
       { labelKey: "commission", href: "/dashboard/admin/commission", icon: Percent, actions: ["commission.manage"] },
       { labelKey: "financialPolicy", href: "/dashboard/admin/financial-policy", icon: DollarSign, actions: ["admin.audit.view"] },
-      { labelKey: "directCredit", href: "/dashboard/admin/direct-credit", icon: Wallet, actions: ["wallet.credit.admin"] },
+      { labelKey: "walletAdjustment", href: "/dashboard/admin/direct-credit", icon: Wallet, actions: ["wallet.credit.admin", "wallet.debit.admin"] },
       { labelKey: "bulkCredit", href: "/dashboard/admin/bulk-credit", icon: Wallet, actions: ["wallet.credit.admin"] },
       { labelKey: "paymentMethods", href: "/dashboard/admin/payment-methods", icon: CreditCard, actions: ["admin.settings.edit"] },
       { labelKey: "sponsoredPricing", href: "/dashboard/admin/sponsored-pricing", icon: Megaphone, actions: ["admin.sponsored.edit"] },
@@ -222,12 +227,18 @@ const ADMIN_GROUPS: NavGroup[] = [
       { labelKey: "partnerServices", href: "/dashboard/admin/partner-services", icon: Puzzle, actions: ["instructor.hub.manage"] },
       { labelKey: "serviceTypes", href: "/dashboard/admin/service-types", icon: Tags, actions: ["instructor.hub.manage"] },
       { labelKey: "serviceRequests", href: "/dashboard/admin/service-requests", icon: Inbox, actions: ["instructor.hub.manage"] },
+      { labelKey: "recordingPlaces", href: "/dashboard/admin/recording-places", icon: MapPin, actions: ["instructor.hub.manage"] },
       { labelKey: "resourceLibrary", href: "/dashboard/admin/resource-library", icon: Library, actions: ["instructor.hub.manage"] },
     ],
   },
   {
     labelKey: "groups.system",
     items: [
+      { labelKey: "sendNotification", href: "/dashboard/admin/send-notification", icon: Bell, actions: ["notification.send.admin"] },
+      { labelKey: "announcements", href: "/dashboard/admin/announcements", icon: Megaphone, actions: ["announcement.manage"] },
+      { labelKey: "announcementBar", href: "/dashboard/admin/announcement-bar", icon: Megaphone, actions: ["announcement.manage"] },
+      { labelKey: "studentAnalytics", href: "/dashboard/admin/student-analytics", icon: BarChart3, actions: ["superadmin.analytics.view"] },
+      { labelKey: "supportRequests", href: "/dashboard/admin/support-requests", icon: MessageSquare, actions: ["admin.sitePages.manage"] },
       { labelKey: "auditLog", href: "/dashboard/admin/audit-log", icon: Eye, actions: ["admin.audit.view"] },
       { labelKey: "settings", href: "/dashboard/admin/settings", icon: Settings, actions: ["admin.audit.view"] },
       { labelKey: "featureFlags", href: "/dashboard/admin/feature-flags", icon: ToggleLeft, actions: ["featureflag.manage"] },

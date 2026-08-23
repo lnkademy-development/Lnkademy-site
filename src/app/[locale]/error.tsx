@@ -53,7 +53,7 @@ export default function GlobalError({
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 border border-border rounded-lg text-sm font-medium text-text-muted hover:text-text hover:border-primary/30 transition-colors"
           >
             <Home className="w-4 h-4" />
-            Go Home
+            {t("goHome")}
           </Link>
         </div>
       </div>

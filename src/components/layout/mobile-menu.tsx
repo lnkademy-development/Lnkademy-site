@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
+import Image from "next/image";
 import {
   X,
   Compass,
@@ -140,9 +141,15 @@ export function MobileMenu({
       >
         {/* Header */}
         <div className="flex items-center justify-between px-4 h-14 border-b border-border">
-          <Link href="/" onClick={onClose} className="flex items-center gap-1.5">
+          <Link href="/" onClick={onClose} className="flex items-center gap-2">
+            <Image
+              src="/lnkademy-logo.png"
+              alt="LNKADEMY"
+              width={28}
+              height={28}
+              className="rounded-lg"
+            />
             <span className="text-lg font-bold text-primary">LNKADEMY</span>
-            <span className="w-1.5 h-1.5 rounded-full bg-accent" />
           </Link>
           <button
             ref={closeButtonRef}

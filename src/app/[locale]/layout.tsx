@@ -3,6 +3,7 @@ import { getMessages, getTranslations } from "next-intl/server";
 import { routing } from "@/i18n/routing";
 import { HeaderClient } from "@/components/layout/header-client";
 import { Footer } from "@/components/layout/footer";
+import { AnnouncementsLayer } from "@/components/layout/announcements-layer";
 import { inter, plusJakartaSans, tajawal } from "@/lib/fonts";
 import "../../app/globals.css";
 
@@ -28,6 +29,7 @@ export default async function LocaleLayout({
     >
       <body className="antialiased flex flex-col min-h-screen">
         <NextIntlClientProvider messages={messages}>
+          <AnnouncementsLayer />
           <HeaderClient />
           <main className="flex-1">{children}</main>
           <Footer />

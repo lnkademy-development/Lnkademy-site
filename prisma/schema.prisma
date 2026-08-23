@@ -78,6 +78,7 @@ enum WalletLedgerType {
   ENROLLMENT_PURCHASE
   ENROLLMENT_REFUND
   ADMIN_ADJUSTMENT
+  ADMIN_DEBIT
   INSTRUCTOR_EARNING
   PAYOUT
   SPONSORED_PLACEMENT
@@ -85,6 +86,9 @@ enum WalletLedgerType {
   ADVERTISING
   AFFILIATE_COMMISSION
   PLATFORM_COMMISSION
+  HUB_SERVICE
+  ANALYTICS_REPORT
+  ANALYTICS_DEEP_ANALYSIS
 }
 
 enum PaymentMethod {
@@ -339,6 +343,13 @@ enum StudyReminderState {
   COMPLETED
 }
 
+enum AnalyticsRequestStatus {
+  PENDING
+  IN_PROGRESS
+  DELIVERED
+  CANCELLED
+}
+
 // ─── CORE IDENTITY ──────────────────────────────────────
 
 model User {
@@ -381,6 +392,7 @@ model User {
   footerConfigsUpdated         SiteFooterConfig[]
   platformUpdated              PlatformSetting[]
   featureFlagsUpdated          FeatureFlag[]
+  announcementsCreated         SiteAnnouncement[]
   courseCategories             Category[]                @relation("CategoryCreator")
   promoCodesCreated            PromoCode[]
   discussionMessages           DiscussionMessage[]
@@ -429,6 +441,13 @@ model User {
   paymentMethodsUpdated        PaymentMethodConfig[]
   blogArticles                 BlogArticle[]             @relation("BlogAuthor")
   blogArticlesUpdated          BlogArticle[]             @relation("BlogUpdater")
+  serviceRequestNotes          ServiceRequestAdminNote[] @relation("ServiceRequestNoteAuthor")
+  recordingPlaceContacts       RecordingPlaceContact[]   @relation("RecordingPlaceContactUser")
+  recordingPlaceFeedback       RecordingPlaceFeedback[]   @relation("RecordingPlaceFeedbackUser")
+  analyticsRequests            AnalyticsRequest[]         @relation("AnalyticsRequestInstructor")
+  analyticsAccess              AnalyticsAccess[]          @relation("AnalyticsAccessUser")
+  analyticsAccessGranted       AnalyticsAccess[]          @relation("AnalyticsAccessGrantor")
+  supportRequests              SupportRequest[]           @relation("SupportRequestUser")
 }
 
 model Session {
@@ -582,6 +601,7 @@ model Course {
   studyReminders       StudyReminder[]
   courseNotes          CourseNote[]
   diplomaCourses       DiplomaCourse[]
+  analyticsAccessEntries AnalyticsAccess[]
 
   @@index([slug])
   @@index([instructorId])
@@ -744,6 +764,7 @@ model WalletLedgerEntry {
   sponsoredPlacements   SponsoredPlacement[]
   instructorSettlements CommissionSettlement[] @relation("SettlementInstructorEntry")
   platformSettlements   CommissionSettlement[] @relation("SettlementPlatformEntry")
+  analyticsRequest      AnalyticsRequest?
 
   @@index([walletId])
   @@index([walletId, createdAt])
@@ -1655,6 +1676,50 @@ model FeatureFlag {
   @@index([enabled])
 }
 
+// ─── ANALYTICS REQUESTS ──────────────────────────────────
+
+model AnalyticsRequest {
+  id                String                  @id @default(cuid())
+  instructorId      String
+  instructor        User                    @relation("AnalyticsRequestInstructor", fields: [instructorId], references: [id], onDelete: Cascade)
+  courseIds         Json                    // [{ id, title, type: "COURSE"|"DIPLOMA" }]
+  message           String
+  totalPrice        Decimal                 @db.Decimal(10, 2)
+  currency          String                  @default("EGP")
+  walletDebitEntryId String?    @unique
+  walletDebitEntry  WalletLedgerEntry?      @relation(fields: [walletDebitEntryId], references: [id], onDelete: SetNull)
+  status            AnalyticsRequestStatus  @default(PENDING)
+  reportFileUrl     String?
+  reportFileName    String?
+  reviewedByUserId  String?
+  deliveredAt       DateTime?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  accessGrants      AnalyticsAccess[]
+
+  @@index([instructorId])
+  @@index([status])
+}
+
+model AnalyticsAccess {
+  id                 String           @id @default(cuid())
+  instructorId       String
+  instructor         User             @relation("AnalyticsAccessUser", fields: [instructorId], references: [id], onDelete: Cascade)
+  courseId           String
+  course             Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  source             String           @default("REQUEST") // "REQUEST" | "ADMIN_GRANT"
+  grantedByUserId    String?
+  grantedBy          User?            @relation("AnalyticsAccessGrantor", fields: [grantedByUserId], references: [id], onDelete: SetNull)
+  analyticsRequestId String?
+  analyticsRequest   AnalyticsRequest? @relation(fields: [analyticsRequestId], references: [id], onDelete: SetNull)
+  createdAt          DateTime         @default(now())
+
+  @@unique([instructorId, courseId])
+  @@index([instructorId])
+  @@index([courseId])
+}
+
 // ─── COURSE REVIEWS ─────────────────────────────────────
 
 model CourseReview {
@@ -2021,12 +2086,14 @@ model ServiceType {
   name         String
   description  String?
   pricingInfo  String?
+  cost         Decimal? @db.Decimal(10, 2)
   deliveryNote String?
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
 
   offers          PartnerServiceOffer[]
   serviceRequests ServiceRequest[]
+  formFields      ServiceTypeFormField[]
 
   @@index([isActive])
 }
@@ -2068,10 +2135,14 @@ model ServiceRequest {
   handledById         String?
   handledBy           User?                  @relation("ServiceRequestHandler", fields: [handledById], references: [id], onDelete: SetNull)
   handledAt           DateTime?
+  costCharged         Decimal?               @db.Decimal(10, 2)
+  walletLedgerEntryId String?
   createdAt           DateTime               @default(now())
   updatedAt           DateTime               @updatedAt
 
-  changeLog ServiceRequestChangeLog[]
+  changeLog   ServiceRequestChangeLog[]
+  fieldValues ServiceRequestFieldValue[]
+  adminNotes  ServiceRequestAdminNote[]
 
   @@index([userId])
   @@index([partnerId])
@@ -2139,4 +2210,167 @@ model ResourceProgramLink {
   @@unique([programId, itemId])
   @@index([programId])
   @@index([itemId])
+}
+
+// ─── SERVICE REQUEST FORM FIELDS ────────────────────────
+
+model ServiceTypeFormField {
+  id            String      @id @default(cuid())
+  serviceTypeId String
+  serviceType   ServiceType @relation(fields: [serviceTypeId], references: [id], onDelete: Cascade)
+  label         String
+  fieldKey      String
+  fieldType     ServiceFormFieldType @default(TEXT)
+  placeholder   String?
+  options       String[]
+  required      Boolean     @default(false)
+  sortOrder     Int         @default(0)
+  isActive      Boolean     @default(true)
+  createdAt     DateTime    @default(now())
+
+  fieldValues ServiceRequestFieldValue[]
+
+  @@index([serviceTypeId])
+  @@index([isActive])
+}
+
+enum ServiceFormFieldType {
+  TEXT
+  TEXTAREA
+  SELECT
+  NUMBER
+  EMAIL
+  PHONE
+}
+
+model ServiceRequestFieldValue {
+  id              String              @id @default(cuid())
+  serviceRequestId String
+  serviceRequest  ServiceRequest      @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  formFieldId     String
+  formField       ServiceTypeFormField @relation(fields: [formFieldId], references: [id], onDelete: Restrict)
+  value           String
+  createdAt       DateTime            @default(now())
+
+  @@unique([serviceRequestId, formFieldId])
+  @@index([serviceRequestId])
+  @@index([formFieldId])
+}
+
+model ServiceRequestAdminNote {
+  id              String        @id @default(cuid())
+  serviceRequestId String
+  serviceRequest  ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  note            String
+  authorId        String?
+  author          User?         @relation("ServiceRequestNoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt       DateTime      @default(now())
+
+  @@index([serviceRequestId])
+}
+
+// ─── RECORDING PLACES ───────────────────────────────────
+
+model RecordingPlace {
+  id              String   @id @default(cuid())
+  name            String
+  address         String
+  phone           String?
+  whatsapp        String?
+  email           String?
+  latitude        Float?
+  longitude       Float?
+  facilities      String?
+  partnershipOffer String?
+  discountPercent Decimal? @db.Decimal(5, 2)
+  isActive        Boolean  @default(true)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  contacts RecordingPlaceContact[]
+  feedback RecordingPlaceFeedback[]
+
+  @@index([isActive])
+  @@index([sortOrder])
+}
+
+model RecordingPlaceContact {
+  id              String        @id @default(cuid())
+  recordingPlaceId String
+  recordingPlace  RecordingPlace @relation(fields: [recordingPlaceId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User           @relation("RecordingPlaceContactUser", fields: [userId], references: [id], onDelete: Cascade)
+  createdAt       DateTime       @default(now())
+
+  @@unique([recordingPlaceId, userId])
+  @@index([recordingPlaceId])
+  @@index([userId])
+}
+
+model RecordingPlaceFeedback {
+  id              String        @id @default(cuid())
+  recordingPlaceId String
+  recordingPlace  RecordingPlace @relation(fields: [recordingPlaceId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User           @relation("RecordingPlaceFeedbackUser", fields: [userId], references: [id], onDelete: Cascade)
+  rating          Int
+  comment         String?
+  createdAt       DateTime       @default(now())
+
+  @@unique([recordingPlaceId, userId])
+  @@index([recordingPlaceId])
+  @@index([userId])
+}
+
+// ─── SITE ANNOUNCEMENTS (popup / modal) ──────────────────
+
+model SiteAnnouncement {
+  id              String   @id @default(cuid())
+  title           String
+  body            String
+  buttonLabel     String?
+  buttonLink      String?
+  startsAt        DateTime
+  endsAt          DateTime
+  audienceType    String   @default("all_users") // all_users | role | specific_users
+  audienceRoles   Json?                          // ["STUDENT","INSTRUCTOR"] when audienceType = role
+  audienceUserIds Json?                          // ["cuid1","cuid2"] when audienceType = specific_users
+  enabled         Boolean  @default(true)
+  createdByUserId String
+  createdBy       User     @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([enabled])
+  @@index([startsAt, endsAt])
+}
+
+// ─── SUPPORT REQUESTS ───────────────────────────────────
+
+enum SupportRequestStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+model SupportRequest {
+  id              String                @id @default(cuid())
+  userId          String?
+  user            User?                 @relation("SupportRequestUser", fields: [userId], references: [id], onDelete: SetNull)
+  category        String                // "payment" | "course_content" | "technical_bug" | "account" | "other"
+  description     String
+  attachmentUrl   String?
+  attachmentName  String?
+  pageContext     String?               // URL the user was on when they submitted
+  status          SupportRequestStatus  @default(OPEN)
+  adminNotes      String?
+  resolvedById    String?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@index([status])
+  @@index([category])
+  @@index([userId])
+  @@index([createdAt])
 }

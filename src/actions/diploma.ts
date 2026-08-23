@@ -28,6 +28,7 @@ import {
   type CreateDiplomaInput,
   type UpdateDiplomaInput,
 } from "@/lib/validations/diploma";
+import { computeEnrollmentProgress } from "@/actions/enrollment";
 import type { DiplomaPricingPolicy, DiplomaStatus, Prisma } from "@prisma/client";
 
 // ─── Session Helpers ───────────────────────────────────
@@ -523,6 +524,102 @@ export async function getMyDiplomaEnrollments() {
   });
 }
 
+export async function getMyDiplomaEnrollmentsWithCourses() {
+  const { userId } = await requireStudentSession();
+
+  const diplomaEnrollments = await db.enrollment.findMany({
+    where: { userId, diplomaId: { not: null } },
+    distinct: ["diplomaId"],
+    include: {
+      diploma: {
+        select: {
+          id: true,
+          slug: true,
+          title: true,
+          coverImageUrl: true,
+          description: true,
+          courses: {
+            select: {
+              courseId: true,
+              sortOrder: true,
+              course: {
+                select: {
+                  id: true,
+                  title: true,
+                  slug: true,
+                  thumbnailUrl: true,
+                },
+              },
+            },
+            orderBy: { sortOrder: "asc" },
+          },
+        },
+      },
+    },
+    orderBy: { enrolledAt: "desc" },
+  });
+
+  const result = await Promise.all(
+    diplomaEnrollments.map(async (enrollment) => {
+      const diploma = enrollment.diploma;
+      if (!diploma) return null;
+
+      const courseIds = diploma.courses.map((dc) => dc.courseId);
+      const [courseEnrollments, progressMap] = await Promise.all([
+        db.enrollment.findMany({
+          where: { userId, courseId: { in: courseIds } },
+          select: {
+            courseId: true,
+            status: true,
+          },
+        }),
+        computeEnrollmentProgress(userId, courseIds),
+      ]);
+
+      const enrollmentMap = new Map(
+        courseEnrollments.map((ce) => [ce.courseId, ce]),
+      );
+
+      const courses = diploma.courses.map((dc) => {
+        const ce = enrollmentMap.get(dc.courseId);
+        return {
+          ...dc.course,
+          sortOrder: dc.sortOrder,
+          enrolled: !!ce,
+          status: ce?.status ?? null,
+          progressPercent: progressMap.get(dc.courseId) ?? 0,
+        };
+      });
+
+      const completedCount = courses.filter(
+        (c) => c.status === "COMPLETED",
+      ).length;
+
+      const averageProgress = courses.length > 0
+        ? Math.round(courses.reduce((sum, c) => sum + c.progressPercent, 0) / courses.length)
+        : 0;
+
+      return {
+        id: enrollment.id,
+        enrolledAt: enrollment.enrolledAt,
+        diploma: {
+          id: diploma.id,
+          slug: diploma.slug,
+          title: diploma.title,
+          coverImageUrl: diploma.coverImageUrl,
+          description: diploma.description,
+          totalCourses: courses.length,
+          completedCourses: completedCount,
+          averageProgress,
+          courses,
+        },
+      };
+    }),
+  );
+
+  return result.filter(Boolean);
+}
+
 export async function isEnrolledInDiploma(diplomaId: string): Promise<boolean> {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) return false;
@@ -915,6 +1012,24 @@ export async function purchaseDiploma(input: { diplomaId: string; promoCode?: st
           ...(referringInstructorId ? { referredByUserId: referringInstructorId } : {}),
         })),
       });
+
+      for (const c of toEnroll) {
+        await tx.course.update({
+          where: { id: c.id },
+          data: { enrolledCount: { increment: 1 } },
+        });
+        const courseInstructor = await db.course.findUnique({
+          where: { id: c.id },
+          select: { instructorId: true },
+        });
+        if (courseInstructor) {
+          await tx.instructorProfile.update({
+            where: { userId: courseInstructor.instructorId },
+            data: { totalStudents: { increment: 1 } },
+          });
+        }
+      }
+
       return { enrollments };
     });
 
@@ -1003,6 +1118,23 @@ export async function purchaseDiploma(input: { diplomaId: string; promoCode?: st
         ...(referringInstructorId ? { referredByUserId: referringInstructorId } : {}),
       })),
     });
+
+    for (const c of toEnroll) {
+      await tx.course.update({
+        where: { id: c.id },
+        data: { enrolledCount: { increment: 1 } },
+      });
+      const courseInstructor = await db.course.findUnique({
+        where: { id: c.id },
+        select: { instructorId: true },
+      });
+      if (courseInstructor) {
+        await tx.instructorProfile.update({
+          where: { userId: courseInstructor.instructorId },
+          data: { totalStudents: { increment: 1 } },
+        });
+      }
+    }
 
     // ─── Atomic settlement against the primary (first) enrollment ───
     const instructorWallet = await tx.wallet.findUnique({

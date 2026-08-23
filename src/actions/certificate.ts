@@ -10,6 +10,7 @@ import { issueCertificateSchema } from "@/lib/validations/wallet";
 import { tryIssueDiplomaCertificate } from "@/actions/diploma-certificates";
 import { storage } from "@/lib/storage";
 import { certificatePdfBuffer } from "@/lib/certificates/pdf";
+import type { CertificatePdfData } from "@/lib/certificates/pdf";
 import {
   resolveCertificateTemplate,
   certificateVerifyUrl,
@@ -155,6 +156,73 @@ export async function issueCertificate(input: {
     ? await resolveUrlLogoDataUrl(organizationLogoUrl)
     : null;
 
+  // ─── Syllabus: module/chapter titles ──────────────────────────
+  const modules = await db.module.findMany({
+    where: { courseId },
+    select: {
+      title: true,
+      lessons: { select: { id: true, type: true, title: true }, orderBy: { sortOrder: "asc" } },
+    },
+    orderBy: { sortOrder: "asc" },
+  });
+  const syllabus: string[] = [];
+  let lessonIdx = 0;
+  for (const mod of modules) {
+    for (const lesson of mod.lessons) {
+      lessonIdx++;
+      syllabus.push(`${lesson.title}`);
+    }
+  }
+
+  // ─── Grade computation ────────────────────────────────────────
+  let gradeText: string | null = null;
+  // Quiz scores
+  const quizLessons = allLessons.filter((l) => l.type === "QUIZ");
+  if (quizLessons.length > 0) {
+    const quizAttempts = await db.quizAttempt.findMany({
+      where: {
+        userId,
+        lessonId: { in: quizLessons.map((l) => l.id) },
+        status: { in: ["PASSED", "FAILED"] },
+      },
+      select: { gradePercent: true, status: true },
+      orderBy: { attemptNumber: "desc" },
+      distinct: ["lessonId"],
+    });
+    if (quizAttempts.length > 0) {
+      const avgQuiz = Math.round(
+        quizAttempts.reduce((sum, a) => sum + a.gradePercent, 0) / quizAttempts.length
+      );
+      gradeText = `Quiz Average: ${avgQuiz}%`;
+    }
+  }
+  // Peer review scores
+  const peerReviewLessons = allLessons.filter((l) => l.type === "PEER_REVIEW");
+  if (peerReviewLessons.length > 0) {
+    const reviewedSubmissions = await db.projectSubmission.findMany({
+      where: {
+        userId,
+        lessonId: { in: peerReviewLessons.map((l) => l.id) },
+        status: "REVIEWED",
+      },
+      select: { id: true },
+    });
+    if (reviewedSubmissions.length > 0) {
+      const peerReviews = await db.peerReview.findMany({
+        where: { submissionId: { in: reviewedSubmissions.map((s) => s.id) } },
+        select: { score: true },
+      });
+      if (peerReviews.length > 0) {
+        const avgPeer = (peerReviews.reduce((sum, r) => sum + r.score, 0) / peerReviews.length).toFixed(1);
+        const peerText = `Peer Review: ${avgPeer}/5`;
+        gradeText = gradeText ? `${gradeText} | ${peerText}` : peerText;
+      }
+    }
+  }
+  if (!gradeText) {
+    gradeText = "Completed";
+  }
+
   const certificate = await db.certificate.create({
     data: {
       userId,
@@ -176,6 +244,8 @@ export async function issueCertificate(input: {
       instructorLogoDataUrl,
       organizationLogoDataUrl,
       organizationName,
+      syllabus,
+      gradeText,
       details: [
         { label: "Instructor", value: course.instructor.name },
         ...(organizationName ? [{ label: "Certified by", value: organizationName }] : []),

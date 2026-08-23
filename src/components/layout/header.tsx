@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { LogOut, User, LayoutDashboard, ChevronDown, Menu, CircleUser } from "lucide-react";
+import Image from "next/image";
 import { useState, useCallback, useEffect, useRef } from "react";
 import { ExploreMegaMenu } from "./explore-mega-menu";
 import { MobileMenu } from "./mobile-menu";
@@ -72,9 +73,16 @@ export function Header() {
               <Menu className="w-5 h-5 text-text" />
             </button>
 
-            <Link href="/" className="flex items-center gap-1.5">
+            <Link href="/" className="flex items-center gap-2">
+              <Image
+                src="/lnkademy-logo.png"
+                alt="LNKADEMY"
+                width={36}
+                height={36}
+                className="rounded-lg"
+                priority
+              />
               <span className="text-xl font-bold text-primary">LNKADEMY</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-accent" />
             </Link>
 
             {/* Desktop nav */}

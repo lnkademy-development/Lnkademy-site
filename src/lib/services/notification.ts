@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { ResendTransport } from "@/lib/services/transports/resend-transport";
+import { Role } from "@/lib/permissions";
 
 // ─── Transport Abstraction (Q6) ─────────────────────────
 
@@ -119,7 +120,94 @@ export type NotificationType =
   | "service_request_rejected"
   | "service_request_cancelled"
   | "blog_published"
-  | "blog_featured";
+  | "blog_featured"
+  | "wallet_debited"
+  | "admin_announcement"
+  | "site_announcement"
+  | "analytics_report_purchased"
+  | "analytics_request_submitted"
+  | "analytics_report_delivered"
+  | "support_request_submitted"
+  | "support_request_status_changed";
+
+// ─── Batch Notification Creation ──────────────────────────
+
+interface BatchCreateNotificationParams {
+  type: NotificationType;
+  title: string;
+  body: string;
+  link?: string;
+  userIds: string[];
+}
+
+/**
+ * Create the same notification for many users in one call.
+ * Uses `createMany` for efficiency (no individual queries).
+ */
+export async function createNotifications(
+  params: BatchCreateNotificationParams
+): Promise<number> {
+  if (params.userIds.length === 0) return 0;
+
+  const result = await db.notification.createMany({
+    data: params.userIds.map((userId) => ({
+      userId,
+      type: params.type,
+      title: params.title,
+      body: params.body,
+      link: params.link ?? null,
+      read: false,
+    })),
+  });
+
+  return result.count;
+}
+
+// ─── Target Resolution ────────────────────────────────────
+
+export type NotificationTargetType =
+  | "all_users"
+  | "role"
+  | "specific_users";
+
+/**
+ * Resolve target user IDs from an audience specification.
+ * - all_users: every active user
+ * - role: users with at least one matching active RoleAssignment
+ * - specific_users: the provided userIds verbatim
+ */
+export async function resolveNotificationTargets(
+  targetType: NotificationTargetType,
+  options: { roles?: Role[]; userIds?: string[] } = {}
+): Promise<string[]> {
+  switch (targetType) {
+    case "all_users": {
+      const users = await db.user.findMany({
+        select: { id: true },
+      });
+      return users.map((u) => u.id);
+    }
+
+    case "role": {
+      if (!options.roles || options.roles.length === 0) return [];
+      const assignments = await db.roleAssignment.findMany({
+        where: {
+          role: { in: options.roles },
+          revokedAt: null,
+        },
+        select: { userId: true },
+      });
+      return [...new Set(assignments.map((ra) => ra.userId))];
+    }
+
+    case "specific_users": {
+      return options.userIds ?? [];
+    }
+
+    default:
+      return [];
+  }
+}
 
 interface CreateNotificationParams {
   userId: string;

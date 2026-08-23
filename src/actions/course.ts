@@ -200,6 +200,11 @@ export async function publishCourse(input: { courseId: string }) {
     },
   });
 
+  await db.instructorProfile.update({
+    where: { userId: course.instructorId },
+    data: { publishedCourses: { increment: 1 } },
+  });
+
   await createAuditLog({
     actorUserId: userId,
     action: "course.publish",
@@ -225,6 +230,11 @@ export async function unpublishCourse(input: { courseId: string; reason?: string
   const updated = await db.course.update({
     where: { id: input.courseId },
     data: { status: "ARCHIVED" as CourseStatus },
+  });
+
+  await db.instructorProfile.update({
+    where: { userId: course.instructorId },
+    data: { publishedCourses: { decrement: 1 } },
   });
 
   await createAuditLog({
@@ -735,6 +745,15 @@ export async function submitCourseReview(input: {
   await db.course.update({
     where: { id: input.courseId },
     data: { averageRating: agg._avg.rating ?? 0 },
+  });
+
+  const instructorAgg = await db.courseReview.aggregate({
+    where: { course: { instructorId: course.instructorId } },
+    _avg: { rating: true },
+  });
+  await db.instructorProfile.update({
+    where: { userId: course.instructorId },
+    data: { averageRating: instructorAgg._avg.rating ?? 0 },
   });
 
   recomputeInstructorBadges(course.instructorId).catch(console.error);

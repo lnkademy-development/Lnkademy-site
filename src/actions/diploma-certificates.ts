@@ -7,6 +7,7 @@ import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { storage } from "@/lib/storage";
 import { certificatePdfBuffer } from "@/lib/certificates/pdf";
+import type { CertificatePdfData } from "@/lib/certificates/pdf";
 import {
   resolveCertificateTemplate,
   generateVerificationCode,
@@ -118,19 +119,75 @@ export async function tryIssueDiplomaCertificate(
   }
 
   const pdfKey = `certificates/diploma/${certificate.id}.pdf`;
+
+  // ─── Component course titles as array ─────────────────────────
+  const courseTitles = diploma.courses.map((c) => c.course.title);
+
+  // ─── Aggregate grade across component courses ─────────────────
+  let gradeText: string | null = null;
+  // Get all quizzes across all component courses
+  const componentCourseIds = diploma.courses.map((c) => c.courseId);
+  const componentLessons = await db.lesson.findMany({
+    where: { module: { courseId: { in: componentCourseIds } } },
+    select: { id: true, type: true },
+  });
+  const quizLessonIds = componentLessons.filter((l) => l.type === "QUIZ").map((l) => l.id);
+  const peerReviewLessonIds = componentLessons.filter((l) => l.type === "PEER_REVIEW").map((l) => l.id);
+
+  if (quizLessonIds.length > 0) {
+    const quizAttempts = await db.quizAttempt.findMany({
+      where: {
+        userId,
+        lessonId: { in: quizLessonIds },
+        status: { in: ["PASSED", "FAILED"] },
+      },
+      select: { gradePercent: true },
+      distinct: ["lessonId"],
+    });
+    if (quizAttempts.length > 0) {
+      const avgQuiz = Math.round(
+        quizAttempts.reduce((sum, a) => sum + a.gradePercent, 0) / quizAttempts.length
+      );
+      gradeText = `Quiz Average: ${avgQuiz}%`;
+    }
+  }
+  if (peerReviewLessonIds.length > 0) {
+    const reviewedSubmissions = await db.projectSubmission.findMany({
+      where: {
+        userId,
+        lessonId: { in: peerReviewLessonIds },
+        status: "REVIEWED",
+      },
+      select: { id: true },
+    });
+    if (reviewedSubmissions.length > 0) {
+      const peerReviews = await db.peerReview.findMany({
+        where: { submissionId: { in: reviewedSubmissions.map((s) => s.id) } },
+        select: { score: true },
+      });
+      if (peerReviews.length > 0) {
+        const avgPeer = (peerReviews.reduce((sum, r) => sum + r.score, 0) / peerReviews.length).toFixed(1);
+        const peerText = `Peer Review: ${avgPeer}/5`;
+        gradeText = gradeText ? `${gradeText} | ${peerText}` : peerText;
+      }
+    }
+  }
+  if (!gradeText) {
+    gradeText = "Completed";
+  }
+
   const pdfBuffer = certificatePdfBuffer(template, {
     recipientName: recipient.name,
     mainLine: diploma.title,
     instructorLogoDataUrl,
     organizationLogoDataUrl,
     organizationName,
+    syllabus: courseTitles,
+    gradeText,
     details: [
       { label: "Diploma", value: diploma.title },
       { label: "Instructor", value: diploma.instructor.name },
       ...(organizationName ? [{ label: "Certified by", value: organizationName }] : []),
-      ...(diploma.courses.length > 0
-        ? [{ label: "Courses", value: diploma.courses.map((c) => c.course.title).join(", ") }]
-        : []),
       {
         label: "Date Issued",
         value: certificate.issuedAt.toLocaleDateString("en-US", {

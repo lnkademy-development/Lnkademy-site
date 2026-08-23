@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { getAdminDashboardStats } from "@/actions/admin";
 import { queryAuditLogs } from "@/actions/audit-viewer";
+import { getAdminPendingRequestCount } from "@/actions/analytics";
 import { formatPrice } from "@/lib/format";
 import { usePermission } from "@/lib/hooks";
 import { TiltCard } from "@/components/dashboard/tilt-card";
@@ -37,6 +38,7 @@ interface Stats {
   pendingPromoPurchases: number;
   pendingInstructorApps: number;
   totalWalletBalance: number;
+  pendingAnalyticsRequests: number;
 }
 
 interface AuditEntry {
@@ -63,9 +65,13 @@ export default function AdminHomePage() {
     Promise.all([
       getAdminDashboardStats().catch(() => null),
       isSuperAdmin ? queryAuditLogs({ pageSize: 8 }).catch(() => []) : Promise.resolve([]),
+      getAdminPendingRequestCount().catch(() => 0),
     ])
-      .then(([s, logs]) => {
-        setStats(s);
+      .then(([s, logs, pendingAnalytics]) => {
+        setStats({
+          ...s!,
+          pendingAnalyticsRequests: pendingAnalytics,
+        } as Stats);
         setAuditLogs(logs as AuditEntry[]);
       })
       .catch((e) => setError(String(e)))
@@ -93,7 +99,8 @@ export default function AdminHomePage() {
     (stats?.pendingPayouts ?? 0) +
     (stats?.pendingReviews ?? 0) +
     (stats?.pendingPromoPurchases ?? 0) +
-    (stats?.pendingInstructorApps ?? 0);
+    (stats?.pendingInstructorApps ?? 0) +
+    (stats?.pendingAnalyticsRequests ?? 0);
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-8">
@@ -210,6 +217,13 @@ export default function AdminHomePage() {
             icon={<DollarSign className="w-5 h-5" />}
             color="success"
           />
+          <HealthIndicator
+            label="Analytics Requests"
+            count={stats?.pendingAnalyticsRequests ?? 0}
+            href="/dashboard/admin/student-analytics"
+            icon={<TrendingUp className="w-5 h-5" />}
+            color="primary"
+          />
         </div>
       </div>
 
@@ -245,6 +259,7 @@ export default function AdminHomePage() {
                 { href: "/dashboard/admin/courses", label: "Course Reviews", icon: BookOpen, count: stats?.pendingReviews ?? 0 },
                 { href: "/dashboard/admin/instructor-applications", label: "Instructor Applications", icon: GraduationCap, count: stats?.pendingInstructorApps ?? 0 },
                 { href: "/dashboard/admin/promo-codes", label: "Promo Package Approvals", icon: Tag, count: stats?.pendingPromoPurchases ?? 0 },
+                { href: "/dashboard/admin/student-analytics", label: "Analytics Requests", icon: TrendingUp, count: stats?.pendingAnalyticsRequests ?? 0 },
               ].map(({ href, label, icon: Icon, count }) => (
                 <Link
                   key={href}

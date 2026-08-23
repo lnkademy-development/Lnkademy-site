@@ -31,6 +31,7 @@ export type Action =
   | "wallet.topup.approve"
   | "wallet.topup.reject"
   | "wallet.credit.admin"
+  | "wallet.debit.admin"
   | "wallet.view.own"
   | "wallet.view.any"
   // Payout
@@ -80,6 +81,10 @@ export type Action =
   | "volunteer.certificate.issue"
   // Notification
   | "notification.view.own"
+  | "notification.send.admin"
+  // Announcements (popup / modal + banner)
+  | "announcement.manage"
+  | "announcement.view"
   // Certificate
   | "certificate.issue"
   | "certificate.view.own"
@@ -179,6 +184,7 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
   "wallet.topup.approve": { roles: ["ADMIN", "SUPER_ADMIN"] },
   "wallet.topup.reject": { roles: ["ADMIN", "SUPER_ADMIN"] },
   "wallet.credit.admin": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "wallet.debit.admin": { roles: ["ADMIN", "SUPER_ADMIN"] },
   "wallet.view.own": { roles: ["STUDENT", "INSTRUCTOR", "VOLUNTEER", "AFFILIATE"] },
   "wallet.view.any": { roles: ["ADMIN", "SUPER_ADMIN"] },
 
@@ -228,6 +234,9 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
   "volunteer.certificate.issue": { roles: ["COMMITTEE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
 
   "notification.view.own": { roles: ["STUDENT", "INSTRUCTOR", "VOLUNTEER", "AFFILIATE", "ADMIN", "SUPER_ADMIN"] },
+  "notification.send.admin": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "announcement.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "announcement.view": { roles: ["STUDENT", "INSTRUCTOR", "VOLUNTEER", "AFFILIATE", "ADMIN", "SUPER_ADMIN"] },
 
   "certificate.issue": { roles: ["STUDENT"] },
   "certificate.view.own": { roles: ["STUDENT", "INSTRUCTOR", "ADMIN", "SUPER_ADMIN"] },
@@ -315,7 +324,7 @@ export const ADMIN_PAGES: AdminPage[] = [
   { href: "/dashboard/admin/homepage-editor", label: "Homepage Editor", actions: ["admin.homepage.edit"] },
   { href: "/dashboard/admin/sponsored-pricing", label: "Sponsored Pricing", actions: ["admin.sponsored.edit"] },
   { href: "/dashboard/admin/committees", label: "Committees", actions: ["admin.committee.manage"] },
-  { href: "/dashboard/admin/direct-credit", label: "Wallet Funding", actions: ["wallet.credit.admin"] },
+  { href: "/dashboard/admin/direct-credit", label: "Wallet Adjustment", actions: ["wallet.credit.admin", "wallet.debit.admin"] },
   { href: "/dashboard/admin/badges", label: "Instructor Badges", actions: ["admin.badges.manage"] },
   { href: "/dashboard/admin/certificate-templates", label: "Certificate Templates", actions: ["certificate.template.manage"] },
   { href: "/dashboard/admin/site-pages", label: "Site Pages", actions: ["admin.sitePages.manage"] },
@@ -331,6 +340,10 @@ export const ADMIN_PAGES: AdminPage[] = [
   { href: "/dashboard/admin/enrollments", label: "Enrollments", actions: ["admin.users.manage"] },
   { href: "/dashboard/admin/reported-reviews", label: "Reported Peer Reviews", actions: ["review.report.resolve"] },
   { href: "/dashboard/admin/organizations", label: "Organizations", actions: ["instructor.hub.manage"] },
+  { href: "/dashboard/admin/send-notification", label: "Send Notification", actions: ["notification.send.admin"] },
+  { href: "/dashboard/admin/announcements", label: "Announcements", actions: ["announcement.manage"] },
+  { href: "/dashboard/admin/announcement-bar", label: "Announcement Bar", actions: ["announcement.manage"] },
+  { href: "/dashboard/admin/support-requests", label: "Support Requests", actions: ["admin.sitePages.manage"] },
 ];
 
 // Core operational admin pages guaranteed to any ADMIN by virtue of the role,

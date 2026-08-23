@@ -403,6 +403,11 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
               courseId={course.id}
               userId={userId}
             />
+          ) : currentLesson && currentLesson.type === "ATTACHMENT" ? (
+            <AttachmentViewer
+              attachments={currentLesson.attachments}
+              lessonTitle={currentLesson.title}
+            />
           ) : currentLesson ? (
             <div className="flex items-center justify-center h-64">
               <div className="text-center">
@@ -873,6 +878,109 @@ function AssignmentPlayer({
             />
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Attachment Viewer (inline PDF + download for others) ──
+
+function AttachmentViewer({
+  attachments,
+  lessonTitle,
+}: {
+  attachments: Attachment[];
+  lessonTitle: string;
+}) {
+  const [activeIdx, setActiveIdx] = useState(0);
+  const active = attachments[activeIdx];
+  const isPdf = active?.fileUrl?.toLowerCase().includes(".pdf");
+
+  if (!active) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="text-center">
+          <FileText className="w-12 h-12 text-text-muted mx-auto mb-3" />
+          <p className="text-text-muted">No attachments available</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col h-full min-h-[500px]">
+      {/* Attachment selector bar */}
+      {attachments.length > 1 && (
+        <div className="flex gap-2 p-3 border-b border-border bg-surface-muted overflow-x-auto">
+          {attachments.map((att, idx) => (
+            <button
+              key={att.id}
+              onClick={() => setActiveIdx(idx)}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                idx === activeIdx
+                  ? "bg-primary text-white"
+                  : "bg-surface text-text-muted hover:bg-accent"
+              }`}
+            >
+              <Paperclip className="w-3 h-3" />
+              {att.fileName}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* PDF inline viewer or download prompt */}
+      {isPdf ? (
+        <div className="flex-1 relative min-h-0">
+          <iframe
+            src={active.fileUrl}
+            className="w-full h-full border-0"
+            title={active.fileName}
+          />
+        </div>
+      ) : (
+        <div className="flex-1 flex items-center justify-center p-8">
+          <div className="text-center max-w-sm">
+            <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center mx-auto mb-4">
+              <FileText className="w-8 h-8 text-primary" />
+            </div>
+            <h3 className="text-lg font-semibold text-text mb-1">{active.fileName}</h3>
+            {active.fileSize && (
+              <p className="text-sm text-text-muted mb-4">
+                {formatFileSize(Number(active.fileSize))}
+              </p>
+            )}
+            {active.description && (
+              <p className="text-sm text-text-muted mb-4 whitespace-pre-wrap break-words">
+                {active.description}
+              </p>
+            )}
+            <a
+              href={active.fileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"
+            >
+              Download File
+            </a>
+          </div>
+        </div>
+      )}
+
+      {/* Bottom info bar */}
+      <div className="flex items-center justify-between px-4 py-2 border-t border-border bg-surface-muted text-xs text-text-muted">
+        <span className="truncate">{active.fileName}</span>
+        <div className="flex items-center gap-3">
+          {active.fileSize && <span>{formatFileSize(Number(active.fileSize))}</span>}
+          <a
+            href={active.fileUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-primary hover:underline font-medium"
+          >
+            {isPdf ? "Open in new tab" : "Download"}
+          </a>
+        </div>
       </div>
     </div>
   );

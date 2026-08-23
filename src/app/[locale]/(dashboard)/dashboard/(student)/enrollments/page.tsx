@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { BookOpen, ArrowRight, Loader2 } from "lucide-react";
+import { BookOpen, ArrowRight, Loader2, Layers, CheckCircle2, Circle } from "lucide-react";
 import { getMyEnrollments } from "@/actions/enrollment";
+import { getMyDiplomaEnrollmentsWithCourses } from "@/actions/diploma";
 import { cn } from "@/lib/utils";
 import { useTranslations } from "next-intl";
 import { StudyReminderControl } from "@/components/dashboard/study-reminder-control";
@@ -22,16 +23,47 @@ interface Enrollment {
   };
 }
 
+interface DiplomaCourse {
+  id: string;
+  title: string;
+  slug: string;
+  status: string | null;
+  enrolled: boolean;
+  progressPercent: number;
+}
+
+interface DiplomaEnrollment {
+  id: string;
+  enrolledAt: Date;
+  diploma: {
+    id: string;
+    slug: string;
+    title: string;
+    totalCourses: number;
+    completedCourses: number;
+    averageProgress: number;
+    courses: DiplomaCourse[];
+  };
+}
+
+type Tab = "ALL" | "ACTIVE" | "COMPLETED" | "CANCELLED" | "DIPLOMAS";
+
 export default function EnrollmentsPage() {
   const t = useTranslations("dashboard.student");
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
+  const [diplomas, setDiplomas] = useState<DiplomaEnrollment[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<"ALL" | "ACTIVE" | "COMPLETED" | "CANCELLED">("ALL");
+  const [filter, setFilter] = useState<Tab>("ALL");
 
   useEffect(() => {
-    getMyEnrollments()
-      .then(setEnrollments)
-      .catch(() => setEnrollments([]))
+    Promise.all([
+      getMyEnrollments().catch(() => [] as Enrollment[]),
+      getMyDiplomaEnrollmentsWithCourses().catch(() => [] as DiplomaEnrollment[]),
+    ])
+      .then(([e, d]) => {
+        setEnrollments(e);
+        setDiplomas(d as DiplomaEnrollment[]);
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -43,7 +75,20 @@ export default function EnrollmentsPage() {
     );
   }
 
-  const filtered = filter === "ALL" ? enrollments : enrollments.filter((e) => e.status === filter);
+  const filtered =
+    filter === "DIPLOMAS"
+      ? []
+      : filter === "ALL"
+        ? enrollments
+        : enrollments.filter((e) => e.status === filter);
+
+  const tabs: { key: Tab; label: string; count: number }[] = [
+    { key: "ALL", label: t("all"), count: enrollments.length },
+    { key: "ACTIVE", label: t("active"), count: enrollments.filter((e) => e.status === "ACTIVE").length },
+    { key: "COMPLETED", label: t("completed"), count: enrollments.filter((e) => e.status === "COMPLETED").length },
+    { key: "CANCELLED", label: t("cancelled"), count: enrollments.filter((e) => e.status === "CANCELLED").length },
+    { key: "DIPLOMAS", label: t("myDiplomas"), count: diplomas.length },
+  ];
 
   return (
     <div className="p-6 max-w-4xl mx-auto">
@@ -56,29 +101,97 @@ export default function EnrollmentsPage() {
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex gap-2 mb-6">
-        {(["ALL", "ACTIVE", "COMPLETED", "CANCELLED"] as const).map((tab) => (
+      <div className="flex gap-2 mb-6 flex-wrap">
+        {tabs.map((tab) => (
           <button
-            key={tab}
-            onClick={() => setFilter(tab)}
+            key={tab.key}
+            onClick={() => setFilter(tab.key)}
             className={cn(
               "px-3 py-1.5 text-sm font-medium rounded-lg transition-colors",
-              filter === tab
+              filter === tab.key
                 ? "bg-primary text-white"
                 : "bg-surface-muted text-text-muted hover:text-text"
             )}
           >
-            {tab === "ALL" ? t("all") : tab === "ACTIVE" ? t("active") : tab === "COMPLETED" ? t("completed") : t("cancelled")}
-            {tab !== "ALL" && (
-              <span className="ml-1.5 text-xs">
-                ({enrollments.filter((e) => e.status === tab).length})
-              </span>
-            )}
+            {tab.label}
+            <span className="ml-1.5 text-xs">({tab.count})</span>
           </button>
         ))}
       </div>
 
-      {filtered.length === 0 ? (
+      {/* Diploma Enrollments */}
+      {filter === "DIPLOMAS" ? (
+        diplomas.length === 0 ? (
+          <div className="text-center py-16">
+            <Layers className="w-12 h-12 text-text-muted mx-auto mb-3" />
+            <p className="text-text-muted">{t("noDiplomasYet")}</p>
+            <Link href="/diplomas" className="text-sm text-primary hover:underline mt-2 inline-block">
+              {t("browseDiplomas")}
+            </Link>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {diplomas.map((item) => {
+              const d = item.diploma;
+              const progress = d.averageProgress;
+              return (
+                <div key={item.id} className="bg-surface border border-border rounded-2xl overflow-hidden">
+                  <div className="p-5 border-b border-border">
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center flex-shrink-0">
+                          <Layers className="w-5 h-5 text-amber-700" />
+                        </div>
+                        <div>
+                          <Link href={`/diplomas/${d.slug}`} className="text-base font-bold text-text hover:text-primary transition-colors">
+                            {d.title}
+                          </Link>
+                          <p className="text-xs text-text-muted">
+                            {d.completedCourses}/{d.totalCourses} {t("coursesCompleted")}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-sm font-bold text-primary">{progress}%</span>
+                    </div>
+                    <div className="mt-3 h-1.5 bg-surface-muted rounded-full overflow-hidden">
+                      <div className="h-full bg-gradient-to-r from-primary to-accent rounded-full" style={{ width: `${progress}%` }} />
+                    </div>
+                  </div>
+                  <div className="p-5">
+                    <div className="space-y-2">
+                      {d.courses.map((course) => (
+                        <div key={course.id} className="flex items-center gap-3 p-2.5 rounded-lg hover:bg-surface-muted transition-colors">
+                          {course.status === "COMPLETED" ? (
+                            <CheckCircle2 className="w-4 h-4 text-success flex-shrink-0" />
+                          ) : (
+                            <Circle className="w-4 h-4 text-text-muted flex-shrink-0" />
+                          )}
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium text-text truncate">{course.title}</p>
+                            <p className="text-xs text-text-muted">
+                              {course.status === "COMPLETED"
+                                ? t("completed")
+                                : course.status === "ACTIVE"
+                                  ? `${course.progressPercent}%`
+                                  : t("notEnrolled")}
+                            </p>
+                          </div>
+                          <Link
+                            href={course.enrolled && course.status !== "COMPLETED" ? `/courses/${course.slug}/learn` : `/courses/${course.slug}`}
+                            className="flex-shrink-0"
+                          >
+                            <ArrowRight className="w-4 h-4 text-text-muted hover:text-primary transition-colors" />
+                          </Link>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : filtered.length === 0 ? (
         <div className="text-center py-16">
           <BookOpen className="w-12 h-12 text-text-muted mx-auto mb-3" />
           <p className="text-text-muted">

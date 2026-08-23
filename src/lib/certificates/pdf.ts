@@ -11,6 +11,10 @@ export interface CertificatePdfData {
   instructorLogoDataUrl?: string | null;
   organizationLogoDataUrl?: string | null;
   organizationName?: string | null;
+  /** Chapter/module titles (course cert) or component course titles (diploma cert). */
+  syllabus?: string[];
+  /** Computed grade or completion text, e.g. "87%" or "Completed with Distinction". */
+  gradeText?: string | null;
 }
 
 export interface CertificateTemplateLike {
@@ -31,6 +35,10 @@ const FONT_FALLBACK: Record<string, { family: string; style: "normal" | "bold" }
   "Playfair Display": { family: "times", style: "normal" },
   Cairo: { family: "helvetica", style: "normal" },
 };
+
+const SYLLABUS_MAX_VISIBLE = 20;
+const SYLLABUS_COL_WIDTH = 85;
+const SYLLABUS_ROW_HEIGHT = 5;
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace("#", "");
@@ -95,19 +103,99 @@ function drawDecorativeCorner(
   pdf.setLineWidth(0.8);
   const sx = flipX ? -1 : 1;
   const sy = flipY ? -1 : 1;
-  // Horizontal arm
   pdf.line(x, y, x + sx * size, y);
-  // Vertical arm
   pdf.line(x, y, x, y + sy * size);
-  // Small inner arc approximated with lines
   pdf.setLineWidth(0.4);
   pdf.line(x + sx * 2, y + sy * 1, x + sx * (size * 0.4), y + sy * 1);
   pdf.line(x + sx * 1, y + sy * 2, x + sx * 1, y + sy * (size * 0.4));
 }
 
 /**
+ * Draws a two-column syllabus list (chapter titles or course titles).
+ * Returns the Y position after the last row.
+ */
+function drawSyllabusSection(
+  pdf: jsPDF,
+  items: string[],
+  startY: number,
+  width: number,
+  r: number,
+  g: number,
+  b: number,
+  fontFamily: string,
+  label: string,
+): number {
+  const cx = width / 2;
+  let y = startY;
+
+  // Section label
+  pdf.setFont(fontFamily, "bold");
+  pdf.setFontSize(9);
+  pdf.setTextColor(r, g, b);
+  pdf.text(label.toUpperCase(), cx, y, { align: "center" });
+  y += 5;
+
+  // Thin divider
+  pdf.setDrawColor(r, g, b);
+  pdf.setLineWidth(0.3);
+  pdf.line(cx - 40, y, cx + 40, y);
+  y += 5;
+
+  const visibleItems = items.slice(0, SYLLABUS_MAX_VISIBLE);
+  const overflow = items.length - SYLLABUS_MAX_VISIBLE;
+  const cols = items.length <= 6 ? 1 : 2;
+  const colStartX = cols === 2 ? cx - SYLLABUS_COL_WIDTH / 2 : cx;
+
+  pdf.setFont(fontFamily, "normal");
+  pdf.setFontSize(8);
+  pdf.setTextColor(50, 50, 60);
+
+  for (let i = 0; i < visibleItems.length; i++) {
+    const col = cols === 2 ? i % 2 : 0;
+    const row = cols === 2 ? Math.floor(i / 2) : i;
+    const x = cols === 2
+      ? col === 0
+        ? cx - SYLLABUS_COL_WIDTH / 2
+        : cx + 4
+      : cx - SYLLABUS_COL_WIDTH / 2;
+
+    const num = `${i + 1}. `;
+    const numW = pdf.getTextWidth(num);
+    const textMaxW = cols === 2 ? SYLLABUS_COL_WIDTH - 4 - numW : SYLLABUS_COL_WIDTH * 2 - numW;
+
+    const itemY = y + row * SYLLABUS_ROW_HEIGHT;
+
+    // Number
+    pdf.setFont(fontFamily, "bold");
+    pdf.text(num, x, itemY);
+
+    // Text (truncated with ellipsis if too long)
+    pdf.setFont(fontFamily, "normal");
+    const text = visibleItems[i];
+    let displayText = pdf.splitTextToSize(text, textMaxW)[0] ?? text;
+    if (displayText.length < text.length) {
+      displayText = displayText.slice(0, -3) + "...";
+    }
+    pdf.text(displayText, x + numW, itemY);
+  }
+
+  const totalRows = cols === 2 ? Math.ceil(visibleItems.length / 2) : visibleItems.length;
+  y += totalRows * SYLLABUS_ROW_HEIGHT + 2;
+
+  if (overflow > 0) {
+    pdf.setFont(fontFamily, "italic");
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(120, 120, 130);
+    pdf.text(`...and ${overflow} more`, cx, y, { align: "center" });
+    y += 5;
+  }
+
+  return y;
+}
+
+/**
  * Renders a certificate to an A4 landscape jsPDF document.
- * Professional layout with decorative corners, logo row, and styled sections.
+ * Professional layout with decorative corners, logo row, syllabus, and grade.
  */
 export function buildCertificatePdf(template: CertificateTemplateLike, data: CertificatePdfData): jsPDF {
   const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
@@ -165,7 +253,6 @@ export function buildCertificatePdf(template: CertificateTemplateLike, data: Cer
   pdf.setDrawColor(r, g, b);
   pdf.setLineWidth(0.8);
   pdf.line(cx - divW, textStartY, cx + divW, textStartY);
-  // Small diamond at center
   const dY = textStartY;
   pdf.setFillColor(r, g, b);
   pdf.triangle(cx - 2, dY, cx, dY - 2, cx + 2, dY, "F");
@@ -215,7 +302,16 @@ export function buildCertificatePdf(template: CertificateTemplateLike, data: Cer
   pdf.setTextColor(r, g, b);
   const mainLines = pdf.splitTextToSize(data.mainLine, width - 80);
   pdf.text(mainLines, cx, textStartY, { align: "center" });
-  textStartY += mainLines.length * 8 + 6;
+  textStartY += mainLines.length * 8 + 4;
+
+  // ─── Grade / completion text ───────────────────────────────────
+  if (data.gradeText) {
+    pdf.setFont(baseFont.family, "bold");
+    pdf.setFontSize(11);
+    pdf.setTextColor(40, 120, 80);
+    pdf.text(data.gradeText, cx, textStartY, { align: "center" });
+    textStartY += 7;
+  }
 
   // ─── "Certified by" badge ──────────────────────────────────────
   if (data.organizationName) {
@@ -228,12 +324,30 @@ export function buildCertificatePdf(template: CertificateTemplateLike, data: Cer
     const badgeH = 7;
     const badgeX = cx - badgeW / 2;
 
-    // Badge with accent color
     pdf.setFillColor(r, g, b);
     pdf.roundedRect(badgeX, textStartY - 3.5, badgeW, badgeH, 1.5, 1.5, "F");
     pdf.setTextColor(255, 255, 255);
     pdf.text(badgeText, cx, textStartY, { align: "center" });
     textStartY += badgeH + 4;
+  }
+
+  // ─── Syllabus section (chapter titles or course list) ──────────
+  const hasSyllabus = data.syllabus && data.syllabus.length > 0;
+  const bottomReserve = 42; // space for details + footer
+  const syllabusMaxH = height - textStartY - bottomReserve;
+
+  if (hasSyllabus) {
+    const syllabusLabel = data.syllabus!.length > 10 ? "Included Courses" : "Course Syllabus";
+    const syllabusEndY = drawSyllabusSection(
+      pdf,
+      data.syllabus!,
+      textStartY,
+      width,
+      r, g, b,
+      baseFont.family,
+      syllabusLabel,
+    );
+    textStartY = syllabusEndY + 2;
   }
 
   // ─── Detail rows ───────────────────────────────────────────────
@@ -245,13 +359,11 @@ export function buildCertificatePdf(template: CertificateTemplateLike, data: Cer
   for (const detail of data.details) {
     if (detail.label === "Certified by") continue;
 
-    // Label
     pdf.setFont(baseFont.family, baseFont.style);
     pdf.setFontSize(9);
     pdf.setTextColor(120, 120, 130);
     pdf.text(`${detail.label}:`, labelX, rowY, { align: "right" });
 
-    // Value
     pdf.setFont(baseFont.family, "bold");
     pdf.setFontSize(9);
     pdf.setTextColor(30, 30, 40);
@@ -266,7 +378,6 @@ export function buildCertificatePdf(template: CertificateTemplateLike, data: Cer
   pdf.setLineWidth(0.6);
   pdf.line(cx - 55, bottomY, cx - 5, bottomY);
   pdf.line(cx + 5, bottomY, cx + 55, bottomY);
-  // Small diamond
   pdf.setFillColor(r, g, b);
   pdf.triangle(cx - 3, bottomY, cx, bottomY - 2, cx + 3, bottomY, "F");
   pdf.triangle(cx - 3, bottomY, cx, bottomY + 2, cx + 3, bottomY, "F");

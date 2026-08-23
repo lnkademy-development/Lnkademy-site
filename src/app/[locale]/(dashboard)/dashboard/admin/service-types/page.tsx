@@ -9,6 +9,8 @@ import {
   Trash2,
   X,
   CheckCircle2,
+  GripVertical,
+  ListOrdered,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
@@ -21,12 +23,19 @@ import {
   type AdminServiceTypeView,
   type AdminPartnerView,
 } from "@/actions/partner-services";
+import {
+  getServiceTypeFormFields,
+  saveServiceTypeFormFields,
+  updateServiceTypeCost,
+  type FormFieldView,
+} from "@/actions/hub-service-form";
 
 interface ServiceForm {
   name: string;
   description: string;
   pricingInfo: string;
   deliveryNote: string;
+  cost: string;
   isActive: boolean;
   partnerIds: string[];
 }
@@ -36,9 +45,37 @@ const emptyForm: ServiceForm = {
   description: "",
   pricingInfo: "",
   deliveryNote: "",
+  cost: "",
   isActive: true,
   partnerIds: [],
 };
+
+interface EditableField {
+  tempId: string;
+  label: string;
+  fieldKey: string;
+  fieldType: string;
+  placeholder: string;
+  options: string[];
+  required: boolean;
+  sortOrder: number;
+  existingId?: string;
+}
+
+let fieldCounter = 0;
+function newField(overrides?: Partial<EditableField>): EditableField {
+  return {
+    tempId: `field-${++fieldCounter}`,
+    label: "",
+    fieldKey: "",
+    fieldType: "TEXT",
+    placeholder: "",
+    options: [],
+    required: false,
+    sortOrder: 0,
+    ...overrides,
+  };
+}
 
 export default function AdminServiceTypesPage() {
   const t = useTranslations("partnerAdmin");
@@ -51,6 +88,11 @@ export default function AdminServiceTypesPage() {
   const [form, setForm] = useState<ServiceForm>(emptyForm);
   const [saving, setSaving] = useState(false);
 
+  // Form fields state
+  const [showFieldsFor, setShowFieldsFor] = useState<string | null>(null);
+  const [formFields, setFormFields] = useState<EditableField[]>([]);
+  const [fieldsSaving, setFieldsSaving] = useState(false);
+
   const reload = () => {
     listServiceTypes()
       .then(setServices)
@@ -62,7 +104,6 @@ export default function AdminServiceTypesPage() {
       .then(setPartners)
       .catch((e) => setError(String(e)));
     reload();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const openNew = () => {
@@ -78,6 +119,7 @@ export default function AdminServiceTypesPage() {
       description: s.description ?? "",
       pricingInfo: s.pricingInfo ?? "",
       deliveryNote: s.deliveryNote ?? "",
+      cost: "",
       isActive: s.isActive,
       partnerIds: s.partners.map((p) => p.id),
     });
@@ -96,11 +138,23 @@ export default function AdminServiceTypesPage() {
         isActive: form.isActive,
         partnerIds: form.partnerIds,
       };
+      let id: string;
       if (editing) {
         await updateServiceType(editing.id, input);
+        id = editing.id;
       } else {
-        await createServiceType(input);
+        const result = await createServiceType(input);
+        if (!result.ok) throw new Error(result.error);
+        id = result.id;
       }
+
+      // Save cost if provided
+      if (form.cost.trim()) {
+        await updateServiceTypeCost(id, parseFloat(form.cost));
+      } else if (editing) {
+        await updateServiceTypeCost(id, null);
+      }
+
       setShowForm(false);
       reload();
     } catch (e) {
@@ -117,6 +171,77 @@ export default function AdminServiceTypesPage() {
         ? f.partnerIds.filter((x) => x !== id)
         : [...f.partnerIds, id],
     }));
+  };
+
+  // ─── Form Fields Management ──────────────────────────
+
+  const openFields = async (serviceId: string) => {
+    setShowFieldsFor(serviceId);
+    setFieldsSaving(false);
+    try {
+      const fields = await getServiceTypeFormFields(serviceId);
+      setFormFields(
+        fields.map((f) => ({
+          tempId: f.id,
+          label: f.label,
+          fieldKey: f.fieldKey,
+          fieldType: f.fieldType,
+          placeholder: f.placeholder ?? "",
+          options: f.options,
+          required: f.required,
+          sortOrder: f.sortOrder,
+          existingId: f.id,
+        }))
+      );
+    } catch (e) {
+      setError(String(e));
+      setShowFieldsFor(null);
+    }
+  };
+
+  const addField = () => {
+    setFormFields((prev) => [
+      ...prev,
+      newField({ sortOrder: prev.length }),
+    ]);
+  };
+
+  const updateField = (tempId: string, updates: Partial<EditableField>) => {
+    setFormFields((prev) =>
+      prev.map((f) => (f.tempId === tempId ? { ...f, ...updates } : f))
+    );
+  };
+
+  const removeField = (tempId: string) => {
+    setFormFields((prev) => prev.filter((f) => f.tempId !== tempId));
+  };
+
+  const saveFields = async () => {
+    if (!showFieldsFor) return;
+    setFieldsSaving(true);
+    setError(null);
+    try {
+      const result = await saveServiceTypeFormFields(
+        showFieldsFor,
+        formFields.map((f, i) => ({
+          id: f.existingId,
+          label: f.label,
+          fieldKey: f.fieldKey,
+          fieldType: f.fieldType,
+          placeholder: f.placeholder || null,
+          options: f.options,
+          required: f.required,
+          sortOrder: i,
+        }))
+      );
+      if (!result.ok) throw new Error(result.error);
+      setShowFieldsFor(null);
+      reload();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setFieldsSaving(false);
+    }
   };
 
   if (!services) {
@@ -146,7 +271,8 @@ export default function AdminServiceTypesPage() {
       {error && (
         <div className="flex items-center gap-2 p-4 mb-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
           <AlertCircle className="w-5 h-5" />
-          {error}
+          <span className="flex-1">{error}</span>
+          <button onClick={() => setError(null)} className="underline text-xs">Dismiss</button>
         </div>
       )}
 
@@ -180,6 +306,13 @@ export default function AdminServiceTypesPage() {
                 </p>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => openFields(s.id)}
+                  className="p-2 rounded-lg hover:bg-surface-muted transition-colors"
+                  title="Manage Form Fields"
+                >
+                  <ListOrdered className="w-4 h-4 text-text-muted" />
+                </button>
                 <button
                   onClick={() => openEdit(s)}
                   className="p-2 rounded-lg hover:bg-surface-muted transition-colors"
@@ -217,6 +350,7 @@ export default function AdminServiceTypesPage() {
         ))}
       </div>
 
+      {/* Service Type Form Modal */}
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
           <div className="bg-surface rounded-2xl border border-border w-full max-w-lg my-8 p-6">
@@ -274,6 +408,20 @@ export default function AdminServiceTypesPage() {
                   />
                 </label>
               </div>
+              <label className="block">
+                <span className="text-xs font-medium text-text-muted">
+                  Wallet Cost (EGP) — Leave empty for free
+                </span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.cost}
+                  onChange={(e) => setForm({ ...form, cost: e.target.value })}
+                  placeholder="0.00"
+                  className="mt-1 w-full px-3 py-2 text-sm bg-surface-alt border border-border rounded-lg outline-none focus:border-primary"
+                />
+              </label>
 
               <div>
                 <span className="text-xs font-medium text-text-muted">{st("fieldPartners")}</span>
@@ -331,6 +479,124 @@ export default function AdminServiceTypesPage() {
               >
                 {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                 {t("save")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Form Fields Modal */}
+      {showFieldsFor && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
+          <div className="bg-surface rounded-2xl border border-border w-full max-w-2xl my-8 p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-semibold text-text">
+                Manage Form Fields — {services.find((s) => s.id === showFieldsFor)?.name}
+              </h2>
+              <button
+                onClick={() => setShowFieldsFor(null)}
+                className="p-1.5 rounded-lg hover:bg-surface-muted"
+              >
+                <X className="w-4 h-4 text-text-muted" />
+              </button>
+            </div>
+
+            <p className="text-xs text-text-muted mb-4">
+              These fields appear when an instructor requests this service. They collect structured data to share with the service provider.
+            </p>
+
+            <div className="space-y-3">
+              {formFields.map((field, idx) => (
+                <div key={field.tempId} className="bg-surface-muted rounded-lg p-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-mono text-text-muted">Field {idx + 1}</span>
+                    <button
+                      onClick={() => removeField(field.tempId)}
+                      className="p-1 text-text-muted hover:text-red-600 rounded"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      value={field.label}
+                      onChange={(e) => updateField(field.tempId, { label: e.target.value })}
+                      placeholder="Label (e.g. Course Topic)"
+                      className="w-full px-3 py-2 text-sm bg-surface border border-border rounded-lg outline-none focus:border-primary"
+                    />
+                    <input
+                      value={field.fieldKey}
+                      onChange={(e) => updateField(field.tempId, { fieldKey: e.target.value.replace(/[^a-zA-Z0-9_]/g, "") })}
+                      placeholder="Key (e.g. course_topic)"
+                      className="w-full px-3 py-2 text-sm bg-surface border border-border rounded-lg outline-none focus:border-primary font-mono"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={field.fieldType}
+                      onChange={(e) => updateField(field.tempId, { fieldType: e.target.value })}
+                      className="w-full px-3 py-2 text-sm bg-surface border border-border rounded-lg outline-none focus:border-primary"
+                    >
+                      <option value="TEXT">Text</option>
+                      <option value="TEXTAREA">Text Area</option>
+                      <option value="SELECT">Dropdown</option>
+                      <option value="NUMBER">Number</option>
+                      <option value="EMAIL">Email</option>
+                      <option value="PHONE">Phone</option>
+                    </select>
+                    <input
+                      value={field.placeholder}
+                      onChange={(e) => updateField(field.tempId, { placeholder: e.target.value })}
+                      placeholder="Placeholder text"
+                      className="w-full px-3 py-2 text-sm bg-surface border border-border rounded-lg outline-none focus:border-primary"
+                    />
+                  </div>
+                  {field.fieldType === "SELECT" && (
+                    <input
+                      value={field.options.join(", ")}
+                      onChange={(e) =>
+                        updateField(field.tempId, {
+                          options: e.target.value.split(",").map((s) => s.trim()).filter(Boolean),
+                        })
+                      }
+                      placeholder="Options (comma-separated)"
+                      className="w-full px-3 py-2 text-sm bg-surface border border-border rounded-lg outline-none focus:border-primary"
+                    />
+                  )}
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={field.required}
+                      onChange={(e) => updateField(field.tempId, { required: e.target.checked })}
+                      className="rounded border-border"
+                    />
+                    <span className="text-xs text-text">Required</span>
+                  </label>
+                </div>
+              ))}
+            </div>
+
+            <button
+              onClick={addField}
+              className="mt-3 inline-flex items-center gap-1 text-xs text-primary hover:text-primary/80"
+            >
+              <Plus className="w-3 h-3" /> Add Field
+            </button>
+
+            <div className="flex items-center justify-end gap-2 mt-6">
+              <button
+                onClick={() => setShowFieldsFor(null)}
+                className="px-4 py-2 text-sm font-medium text-text-muted hover:text-text transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => void saveFields()}
+                disabled={fieldsSaving}
+                className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium bg-primary text-white rounded-lg hover:bg-primary-light disabled:opacity-50 transition-colors"
+              >
+                {fieldsSaving && <Loader2 className="w-4 h-4 animate-spin" />}
+                Save Fields
               </button>
             </div>
           </div>
