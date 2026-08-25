@@ -128,7 +128,13 @@ export type NotificationType =
   | "analytics_request_submitted"
   | "analytics_report_delivered"
   | "support_request_submitted"
-  | "support_request_status_changed";
+  | "support_request_status_changed"
+  | "course_updated"
+  | "account_banned"
+  | "account_unbanned"
+  | "account_warning"
+  | "ai_entitlement_activated"
+  | "ai_entitlement_purchased";
 
 // ─── Batch Notification Creation ──────────────────────────
 

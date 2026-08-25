@@ -2,6 +2,129 @@
 
 ---
 
+## 2026-08-24 (Course AI Assistant Foundation)
+
+### Phase
+Course AI Assistant infrastructure: transcript-ready architecture, AI service boundary module, admin AI controls, course-level AI enablement, AI add-on with duration-based pricing, AI entitlement model, and blog article placeholder. All features disabled by default until an AI provider is connected.
+
+### Key Changes
+
+**Schema (`prisma/schema.prisma`) — `npx prisma db push` applied:**
+- New enums: `TranscriptProcessingStatus` (NOT_STARTED/QUEUED/PROCESSING/COMPLETED/FAILED), `AiDuration` (ONE_MONTH/THREE_MONTHS/SIX_MONTHS/TWELVE_MONTHS), `TranscriptSource` (MANUAL/AUTO_EXTRACTED).
+- `WalletLedgerType` += `AI_ENTITLEMENT`.
+- New `CourseTranscript` model: courseId, language (CourseLanguage), transcript text, segments Json, processingStatus, source, uploadedById (SetNull FK to User "TranscriptUploader"), timestamps, `@@unique([courseId, language])`, `@@index([courseId])`.
+- New `CourseAiEntitlement` model: userId (Cascade FK), courseId (Cascade FK), duration (AiDuration), purchasedAt, expiresAt, pricePaid Decimal(10,2), ledgerEntryId, `@@unique([userId, courseId])`, indexes on [userId], [courseId], [expiresAt].
+- New `AiPricingRule` model: minHours, maxHours (nullable = infinity tier), duration, price Decimal(10,2), label, isActive, sortOrder, timestamps, indexes on [isActive], [minHours].
+- `Course` += relations `transcripts CourseTranscript[]`, `aiEntitlements CourseAiEntitlement[]`.
+- `User` += relations `transcriptsUploaded CourseTranscript[] @relation("TranscriptUploader")`, `aiEntitlements CourseAiEntitlement[]`.
+
+**AI service module (`src/lib/services/ai.ts`):**
+- Platform setting keys registry (`AI_SETTING_KEYS`): `ai_enabled`, `ai_instructor_toggle`, `ai_student_visible`, `ai_checkout_enabled`, `ai_pricing_enabled`, `ai_provider`.
+- Global guards: `isGloballyEnabled()` (feature flag AND setting), `isInstructorAiAllowed()`, `isAiShownOnCourses()`, `isAiAvailableInCheckout()`, `isAiPricingEnabled()`, `getAiProvider()`.
+- Course-level gate: `isCourseAiEnabled(courseId)` — checks global + instructor toggle.
+- Entitlement: `getActiveAiEntitlement()`, `hasAiEntitlement()`, `isUserAiEligible()` (owner always eligible, student needs active entitlement).
+- Pricing: `getAiPricingForCourse()` — tier lookup by course estimatedHours against active AiPricingRules.
+- Transcript: `getTranscriptForCourse()` — returns latest transcript by language.
+- Chat stub: `chatWithCourseAi()` — returns disabled message until provider is wired.
+- Helpers: `durationToDays()`, `computeExpiresAt()`.
+
+**Admin AI controls (`src/actions/ai-admin.ts`):**
+- `getAiSettings()`, `updateAiSetting()` (key validation against allowed list, rate limited).
+- `setAiGloballyEnabled()` — convenience toggle.
+- Full CRUD for `AiPricingRule`: `listAiPricingRules()`, `createAiPricingRule()`, `updateAiPricingRule()`, `deleteAiPricingRule()`, `toggleAiPricingRule()` — all rate-limited and audited.
+
+**Admin settings page (`src/app/[locale]/(dashboard)/dashboard/admin/settings/page.tsx`):**
+- Dedicated "Course AI Assistant" section at top with Bot icon, OFF badge, 6 toggle/input controls.
+- Existing platform settings list below divider.
+
+**Transcript management (`src/actions/ai-transcript.ts`):**
+- Instructor: `uploadCourseTranscript()` (upsert on [courseId,language], segment storage), `deleteCourseTranscript()`, `getCourseTranscript()` (owner/admin/entitled).
+- Admin: `forceTranscriptStatus()`.
+
+**AI entitlement purchase (`src/actions/ai-entitlement.ts`):**
+- `getAiAddOnOptions(courseId)` — returns available pricing tiers for checkout.
+- `purchaseAiEntitlement(courseId, ruleId)` — validates rule matches course hours, wallet debit (AI_ENTITLEMENT ledger type), creates entitlement, notifications.
+- `getMyAiEntitlements()` — user's entitlements with active status.
+- Entitlement is independent from enrollment (separate purchase, separate expiry).
+
+**Wallet (`src/lib/services/wallet.ts`):**
+- `WalletLedgerTypeName` += `"AI_ENTITLEMENT"`, `WALLET_LEDGER_TYPES` array updated.
+
+**Notifications (`src/lib/services/notification.ts`):**
+- `NotificationType` += `"ai_entitlement_activated"`, `"ai_entitlement_purchased"`.
+
+**Seeds:**
+- `scripts/seed-ai-settings.ts` — upserts 6 AI platform settings (requires SUPER_ADMIN role assignment).
+- `scripts/seed-ai-blog.ts` — creates DRAFT blog article at slug `course-ai-assistant` titled "Introducing the Course AI Assistant" under "Product Updates" category.
+
+---
+
+## 2026-08-24 (Course Lifecycle & Learning Experience — 7-feature batch)
+
+### Phase
+Course lifecycle + learning experience improvements: (1) course-update notifications to enrolled students, (2) completed courses remain accessible, (3) instructor unpublish with republish path, (4) instructor course soft-delete, (5) free-preview lessons for logged-in non-enrolled users, (6) user self-service account deletion, (7) admin user moderation (ban/unban/warn/delete). Plus UI polish across instructor/admin/student surfaces.
+
+### Key Changes
+
+**Schema (`prisma/schema.prisma`) — `npx prisma db push` applied:**
+- `User`: `deletedAt DateTime?`, `bannedAt DateTime?`, `banReason String?`; relations `warnings UserWarning[]` + `warningsIssued UserWarning[] @relation("WarningIssuer")`.
+- `Course`: `deletedAt DateTime?` (soft delete).
+- New `UserWarning` model: id, userId (Cascade FK), message, issuedById (SetNull FK), createdAt, `@@index([userId])`.
+
+**Auth & authorization guards:**
+- `src/lib/auth.ts` — Better Auth `databaseHooks.session.create.before`: throws `ACCOUNT_BANNED[: reason]` / `ACCOUNT_DELETED` APIError to block sign-in at the source.
+- `src/lib/authorization.ts` — `getUserWithRoles()` throws `ACCOUNT_BANNED`/`ACCOUNT_DELETED` for banned/deleted users (defense-in-depth vs 5-min session cookieCache).
+- `src/lib/rate-limit.ts` — new `SENSITIVE` bucket (3 / 300s) for destructive account actions.
+
+**(1) Course update notifications:**
+- New `src/lib/services/course-notifications.ts` — `notifyStudentsOfCourseUpdate(courseId, message)`: gates on PUBLISHED status, recipients = ACTIVE+COMPLETED enrolled users only, dedupe via 6h cooldown per course link (`course_updated` notification lookup), batch via `createNotifications`. Call sites fire-and-forget (`.catch(console.error)`).
+- Wired into `src/actions/module.ts`: createModule/updateModule(rename only)/deleteModule/createLesson/updateLesson/deleteLesson/addAttachment/removeAttachment/saveQuizDefinition.
+- `updateCourse` no longer blocks PUBLISHED courses ("unpublish first" guard removed); published-course edits notify students of what changed (description/details/cover/outcomes).
+- NotificationType union += `course_updated`, `account_banned`, `account_unbanned`, `account_warning`.
+
+**(2) Completed courses remain accessible:**
+- Root cause: `requireEnrollment` (src/actions/enrollment.ts) rejected `status !== "ACTIVE"` → COMPLETED enrollments 404'd on the learn page.
+- Fix: requireEnrollment accepts ACTIVE **or** COMPLETED (owner/admin bypass unchanged). Completion is a progress state; LessonProgress/enrollment.status are untouched by revisits.
+- `code-exercise.ts` runCodeExercise also accepts COMPLETED.
+- `loadLearnCourse` exposes `enrollmentStatus`; learn page renders a "Course completed" banner.
+
+**(3) Instructor unpublish + republish:**
+- `unpublishCourse` now allows the course OWNER instructor or admin (was admin-only): PUBLISHED→ARCHIVED + publishedCourses decrement + audit (`byOwner` flag).
+- Republish: `submitForReview` accepts ARCHIVED (in addition to DRAFT) → PENDING_REVIEW → admin publish. Lifecycle: DRAFT→PENDING_REVIEW→PUBLISHED→ARCHIVED→(resubmit)→PENDING_REVIEW.
+- Enrolled students keep access to ARCHIVED courses: `loadLearnCourse` gate is now PUBLISHED-or-ARCHIVED (+ not deleted); discovery/catalog/detail remain PUBLISHED-only.
+- UI (`dashboard/instructor/courses/page.tsx` rewritten): Unpublish button w/ explanation dialog (discovery removed / students keep access / republishable), Submit-for-Review button on ARCHIVED courses, success/error notices.
+
+**(4) Instructor course delete (soft):**
+- New `deleteCourse` in course.ts — owner or admin; sets `deletedAt` (+ ARCHIVED if was PUBLISHED, decrement publishedCourses); audit `course.delete` with title/slug/enrolledCount.
+- Deleted courses filtered from: getCatalogCourses, getCourseBySlug (null), getRelatedCourses (both queries), homepage popular/trending/new-releases/search/curated/category-counts/getCoursesByIds, sitemap.xml, getMyCourses (instructor), loadLearnCourse. Admin listAllCourses intentionally still shows them.
+- Financial/audit records preserved by design (soft delete — rows intact).
+
+**(5) Free preview content:**
+- Schema already had `Lesson.isPreview`; wizard had a bug persisting it only for QUIZ/ATTACHMENT updates — now persisted for every lesson type.
+- Server-side enforcement in `src/lib/learn-course.ts`: `getCoursePreviewInfo(slug)` (public preview list) and `loadPreviewLesson(slug, lessonId)` — requires PUBLISHED+not-deleted course and `isPreview: true` lesson matched through `module.courseId`; protected lesson URLs never reach non-enrolled users.
+- New route `/courses/[slug]/preview` (`?lesson=`): anonymous → redirect to sign-in with callbackUrl; logged-in non-enrolled → PreviewPlayer (`src/components/learning/preview-player.tsx`): video/text/attachments, "Free Preview" badge, materials list, enroll CTA. No progress pings (non-enrolled can't mutate progress).
+- Landing page ModulesPanel: preview lessons now link to the preview route (badge already existed).
+
+**(6) User account deletion:**
+- New `src/lib/services/user-deletion.ts` — `performSafeUserDeletion({userId, actorId, action})`: auto-unpublish owned PUBLISHED courses (+profile counter), revoke all active roles, delete Session+Account auth records, delete notifications/study reminders/learning goals/recommendation scores/public profile, anonymize User (name "Deleted User", email/username `deleted-{id}@…invalid`, deletedAt set), audit log. Wallet/ledger/enrollments/certificates preserved (financial integrity). System accounts blocked.
+- New `src/actions/account.ts` — `deleteMyAccount` (type-DELETE confirm, SENSITIVE rate limit) + `getMyAccountSummary`.
+- New `/dashboard/settings` page: account info cards + Danger Zone with type-DELETE confirmation modal; sidebar entry `accountSettings` (Settings icon, all roles).
+
+**(7) Admin user management:**
+- New actions in `src/actions/admin.ts` (all `admin.users.manage` + ADMIN_ACTION rate limit): `banUser` (reason required ≤500, sessions wiped, notification, audit `admin.user.ban`), `unbanUser` (audit + reinstated notification), `warnUser` (UserWarning row + `account_warning` notification + audit `admin.user.warn`), `listUserWarnings`, `adminDeleteUser` (type-the-email confirm → shared deletion core, audit `admin.user.delete`). Self-moderation forbidden; SUPER_ADMIN targets require SUPER_ADMIN actor.
+- Admin users page UI: BANNED badges in list/detail, Moderation panel in detail modal (Ban dialog w/ required reason, Unban, Send Warning dialog, Delete Account type-email confirm), warnings history list.
+
+**i18n (EN+AR parity verified programmatically, 0 missing either way):**
+- `nav.accountSettings`; `dashboard.instructor.courseLifecycle.*` (17 keys); `accountSettings.*` (23 keys); `course.preview.*` (6 keys); `course.completedBanner`.
+- Note: python json rewrite normalized formatting of both message files (2-space indent, key order preserved).
+
+**Verified:**
+- `npx tsc --noEmit` exit 0; `npx next build` GREEN (new routes `[locale]/courses/[slug]/preview`, `[locale]/dashboard/settings`). ESLint not configured in repo (pre-existing).
+- 24 live E2E assertions against prod server: student sign-in → COMPLETED enrollment learn page 200 + banner; anon preview redirect payload; landing preview badge/link; non-enrolled volunteer CAN open preview; fake/non-preview lesson NOT served; course-update notifications delivered to enrolled-only with dedupe; banned user 403 at sign-in then unban restores; throwaway-user deletion anonymizes + auto-unpublishes + audits; unpublished course still open to enrolled student while absent from catalog; admin/instructor pages + settings load for all roles.
+- **Post-release incident: `/dashboard/enrollments` + `/dashboard/diplomas` reported 404.** Diagnosis: a long-lived stale `next-server` process was holding port 3000 with in-memory manifests from an older `.next`; repeated rebuilds underneath it produced route-manifest mismatch → spurious not-found pages for dashboard routes. Proven NOT a code regression: (a) `git stash` HEAD build reproduced identical 404s against the same stale process; (b) after `kill` + `rm -rf .next` + fresh `next build && next start`, headless-Chrome verification rendered `/dashboard/enrollments` (7 enrollments incl. COMPLETED), `/dashboard/diplomas`, wallet/certificates/settings, and instructor courses/home — 9/9 PASS. Operational rule: restart the server (`rm -rf .next` for prod) after schema or dependency changes; never trust a server process that predates a rebuild.
+
+---
+
 ## 2026-08-23 (Contact Page — working contact form + email delivery)
 
 ### Phase

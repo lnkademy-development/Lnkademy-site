@@ -73,10 +73,24 @@ enum QuizAttemptStatus {
   PENDING_REVIEW
 }
 
+enum TranscriptProcessingStatus {
+  NOT_STARTED
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum TranscriptSource {
+  MANUAL
+  AUTO_EXTRACTED
+}
+
 enum WalletLedgerType {
   TOP_UP
   ENROLLMENT_PURCHASE
   ENROLLMENT_REFUND
+  AI_ENTITLEMENT
   ADMIN_ADJUSTMENT
   ADMIN_DEBIT
   INSTRUCTOR_EARNING
@@ -362,8 +376,16 @@ model User {
   avatarUrl     String?
   locale        String   @default("en")
   isSystem      Boolean  @default(false)
+  deletedAt     DateTime?
+  bannedAt      DateTime?
+  banReason     String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+
+   warnings                     UserWarning[]
+   warningsIssued               UserWarning[]           @relation("WarningIssuer")
+   transcriptsUploaded          CourseTranscript[]      @relation("TranscriptUploader")
+   aiEntitlements               CourseAiEntitlement[]
 
   sessions                     Session[]
   accounts                     Account[]
@@ -448,6 +470,8 @@ model User {
   analyticsAccess              AnalyticsAccess[]          @relation("AnalyticsAccessUser")
   analyticsAccessGranted       AnalyticsAccess[]          @relation("AnalyticsAccessGrantor")
   supportRequests              SupportRequest[]           @relation("SupportRequestUser")
+  coInstructorCourses          CourseInstructor[]         @relation("CoInstructorCourses")
+  coInstructorDiplomas         DiplomaInstructor[]        @relation("CoInstructorDiplomas")
 }
 
 model Session {
@@ -566,7 +590,7 @@ model Course {
   status                           CourseStatus   @default(DRAFT)
   publishedAt                      DateTime?
   isFeatured                       Boolean        @default(false)
-  aiAssistantEnabled               Boolean        @default(true)
+  aiAssistantEnabled               Boolean        @default(false)
   communityEnabled                 Boolean        @default(true)
   enrolledCount                    Int            @default(0)
   averageRating                    Float          @default(0)
@@ -581,8 +605,9 @@ model Course {
   tags                             String[]       @default([])
   faqs                             Json?
   displayOrder                     Float?
-  createdAt                        DateTime       @default(now())
-  updatedAt                        DateTime       @updatedAt
+  deletedAt                        DateTime?
+  createdAt                        DateTime @default(now())
+  updatedAt                        DateTime @updatedAt
 
   modules              Module[]
   enrollments          Enrollment[]
@@ -600,14 +625,49 @@ model Course {
   advertisingPurchases AdvertisingPurchase[]
   studyReminders       StudyReminder[]
   courseNotes          CourseNote[]
-  diplomaCourses       DiplomaCourse[]
-  analyticsAccessEntries AnalyticsAccess[]
+   diplomaCourses       DiplomaCourse[]
+   analyticsAccessEntries AnalyticsAccess[]
+   transcripts          CourseTranscript[]
+   aiEntitlements       CourseAiEntitlement[]
+   coInstructors        CourseInstructor[]
 
-  @@index([slug])
+   @@index([slug])
   @@index([instructorId])
   @@index([categoryId])
   @@index([status])
   @@index([status, publishedAt])
+}
+
+// ─── CO-INSTRUCTORS (many-to-many) ─────────────────────
+
+model CourseInstructor {
+  id        String  @id @default(cuid())
+  courseId   String
+  course     Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User    @relation("CoInstructorCourses", fields: [userId], references: [id], onDelete: Cascade)
+  role       String  @default("co") // "lead" | "co"
+  sortOrder  Int     @default(0)
+  createdAt  DateTime @default(now())
+
+  @@unique([courseId, userId])
+  @@index([courseId])
+  @@index([userId])
+}
+
+model DiplomaInstructor {
+  id         String   @id @default(cuid())
+  diplomaId  String
+  diploma    Diploma  @relation(fields: [diplomaId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation("CoInstructorDiplomas", fields: [userId], references: [id], onDelete: Cascade)
+  role       String   @default("co") // "lead" | "co"
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  @@unique([diplomaId, userId])
+  @@index([diplomaId])
+  @@index([userId])
 }
 
 // ─── DIPLOMAS ───────────────────────────────────────────
@@ -635,6 +695,7 @@ model Diploma {
   courses      DiplomaCourse[]
   enrollments  Enrollment[]         @relation("DiplomaEnrollments")
   certificates DiplomaCertificate[]
+  coInstructors DiplomaInstructor[]
 
   @@index([slug])
   @@index([instructorId])
@@ -2373,4 +2434,81 @@ model SupportRequest {
   @@index([category])
   @@index([userId])
   @@index([createdAt])
+}
+
+// ─── USER WARNINGS (admin moderation) ────────────────────
+
+model UserWarning {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message     String
+  issuedById  String?
+  issuedBy    User?    @relation("WarningIssuer", fields: [issuedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ─── COURSE AI ASSISTANT ────────────────────────────────
+
+model CourseTranscript {
+  id                String                      @id @default(cuid())
+  courseId           String
+  course            Course                      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  language          CourseLanguage              @default(EN)
+  transcript        String                      @default("")
+  segments          Json?                       // [{ start: float, end: float, text: string }]
+  processingStatus  TranscriptProcessingStatus  @default(NOT_STARTED)
+  source            TranscriptSource            @default(MANUAL)
+  uploadedById      String?
+  uploadedBy        User?                       @relation("TranscriptUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt         DateTime                    @default(now())
+  updatedAt         DateTime                    @updatedAt
+
+  @@unique([courseId, language])
+  @@index([courseId])
+}
+
+model CourseAiEntitlement {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId       String
+  course        Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  purchasedAt   DateTime  @default(now())
+  pricePaid     Decimal?  @db.Decimal(10, 2)
+  ledgerEntryId String?
+  createdAt     DateTime  @default(now())
+
+  @@unique([userId, courseId])
+  @@index([userId])
+  @@index([courseId])
+}
+
+model AiPricingRule {
+  id            String    @id @default(cuid())
+  minHours      Int       // minimum course estimatedHours for this tier
+  maxHours      Int?      // null = no upper bound (infinity tier)
+  price         Decimal   @db.Decimal(10, 2)
+  label         String    // e.g. "Basic AI", "Advanced AI"
+  isActive      Boolean   @default(true)
+  sortOrder     Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([isActive])
+  @@index([minHours])
+}
+
+model AiDailyUsage {
+  id           String   @id @default(cuid())
+  userId       String
+  date         DateTime @db.Date
+  messageCount Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([userId, date])
+  @@index([userId])
 }

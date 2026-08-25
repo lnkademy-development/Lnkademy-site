@@ -429,7 +429,8 @@ export function LessonWizard({
         if (type === "PEER_REVIEW") {
           payload.peerReview = peerReview;
         }
-        if (type === "QUIZ" || type === "ATTACHMENT") payload.isPreview = isPreview;
+        // Persist the free-preview flag for every lesson type.
+        payload.isPreview = isPreview;
 
         await updateLesson(payload);
         if (type === "PEER_REVIEW") {
@@ -663,6 +664,15 @@ export function LessonWizard({
               placeholder={t("textContentPlaceholder")}
             />
           </div>
+          <label className="flex items-end gap-2 pb-2">
+            <input
+              type="checkbox"
+              checked={isPreview}
+              onChange={(e) => setIsPreview(e.target.checked)}
+              className="accent-primary"
+            />
+            <span className="text-sm text-text">{t("videoPreview")}</span>
+          </label>
         </div>
       );
     }
@@ -753,6 +763,15 @@ export function LessonWizard({
             </label>
             <p className="text-xs text-text-muted mt-1">{t("attachmentHint")}</p>
           </div>
+          <label className="flex items-end gap-2 pb-2">
+            <input
+              type="checkbox"
+              checked={isPreview}
+              onChange={(e) => setIsPreview(e.target.checked)}
+              className="accent-primary"
+            />
+            <span className="text-sm text-text">{t("videoPreview")}</span>
+          </label>
         </div>
       );
     }
@@ -805,6 +824,15 @@ export function LessonWizard({
               rows={3}
               className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm resize-y"
             />
+          </label>
+          <label className="flex items-end gap-2 pb-2">
+            <input
+              type="checkbox"
+              checked={isPreview}
+              onChange={(e) => setIsPreview(e.target.checked)}
+              className="accent-primary"
+            />
+            <span className="text-sm text-text">{t("videoPreview")}</span>
           </label>
         </div>
       );
@@ -891,6 +919,15 @@ export function LessonWizard({
               className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm font-mono resize-y"
             />
             <p className="text-xs text-text-muted mt-1">{t("codeExpectedOutputHint")}</p>
+          </label>
+          <label className="flex items-end gap-2 pb-2">
+            <input
+              type="checkbox"
+              checked={isPreview}
+              onChange={(e) => setIsPreview(e.target.checked)}
+              className="accent-primary"
+            />
+            <span className="text-sm text-text">{t("videoPreview")}</span>
           </label>
         </div>
       );
@@ -992,6 +1029,15 @@ export function LessonWizard({
               <span className="text-sm text-text">{t("peerRequiredForCompletion")}</span>
             </label>
           </div>
+          <label className="flex items-end gap-2 pb-2">
+            <input
+              type="checkbox"
+              checked={isPreview}
+              onChange={(e) => setIsPreview(e.target.checked)}
+              className="accent-primary"
+            />
+            <span className="text-sm text-text">{t("videoPreview")}</span>
+          </label>
         </div>
       );
     }

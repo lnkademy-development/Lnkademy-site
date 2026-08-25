@@ -401,6 +401,7 @@ export async function getInstructorAnalytics() {
     const reviewStat = reviewStats.find((r) => r.courseId === course.id);
     return {
       ...course,
+      price: course.price != null ? Number(course.price) : null,
       liveEnrollmentCount: enrollmentCount,
       averageRating: reviewStat?._avg.rating ?? course.averageRating,
       reviewCount: reviewStat?._count ?? 0,
@@ -410,7 +411,7 @@ export async function getInstructorAnalytics() {
   return {
     courses: courseAnalytics,
     recentEnrollments,
-    totalEarnings: totalEarnings._sum.amount ?? 0,
+    totalEarnings: Number(totalEarnings._sum.amount ?? 0),
     totalStudents: enrollmentCounts.reduce((sum, e) => sum + e._count, 0),
     totalCourses: courses.length,
   };
@@ -604,14 +605,16 @@ export async function listAssistants() {
 export async function getMyCourses() {
   const { userId } = await requireInstructorSession();
 
-  return db.course.findMany({
-    where: { instructorId: userId },
+  const courses = await db.course.findMany({
+    where: { instructorId: userId, deletedAt: null },
     orderBy: { createdAt: "desc" },
     select: {
       id: true, title: true, slug: true, status: true, enrolledCount: true, averageRating: true,
       price: true, createdAt: true,
     },
   });
+
+  return courses.map((c) => ({ ...c, price: c.price != null ? Number(c.price) : null }));
 }
 
 // ─── Get Instructor Dashboard Summary ──────────────────

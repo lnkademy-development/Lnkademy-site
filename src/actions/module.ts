@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
+import { notifyStudentsOfCourseUpdate } from "@/lib/services/course-notifications";
 import {
   createModuleSchema,
   updateModuleSchema,
@@ -35,8 +36,7 @@ async function requireInstructorSession() {
 
 // ─── Ownership Check ───────────────────────────────────
 
-async function assertCourseOwner(courseId: string, user: UserWithRoles): Promise<void> {
-  const course = await db.course.findUnique({
+async function assertCourseOwner(courseId: string, user: UserWithRoles): Promise<void> {  const course = await db.course.findUnique({
     where: { id: courseId },
     select: { instructorId: true },
   });
@@ -62,6 +62,22 @@ async function assertLessonOwner(lessonId: string, user: UserWithRoles): Promise
   });
   if (!lesson) throw new Error("NOT_FOUND: Lesson not found");
   await assertCourseOwner(lesson.module.courseId, user);
+}
+
+async function getCourseIdForModule(moduleId: string): Promise<string | null> {
+  const mod = await db.module.findUnique({
+    where: { id: moduleId },
+    select: { courseId: true },
+  });
+  return mod?.courseId ?? null;
+}
+
+async function getCourseIdForLesson(lessonId: string): Promise<string | null> {
+  const lesson = await db.lesson.findUnique({
+    where: { id: lessonId },
+    select: { module: { select: { courseId: true } } },
+  });
+  return lesson?.module.courseId ?? null;
 }
 
 // ─── Module CRUD ───────────────────────────────────────
@@ -93,6 +109,8 @@ export async function createModule(input: CreateModuleInput) {
     details: { courseId: parsed.courseId, title: parsed.title },
   });
 
+  notifyStudentsOfCourseUpdate(parsed.courseId, `A new module "${module.title}" was added to the course.`).catch(console.error);
+
   return module;
 }
 
@@ -101,6 +119,11 @@ export async function updateModule(input: UpdateModuleInput) {
   const parsed = updateModuleSchema.parse(input);
 
   await assertModuleOwner(parsed.id, user);
+
+  const existingModule = await db.module.findUnique({
+    where: { id: parsed.id },
+    select: { courseId: true, title: true },
+  });
 
   const module = await db.module.update({
     where: { id: parsed.id },
@@ -118,6 +141,13 @@ export async function updateModule(input: UpdateModuleInput) {
     details: { changes: { title: parsed.title, sortOrder: parsed.sortOrder } },
   });
 
+  if (existingModule && parsed.title !== undefined && parsed.title !== existingModule.title) {
+    notifyStudentsOfCourseUpdate(
+      existingModule.courseId,
+      `The module "${existingModule.title}" was renamed to "${module.title}".`
+    ).catch(console.error);
+  }
+
   return module;
 }
 
@@ -126,6 +156,11 @@ export async function deleteModule(input: { id: string }) {
   const parsed = deleteModuleSchema.parse(input);
 
   await assertModuleOwner(parsed.id, user);
+
+  const existingModule = await db.module.findUnique({
+    where: { id: parsed.id },
+    select: { courseId: true, title: true },
+  });
 
   await db.module.delete({ where: { id: parsed.id } });
 
@@ -136,6 +171,13 @@ export async function deleteModule(input: { id: string }) {
     targetId: parsed.id,
     details: { action: "deleted" },
   });
+
+  if (existingModule) {
+    notifyStudentsOfCourseUpdate(
+      existingModule.courseId,
+      `The module "${existingModule.title}" was removed from the course.`
+    ).catch(console.error);
+  }
 }
 
 export async function reorderModules(input: { courseId: string; moduleIds: string[] }) {
@@ -200,6 +242,11 @@ export async function createLesson(input: CreateLessonInput) {
     details: { moduleId: parsed.moduleId, title: parsed.title, type: parsed.type },
   });
 
+  notifyStudentsOfCourseUpdate(
+    await getCourseIdForModule(parsed.moduleId).then((id) => id ?? ""),
+    `A new lecture "${lesson.title}" was added to the course.`
+  ).catch(console.error);
+
   return lesson;
 }
 
@@ -238,6 +285,11 @@ export async function updateLesson(input: UpdateLessonInput) {
     details: { changes: { title: parsed.title, type: parsed.type } },
   });
 
+  notifyStudentsOfCourseUpdate(
+    (await getCourseIdForLesson(parsed.id)) ?? "",
+    `The lecture "${lesson.title}" was updated by the instructor.`
+  ).catch(console.error);
+
   return lesson;
 }
 
@@ -246,6 +298,12 @@ export async function deleteLesson(input: { id: string }) {
   const parsed = deleteLessonSchema.parse(input);
 
   await assertLessonOwner(parsed.id, user);
+
+  const courseId = await getCourseIdForLesson(parsed.id);
+  const existingLesson = await db.lesson.findUnique({
+    where: { id: parsed.id },
+    select: { title: true },
+  });
 
   await db.lesson.delete({ where: { id: parsed.id } });
 
@@ -256,6 +314,13 @@ export async function deleteLesson(input: { id: string }) {
     targetId: parsed.id,
     details: { action: "deleted" },
   });
+
+  if (existingLesson) {
+    notifyStudentsOfCourseUpdate(
+      courseId ?? "",
+      `The lecture "${existingLesson.title}" was removed from the course.`
+    ).catch(console.error);
+  }
 }
 
 export async function reorderLessons(input: { moduleId: string; lessonIds: string[] }) {
@@ -314,6 +379,11 @@ export async function addAttachment(input: {
     details: { lessonId: parsed.lessonId, fileName: parsed.fileName },
   });
 
+  notifyStudentsOfCourseUpdate(
+    (await getCourseIdForLesson(parsed.lessonId)) ?? "",
+    `New material "${parsed.fileName}" was added to the course resources.`
+  ).catch(console.error);
+
   return attachment;
 }
 
@@ -323,7 +393,7 @@ export async function removeAttachment(input: { id: string }) {
 
   const attachment = await db.lessonAttachment.findUnique({
     where: { id: parsed.id },
-    select: { lessonId: true },
+    select: { lessonId: true, fileName: true },
   });
   if (!attachment) throw new Error("NOT_FOUND: Attachment not found");
 
@@ -338,6 +408,11 @@ export async function removeAttachment(input: { id: string }) {
     targetId: parsed.id,
     details: { action: "deleted" },
   });
+
+  notifyStudentsOfCourseUpdate(
+    (await getCourseIdForLesson(attachment.lessonId)) ?? "",
+    `The material "${attachment.fileName}" was removed from the course resources.`
+  ).catch(console.error);
 }
 
 // ─── Read Actions ──────────────────────────────────────
@@ -439,6 +514,11 @@ export async function saveQuizDefinition(input: { lessonId: string; quiz: unknow
       maxAttempts: definition.maxAttempts,
     },
   });
+
+  notifyStudentsOfCourseUpdate(
+    (await getCourseIdForLesson(input.lessonId)) ?? "",
+    "A quiz in this course was updated by the instructor."
+  ).catch(console.error);
 
   return { saved: true };
 }

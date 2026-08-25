@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { loadLearnCourse } from "@/lib/learn-course";
 import { Player } from "@/components/learning/player";
+import { getTranslations } from "next-intl/server";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ export default async function LearnPage(props: LearnPageProps) {
     notFound();
   }
 
-  const { courseId, userId, isOwner, course, modules } = data;
+  const { courseId, userId, isOwner, enrollmentStatus, course, modules } = data;
 
   const existingReview = await db.courseReview.findUnique({
     where: { courseId_userId: { courseId, userId } },
@@ -35,8 +36,21 @@ export default async function LearnPage(props: LearnPageProps) {
     redirect(`/courses/${slug}`);
   }
 
+  const completed =
+    enrollmentStatus === "COMPLETED";
+  const tCourse = completed ? await getTranslations("course") : null;
+
   return (
-    <Player
+    <div>
+      {completed && tCourse && (
+        <div className="bg-success/10 border-b border-success/20 px-4 py-2 flex items-center justify-center gap-2 text-sm text-success">
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          {tCourse("completedBanner")}
+        </div>
+      )}
+      <Player
       course={{
         id: course.id,
         title: course.title,
@@ -76,5 +90,6 @@ export default async function LearnPage(props: LearnPageProps) {
       hasReviewed={!!existingReview}
       embedded
     />
+    </div>
   );
 }

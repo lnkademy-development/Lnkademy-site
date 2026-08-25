@@ -13,8 +13,23 @@ import {
   BookOpen,
   Copy,
   Check,
+  Ban,
+  AlertTriangle,
+  Trash2,
+  BellRing,
+  ShieldCheck,
 } from "lucide-react";
-import { listUsers, getUserDetail, grantUserRole, revokeUserRole } from "@/actions/admin";
+import {
+  listUsers,
+  getUserDetail,
+  grantUserRole,
+  revokeUserRole,
+  banUser,
+  unbanUser,
+  warnUser,
+  adminDeleteUser,
+  listUserWarnings,
+} from "@/actions/admin";
 
 function UserIdCopy({ id }: { id: string }) {
   const [copied, setCopied] = useState(false);
@@ -59,6 +74,8 @@ interface UserItem {
   username: string | null;
   avatarUrl: string | null;
   createdAt: Date;
+  bannedAt: Date | null;
+  deletedAt: Date | null;
   roleAssignments: RoleAssignment[];
   walletBalance: number | null;
   enrollmentCount: number;
@@ -96,6 +113,16 @@ export default function AdminUsersPage() {
   const [grantNotes, setGrantNotes] = useState("");
   const [granting, setGranting] = useState(false);
 
+  // Moderation state
+  const [modBusy, setModBusy] = useState(false);
+  const [showBanModal, setShowBanModal] = useState(false);
+  const [banReason, setBanReason] = useState("");
+  const [showWarnModal, setShowWarnModal] = useState(false);
+  const [warnMessage, setWarnMessage] = useState("");
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteConfirmEmail, setDeleteConfirmEmail] = useState("");
+  const [warnings, setWarnings] = useState<{ id: string; message: string; createdAt: Date; issuedBy: { name: string | null } | null }[]>([]);
+
   const loadUsers = useCallback(async (p: number, s: string) => {
     setLoading(true);
     try {
@@ -124,10 +151,87 @@ export default function AdminUsersPage() {
     try {
       const detail = await getUserDetail(userId);
       setSelectedUser(detail as UserDetail);
+      listUserWarnings(userId)
+        .then(setWarnings)
+        .catch(() => setWarnings([]));
     } catch (e) {
       setError(String(e));
     } finally {
       setDetailLoading(false);
+    }
+  };
+
+  const refreshDetail = async () => {
+    if (!selectedUser) return;
+    try {
+      const [detail, w] = await Promise.all([
+        getUserDetail(selectedUser.id),
+        listUserWarnings(selectedUser.id),
+      ]);
+      setSelectedUser(detail as UserDetail);
+      setWarnings(w);
+    } catch (e) {
+      setError(String(e));
+    }
+    loadUsers(page, search);
+  };
+
+  const handleBan = async () => {
+    if (!selectedUser || !banReason.trim()) return;
+    setModBusy(true);
+    try {
+      await banUser({ userId: selectedUser.id, reason: banReason.trim() });
+      setShowBanModal(false);
+      setBanReason("");
+      await refreshDetail();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setModBusy(false);
+    }
+  };
+
+  const handleUnban = async () => {
+    if (!selectedUser) return;
+    setModBusy(true);
+    try {
+      await unbanUser({ userId: selectedUser.id });
+      await refreshDetail();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setModBusy(false);
+    }
+  };
+
+  const handleWarn = async () => {
+    if (!selectedUser || !warnMessage.trim()) return;
+    setModBusy(true);
+    try {
+      await warnUser({ userId: selectedUser.id, message: warnMessage.trim() });
+      setShowWarnModal(false);
+      setWarnMessage("");
+      await refreshDetail();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setModBusy(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!selectedUser) return;
+    setModBusy(true);
+    try {
+      await adminDeleteUser({ userId: selectedUser.id, confirmEmail: deleteConfirmEmail });
+      setShowDeleteModal(false);
+      setDeleteConfirmEmail("");
+      setSelectedUser(null);
+      loadUsers(page, search);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setModBusy(false);
     }
   };
 
@@ -212,7 +316,15 @@ export default function AdminUsersPage() {
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-surface border border-border rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-text">{selectedUser.name}</h2>
+              <h2 className="text-lg font-bold text-text flex items-center gap-2">
+                {selectedUser.name}
+                {selectedUser.bannedAt && (
+                  <span className="px-2 py-0.5 bg-red-100 text-red-700 text-xs rounded-full font-medium">Banned</span>
+                )}
+                {selectedUser.deletedAt && (
+                  <span className="px-2 py-0.5 bg-neutral-200 text-neutral-600 text-xs rounded-full font-medium">Deleted</span>
+                )}
+              </h2>
               <button onClick={() => setSelectedUser(null)} className="text-text-muted hover:text-text text-sm">Close</button>
             </div>
             <p className="text-sm text-text-muted mb-4">
@@ -304,6 +416,70 @@ export default function AdminUsersPage() {
               {granting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Shield className="w-4 h-4" />}
               Grant Role
             </button>
+
+            {/* Moderation */}
+            <div className="mt-6 pt-4 border-t border-border">
+              <h3 className="font-semibold text-text mb-3">Moderation</h3>
+              {selectedUser.bannedAt && (
+                <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3">
+                  Banned since {new Date(selectedUser.bannedAt).toLocaleDateString()}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                {selectedUser.bannedAt ? (
+                  <button
+                    onClick={handleUnban}
+                    disabled={modBusy}
+                    className="flex items-center gap-1.5 px-3 py-2 bg-green-600 text-white rounded-lg text-xs font-medium hover:bg-green-700 disabled:opacity-50"
+                  >
+                    {modBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                    Unban User
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => setShowBanModal(true)}
+                    disabled={modBusy || !!selectedUser.deletedAt}
+                    className="flex items-center gap-1.5 px-3 py-2 bg-red-600 text-white rounded-lg text-xs font-medium hover:bg-red-700 disabled:opacity-50"
+                  >
+                    <Ban className="w-3.5 h-3.5" />
+                    Ban User
+                  </button>
+                )}
+                <button
+                  onClick={() => setShowWarnModal(true)}
+                  disabled={modBusy || !!selectedUser.deletedAt}
+                  className="flex items-center gap-1.5 px-3 py-2 border border-amber-400 text-amber-700 rounded-lg text-xs font-medium hover:bg-amber-50 disabled:opacity-50"
+                >
+                  <BellRing className="w-3.5 h-3.5" />
+                  Send Warning
+                </button>
+                <button
+                  onClick={() => setShowDeleteModal(true)}
+                  disabled={modBusy || !!selectedUser.deletedAt}
+                  className="flex items-center gap-1.5 px-3 py-2 border border-red-300 text-red-700 rounded-lg text-xs font-medium hover:bg-red-50 disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete Account
+                </button>
+              </div>
+
+              {/* Warning history */}
+              {warnings.length > 0 && (
+                <div className="mt-4">
+                  <h4 className="text-xs font-semibold text-text-muted uppercase mb-2">Warnings ({warnings.length})</h4>
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                    {warnings.map((w) => (
+                      <div key={w.id} className="bg-surface-muted rounded-lg px-3 py-2 text-xs">
+                        <p className="text-text">{w.message}</p>
+                        <p className="text-text-muted mt-0.5">
+                          by {w.issuedBy?.name ?? "Unknown"} • {new Date(w.createdAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -330,7 +506,12 @@ export default function AdminUsersPage() {
                 {user.name.charAt(0).toUpperCase()}
               </div>
               <div className="min-w-0">
-                <p className="font-medium text-text text-sm">{user.name}</p>
+                <p className="font-medium text-text text-sm flex items-center gap-1.5">
+                  {user.name}
+                  {user.bannedAt && (
+                    <span className="px-1.5 py-0.5 bg-red-100 text-red-700 text-[10px] rounded-full font-medium">BANNED</span>
+                  )}
+                </p>
                 <p className="text-xs text-text-muted">{user.email}</p>
                 <UserIdCopy id={user.id} />
               </div>
@@ -350,6 +531,119 @@ export default function AdminUsersPage() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Ban modal */}
+      {showBanModal && selectedUser && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-surface border border-border rounded-lg max-w-md w-full p-6">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center shrink-0">
+                <Ban className="w-5 h-5 text-red-600" />
+              </div>
+              <h3 className="text-lg font-bold text-text">Ban {selectedUser.name}?</h3>
+            </div>
+            <p className="text-sm text-text-muted mb-4">
+              The user will be logged out immediately and blocked from signing in. Their data is preserved.
+            </p>
+            <label className="block text-sm font-medium text-text mb-1.5">Reason (required)</label>
+            <textarea
+              value={banReason}
+              onChange={(e) => setBanReason(e.target.value)}
+              rows={3}
+              maxLength={500}
+              placeholder="Explain why this account is being banned..."
+              className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm mb-4"
+            />
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setShowBanModal(false)} disabled={modBusy} className="px-4 py-2 border border-border rounded-lg text-sm">Cancel</button>
+              <button
+                onClick={handleBan}
+                disabled={modBusy || !banReason.trim()}
+                className="flex items-center gap-1.5 px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-medium hover:bg-red-700 disabled:opacity-50"
+              >
+                {modBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Ban className="w-4 h-4" />}
+                Ban User
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Warning modal */}
+      {showWarnModal && selectedUser && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-surface border border-border rounded-lg max-w-md w-full p-6">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-full bg-amber-100 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5 text-amber-600" />
+              </div>
+              <h3 className="text-lg font-bold text-text">Warn {selectedUser.name}</h3>
+            </div>
+            <p className="text-sm text-text-muted mb-3">
+              The warning is recorded and sent to the user as an in-platform notification.
+            </p>
+            <textarea
+              value={warnMessage}
+              onChange={(e) => setWarnMessage(e.target.value)}
+              rows={4}
+              maxLength={2000}
+              placeholder="Describe the violation or concern..."
+              className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm mb-4"
+            />
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setShowWarnModal(false)} disabled={modBusy} className="px-4 py-2 border border-border rounded-lg text-sm">Cancel</button>
+              <button
+                onClick={handleWarn}
+                disabled={modBusy || !warnMessage.trim()}
+                className="flex items-center gap-1.5 px-4 py-2 bg-amber-500 text-white rounded-lg text-sm font-medium hover:bg-amber-600 disabled:opacity-50"
+              >
+                {modBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <BellRing className="w-4 h-4" />}
+                Send Warning
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete modal */}
+      {showDeleteModal && selectedUser && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-surface border border-border rounded-lg max-w-md w-full p-6">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5 text-red-600" />
+              </div>
+              <h3 className="text-lg font-bold text-text">Delete {selectedUser.name}&apos;s account?</h3>
+            </div>
+            <p className="text-sm text-text-muted mb-3">
+              This action is effectively irreversible. Personal data is anonymized; financial and audit records are preserved for compliance.
+            </p>
+            <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3">
+              Their published courses will be unpublished and they will be permanently logged out.
+            </p>
+            <label className="block text-sm font-medium text-text mb-1.5">
+              Type the user&apos;s email (<span className="font-mono">{selectedUser.email}</span>) to confirm:
+            </label>
+            <input
+              type="text"
+              value={deleteConfirmEmail}
+              onChange={(e) => setDeleteConfirmEmail(e.target.value)}
+              className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm mb-4"
+            />
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setShowDeleteModal(false)} disabled={modBusy} className="px-4 py-2 border border-border rounded-lg text-sm">Cancel</button>
+              <button
+                onClick={handleDelete}
+                disabled={modBusy || deleteConfirmEmail !== selectedUser.email}
+                className="flex items-center gap-1.5 px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-medium hover:bg-red-700 disabled:opacity-50"
+              >
+                {modBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                Delete Permanently
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

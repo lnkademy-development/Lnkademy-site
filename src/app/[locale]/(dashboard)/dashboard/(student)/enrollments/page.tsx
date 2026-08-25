@@ -177,7 +177,7 @@ export default function EnrollmentsPage() {
                             </p>
                           </div>
                           <Link
-                            href={course.enrolled && course.status !== "COMPLETED" ? `/courses/${course.slug}/learn` : `/courses/${course.slug}`}
+                            href={course.enrolled ? `/courses/${course.slug}/learn` : `/courses/${course.slug}`}
                             className="flex-shrink-0"
                           >
                             <ArrowRight className="w-4 h-4 text-text-muted hover:text-primary transition-colors" />
@@ -209,11 +209,7 @@ export default function EnrollmentsPage() {
               className="flex items-center gap-3 p-4 bg-surface border border-border rounded-lg hover:bg-surface-muted transition-colors"
             >
               <Link
-                href={
-                  enrollment.status === "ACTIVE"
-                    ? `/courses/${enrollment.course.slug}/learn`
-                    : `/courses/${enrollment.course.slug}`
-                }
+                href={`/courses/${enrollment.course.slug}/learn`}
                 className="flex items-center gap-4 flex-1 min-w-0"
               >
                 <BookOpen className="w-5 h-5 text-primary flex-shrink-0" />

@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { useSession } from "@/lib/auth-client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { enrollCourse, isEnrolledInCourse } from "@/actions/enrollment";
 import { getMyWalletBalance } from "@/actions/wallet";
 import { PromoInput, type AppliedPromo } from "@/components/checkout/promo-input";
@@ -11,14 +12,16 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 interface EnrollButtonProps {
   courseId: string;
+  courseSlug: string;
   price: number;
 }
 
 type ButtonState = "loading" | "idle" | "enrolling" | "enrolled" | "insufficient_balance" | "error";
 
-export function EnrollButton({ courseId, price }: EnrollButtonProps) {
+export function EnrollButton({ courseId, courseSlug, price }: EnrollButtonProps) {
   const t = useTranslations();
   const { data: session } = useSession();
+  const router = useRouter();
   const [state, setState] = useState<ButtonState>("loading");
   const [error, setError] = useState<string>("");
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
@@ -150,6 +153,7 @@ export function EnrollButton({ courseId, price }: EnrollButtonProps) {
     try {
       await enrollCourse({ courseId, promoCode });
       setState("enrolled");
+      router.push(`/courses/${courseSlug}/learn`);
     } catch (e: unknown) {
       let msg = t('course.enrollmentFailed');
       if (e instanceof Error) {

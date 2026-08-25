@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback, use } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Loader2, Save, BookOpen } from "lucide-react";
+import { ArrowLeft, Loader2, Save, BookOpen, Bot } from "lucide-react";
 import { getCourseForInstructor, updateCourse, getCatalogCategories } from "@/actions/course";
 import InstructorLogoField from "@/components/certificates/instructor-logo-field";
 
@@ -30,6 +30,7 @@ interface CourseData {
   certificateIncludeInstructorLogo: boolean;
   certificateIncludeOrganizationLogo: boolean;
   certificateLogoKey: string | null;
+  aiAssistantEnabled: boolean;
   tags: string[];
   faqs: { question: string; answer: string }[] | null;
   category: { id: string; name: string };
@@ -65,6 +66,7 @@ export default function EditCourseDetailsPage({
   const [certificateIncludeInstructorLogo, setCertificateIncludeInstructorLogo] = useState(false);
   const [certificateIncludeOrganizationLogo, setCertificateIncludeOrganizationLogo] = useState(false);
   const [certificateLogoKey, setCertificateLogoKey] = useState<string | null>(null);
+  const [aiAssistantEnabled, setAiAssistantEnabled] = useState(false);
   const [tags, setTags] = useState("");
   const [faqs, setFaqs] = useState("");
 
@@ -93,6 +95,7 @@ export default function EditCourseDetailsPage({
       setCertificateIncludeInstructorLogo(c.certificateIncludeInstructorLogo);
       setCertificateIncludeOrganizationLogo(c.certificateIncludeOrganizationLogo);
       setCertificateLogoKey(c.certificateLogoKey);
+      setAiAssistantEnabled(c.aiAssistantEnabled ?? false);
       setTags(c.tags.join(", "));
       setFaqs((c.faqs ?? []).map((f) => `${f.question} :: ${f.answer}`).join("\n"));
       setCategories(cats as Category[]);
@@ -130,6 +133,7 @@ export default function EditCourseDetailsPage({
         certificateIncludeInstructorLogo,
         certificateIncludeOrganizationLogo,
         certificateLogoKey: certificateLogoKey ?? null,
+        aiAssistantEnabled,
         tags: tags.split(",").map((tag) => tag.trim()).filter(Boolean),
         faqs: faqs
           .split("\n")
@@ -389,6 +393,33 @@ export default function EditCourseDetailsPage({
           </label>
           </>
         )}
+
+        <div className="p-4 bg-primary/5 border border-primary/20 rounded-lg space-y-3">
+          <div className="flex items-center gap-2">
+            <Bot className="w-5 h-5 text-primary" />
+            <span className="text-sm font-medium text-text">AI Learning Assistant</span>
+          </div>
+          <p className="text-xs text-text-muted">
+            Enable an AI tutor for this course. Students can purchase AI assistant access as a one-time add-on.
+            Requires course price of at least 200 LE.
+          </p>
+          {price && parseFloat(price) < 200 && (
+            <p className="text-xs text-amber-600 bg-amber-50 px-2 py-1 rounded">
+              Course price must be at least 200 LE to enable AI assistant.
+              Current price: {parseFloat(price).toLocaleString()} LE
+            </p>
+          )}
+          <label className={`flex items-center gap-2 text-sm cursor-pointer ${price && parseFloat(price) < 200 ? 'text-text-muted' : 'text-text'}`}>
+            <input
+              type="checkbox"
+              checked={aiAssistantEnabled}
+              onChange={(e) => setAiAssistantEnabled(e.target.checked)}
+              disabled={!price || parseFloat(price) < 200}
+              className="w-4 h-4 rounded border-border text-primary focus:ring-primary disabled:opacity-50"
+            />
+            Enable AI assistant for this course
+          </label>
+        </div>
 
         <div>
           <label className="block text-sm font-medium text-text mb-1">FAQs (optional, one per line as "Question :: Answer")</label>

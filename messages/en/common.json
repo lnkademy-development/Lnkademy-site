@@ -134,7 +134,9 @@
     "announcementBar": "Announcement Bar",
     "studentAnalytics": "Student Analytics",
     "supportRequests": "Support Requests",
-    "coursesGeneralAnalytics": "Courses Analytics"
+    "aiPricing": "AI Pricing Rules",
+    "coursesGeneralAnalytics": "Courses Analytics",
+    "accountSettings": "Account Settings"
   },
   "footer": {
     "description": "LNKADEMY is a bilingual EdTech marketplace connecting students with expert instructors in Egypt.",
@@ -352,6 +354,7 @@
     "curriculum": "Curriculum",
     "reviews": "Reviews",
     "instructor": "Instructor",
+    "coInstructors": "Co-Instructors",
     "whatYouWillLearn": "What You Will Learn",
     "requirements": "Requirements",
     "description": "Description",
@@ -622,7 +625,16 @@
       "saveFailed": "Failed to save note",
       "deleteFailed": "Failed to delete note",
       "noteCount": "{count, plural, one {# note} other {# notes}}"
-    }
+    },
+    "preview": {
+      "badge": "Free Preview",
+      "backToCourse": "Back to course",
+      "noContent": "This preview has no content to display.",
+      "materials": "Preview materials",
+      "enrollPrompt": "Enjoying the preview? Enroll to unlock all lessons, materials, and a certificate.",
+      "enrollCta": "View Course"
+    },
+    "completedBanner": "Course completed — you can review any lesson at any time."
   },
   "diploma": {
     "badge": "Diploma",
@@ -632,6 +644,7 @@
     "free": "Free",
     "coursesSeparately": "Courses bought separately: {total}",
     "enrolled": "You're enrolled in this diploma",
+    "startLearning": "Start Learning",
     "goToMyCourses": "Go to my courses",
     "insufficientBalance": "Insufficient balance. Your wallet has {balance} {currency}, needed {price} {currency}.",
     "purchaseFailed": "Purchase failed. Please try again.",
@@ -952,6 +965,25 @@
       "studentsCount": "{count} students",
       "manage": "Manage",
       "advertiseCourse": "Advertise",
+      "courseLifecycle": {
+        "unpublish": "Unpublish",
+        "unpublishTitle": "Unpublish this course?",
+        "unpublishBody": "\"{title}\" will be removed from the marketplace immediately.",
+        "unpublishPointDiscovery": "The course disappears from discovery, search, and your public profile.",
+        "unpublishPointEnrolled": "Enrolled students keep full access to all content.",
+        "unpublishPointRepublish": "You can submit it for review again at any time to republish it.",
+        "unpublishSuccess": "\"{title}\" has been unpublished. Enrolled students still have access.",
+        "republish": "Submit for Review",
+        "republishSuccess": "\"{title}\" was submitted for review. It will be published once approved.",
+        "studentsKeepAccess": "Students keep access",
+        "delete": "Delete",
+        "deleteTitle": "Delete this course?",
+        "deleteBody": "\"{title}\" will be permanently removed from the platform for you and all students.",
+        "deleteIrreversible": "This action is effectively irreversible. Financial and audit records are preserved, but the course content becomes inaccessible to everyone, including enrolled students.",
+        "deleteTypeConfirm": "Type DELETE to confirm",
+        "deleteSuccess": "\"{title}\" has been deleted.",
+        "cancel": "Cancel"
+      },
       "manageCourses": "Manage Courses",
       "viewAllCourses": "View All Courses",
       "courseAssistants": "Course Assistants",
@@ -1612,7 +1644,6 @@
         "statusUpdated": "Request status updated successfully",
         "errorGeneric": "Something went wrong. Please try again.",
         "approvedAccess": "Approved! {count} course access grant(s) created.",
-        "instructor": "Instructor",
         "items": "Items",
         "note": "Note",
         "price": "Price",
@@ -3198,5 +3229,30 @@
       "emptyState": "No support requests found.",
       "noUser": "Anonymous"
     }
+  },
+  "accountSettings": {
+    "title": "Account Settings",
+    "subtitle": "Manage your account information and preferences",
+    "accountInfo": "Account Information",
+    "name": "Name",
+    "email": "Email",
+    "memberSince": "Member since",
+    "walletBalance": "Wallet balance",
+    "enrollments": "Enrollments",
+    "certificates": "Certificates",
+    "dangerZone": "Danger Zone",
+    "deleteDescription": "Permanently delete your account. This cannot be undone.",
+    "deletePointAccess": "You will be signed out immediately and unable to sign back in.",
+    "deletePointCourses": "Courses you own will be unpublished from the marketplace.",
+    "deletePointRecords": "Financial and enrollment records are anonymized but preserved for legal compliance.",
+    "deleteButton": "Delete My Account",
+    "deleteConfirmTitle": "Delete your account?",
+    "deleteIrreversible": "This action is permanent. Your personal data will be anonymized and you will lose access to all enrollments, certificates, and course content.",
+    "deleteOwnedCourses": "You own {count} published course(s) — they will be unpublished automatically.",
+    "deleteTypeConfirm": "Type DELETE to confirm",
+    "cancel": "Cancel",
+    "deleting": "Deleting...",
+    "deleteConfirmButton": "Delete Permanently",
+    "deleteError": "Failed to delete account. Please try again."
   }
 }

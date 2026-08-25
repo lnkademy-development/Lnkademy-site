@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import path from "node:path";
+import { headers } from "next/headers";
+import { auth } from "@/lib/auth";
 import { storage } from "@/lib/storage";
+import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -12,6 +15,22 @@ const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
 
 export async function POST(req: NextRequest) {
   try {
+    const session = await auth.api.getSession({ headers: await headers() });
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+    }
+
+    const { allowed } = await checkRateLimit(
+      `support-upload:${session.user.id}`,
+      RATE_LIMITS.FORM_SUBMIT
+    );
+    if (!allowed) {
+      return NextResponse.json(
+        { error: "RATE_LIMITED: Too many uploads. Please wait." },
+        { status: 429 }
+      );
+    }
+
     const formData = await req.formData();
     const file = formData.get("file");
 

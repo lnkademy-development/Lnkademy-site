@@ -87,7 +87,7 @@ export async function submitTopUpRequest(input: TopUpRequestInput) {
     },
   });
 
-  return topUpRequest;
+  return { ...topUpRequest, amount: Number(topUpRequest.amount) };
 }
 
 // ─── Admin: Approve Top-Up Request ─────────────────────
@@ -150,7 +150,10 @@ export async function approveTopUpRequest(input: { topUpRequestId: string }) {
     link: "/dashboard/wallet",
   });
 
-  return { topUpRequest, ledgerEntry };
+  return {
+    topUpRequest: { ...topUpRequest, amount: Number(topUpRequest.amount) },
+    ledgerEntry: { ...ledgerEntry, amount: Number(ledgerEntry.amount), balanceAfter: Number(ledgerEntry.balanceAfter) },
+  };
 }
 
 // ─── Admin: Reject Top-Up Request ──────────────────────
@@ -201,7 +204,7 @@ export async function rejectTopUpRequest(input: { topUpRequestId: string; reason
     link: "/dashboard/wallet",
   });
 
-  return topUpRequest;
+  return { ...topUpRequest, amount: Number(topUpRequest.amount) };
 }
 
 // ─── Admin: Direct Wallet Credit ───────────────────────
@@ -249,7 +252,7 @@ export async function adminDirectCredit(input: AdminCreditInput) {
     },
   });
 
-  return ledgerEntry;
+  return { ...ledgerEntry, amount: Number(ledgerEntry.amount), balanceAfter: Number(ledgerEntry.balanceAfter) };
 }
 
 // ─── Admin: Direct Wallet Debit ────────────────────────
@@ -327,7 +330,7 @@ export async function adminDirectDebit(input: AdminDebitInput) {
     link: "/dashboard/wallet",
   });
 
-  return ledgerEntry;
+  return { ...ledgerEntry, amount: Number(ledgerEntry.amount), balanceAfter: Number(ledgerEntry.balanceAfter) };
 }
 
 // ─── Admin: Bulk Direct Wallet Credit ──────────────────
@@ -519,13 +522,15 @@ export async function searchUsersForFunding(query: string) {
 export async function getPendingTopUpRequests() {
   await requireAdminSession();
 
-  return db.topUpRequest.findMany({
+  const requests = await db.topUpRequest.findMany({
     where: { status: "PENDING_APPROVAL" },
     orderBy: { createdAt: "asc" },
     include: {
       user: { select: { id: true, name: true, email: true, username: true } },
     },
   });
+
+  return requests.map((r) => ({ ...r, amount: Number(r.amount) }));
 }
 
 // ─── Student: Read Own Top-Up Requests ─────────────────

@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { recomputeInstructorBadges } from "@/lib/services/badges";
+import { notifyStudentsOfCourseUpdate } from "@/lib/services/course-notifications";
 import { ensureUniqueSlug, generateSlug } from "@/lib/slug";
 import {
   createCourseSchema,
@@ -17,6 +18,7 @@ import {
   type UpdateCourseInput,
 } from "@/lib/validations/course";
 import type { CourseStatus, Prisma } from "@prisma/client";
+import { loadPreviewLesson } from "@/lib/learn-course";
 
 // ─── Session Helpers ───────────────────────────────────
 
@@ -103,9 +105,7 @@ export async function updateCourse(input: UpdateCourseInput) {
 
   const existing = await db.course.findUnique({ where: { id: parsed.id } });
   if (!existing) throw new Error("NOT_FOUND: Course not found");
-  if (existing.status === "PUBLISHED") {
-    throw new Error("CONFLICT: Cannot edit a published course — unpublish first");
-  }
+  if (existing.deletedAt) throw new Error("NOT_FOUND: Course not found");
 
   let slug = existing.slug;
   if (parsed.title && parsed.title !== existing.title) {
@@ -152,6 +152,20 @@ export async function updateCourse(input: UpdateCourseInput) {
     details: { before: { title: existing.title }, after: { title: course.title } },
   });
 
+  // Published-course edits are student-visible: notify enrolled students.
+  if (existing.status === "PUBLISHED") {
+    const changed: string[] = [];
+    if (parsed.description !== undefined && parsed.description !== existing.description) changed.push("course description");
+    if (parsed.title !== undefined && parsed.title !== existing.title) changed.push("course details");
+    if (parsed.thumbnailUrl !== undefined && parsed.thumbnailUrl !== existing.thumbnailUrl) changed.push("course cover");
+    if (parsed.learningOutcomes !== undefined) changed.push("learning outcomes");
+    if (changed.length === 0) changed.push("course information");
+    notifyStudentsOfCourseUpdate(
+      course.id,
+      `The instructor updated the ${[...new Set(changed)].join(", ")}.`
+    ).catch(console.error);
+  }
+
   return course;
 }
 
@@ -162,9 +176,10 @@ export async function submitForReview(input: { courseId: string }) {
   await assertCourseOwner(parsed.courseId, user);
 
   const course = await db.course.findUnique({ where: { id: parsed.courseId } });
-  if (!course) throw new Error("NOT_FOUND: Course not found");
-  if (course.status !== "DRAFT") {
-    throw new Error(`CONFLICT: Cannot submit ${course.status} course for review — must be DRAFT`);
+  if (!course || course.deletedAt) throw new Error("NOT_FOUND: Course not found");
+  // DRAFT → first publication review; ARCHIVED → republish after unpublish.
+  if (course.status !== "DRAFT" && course.status !== "ARCHIVED") {
+    throw new Error(`CONFLICT: Cannot submit ${course.status} course for review — must be DRAFT or ARCHIVED`);
   }
 
   const updated = await db.course.update({
@@ -177,7 +192,7 @@ export async function submitForReview(input: { courseId: string }) {
     action: "course.submitForReview",
     targetType: "Course",
     targetId: parsed.courseId,
-    details: { from: "DRAFT", to: "PENDING_REVIEW" },
+    details: { from: course.status, to: "PENDING_REVIEW" },
   });
 
   return updated;
@@ -219,13 +234,22 @@ export async function publishCourse(input: { courseId: string }) {
 }
 
 export async function unpublishCourse(input: { courseId: string; reason?: string }) {
-  const { userId } = await requireAdminSession();
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  const userId = session.user.id;
 
   const course = await db.course.findUnique({ where: { id: input.courseId } });
-  if (!course) throw new Error("NOT_FOUND: Course not found");
+  if (!course || course.deletedAt) throw new Error("NOT_FOUND: Course not found");
   if (course.status !== "PUBLISHED") {
     throw new Error(`CONFLICT: Cannot unpublish ${course.status} course`);
   }
+
+  // Owner instructors may unpublish their own courses; admins may unpublish any.
+  const isOwner = course.instructorId === userId;
+  const isAdmin = can(user, "admin.settings.edit");
+  if (!isOwner && !isAdmin) throw new Error("FORBIDDEN: Not course owner");
 
   const updated = await db.course.update({
     where: { id: input.courseId },
@@ -242,7 +266,69 @@ export async function unpublishCourse(input: { courseId: string; reason?: string
     action: "course.unpublish",
     targetType: "Course",
     targetId: input.courseId,
-    details: { from: "PUBLISHED", to: "ARCHIVED", reason: input.reason ?? null },
+    details: {
+      from: "PUBLISHED",
+      to: "ARCHIVED",
+      reason: input.reason ?? null,
+      byOwner: isOwner,
+    },
+  });
+
+  return updated;
+}
+
+/**
+ * Soft-deletes a course owned by the requesting instructor.
+ *
+ * Strategy: soft delete (`deletedAt`) — the row and all related records
+ * (enrollments, wallet ledger references, certificates, progress, reviews)
+ * are preserved for financial/audit integrity; every discovery and access
+ * query filters deleted courses out, so the course disappears from the
+ * marketplace, search, homepage, sitemap and the learn experience.
+ * Deletion is effectively irreversible for students; only the course owner
+ * (or an admin) may perform it.
+ */
+export async function deleteCourse(input: { courseId: string }) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  const userId = session.user.id;
+
+  const course = await db.course.findUnique({ where: { id: input.courseId } });
+  if (!course || course.deletedAt) throw new Error("NOT_FOUND: Course not found");
+
+  const isOwner = course.instructorId === userId;
+  const isAdmin = can(user, "admin.settings.edit");
+  if (!isOwner && !isAdmin) throw new Error("FORBIDDEN: Not course owner");
+
+  const updated = await db.course.update({
+    where: { id: input.courseId },
+    data: {
+      deletedAt: new Date(),
+      // A deleted course must not remain publicly visible under any path.
+      ...(course.status === "PUBLISHED" && { status: "ARCHIVED" as CourseStatus }),
+    },
+  });
+
+  if (course.status === "PUBLISHED") {
+    await db.instructorProfile.update({
+      where: { userId: course.instructorId },
+      data: { publishedCourses: { decrement: 1 } },
+    }).catch(() => {});
+  }
+
+  await createAuditLog({
+    actorUserId: userId,
+    action: "course.delete",
+    targetType: "Course",
+    targetId: input.courseId,
+    details: {
+      title: course.title,
+      slug: course.slug,
+      softDelete: true,
+      enrolledCount: course.enrolledCount,
+    },
   });
 
   return updated;
@@ -348,6 +434,7 @@ export async function getCatalogCourses(filters: CatalogFilters = {}) {
 
   const where: Prisma.CourseWhereInput = {
     status: "PUBLISHED",
+    deletedAt: null,
   };
 
   if (category) {
@@ -569,6 +656,8 @@ export async function getCourseBySlug(slug: string) {
           instructorProfile: {
             select: {
               verified: true,
+              bio: true,
+              experience: true,
               organization: { select: { id: true, name: true, slug: true, logoUrl: true } },
             },
           },
@@ -590,14 +679,35 @@ export async function getCourseBySlug(slug: string) {
           user: { select: { id: true, name: true, avatarUrl: true } },
         },
       },
+      coInstructors: {
+        orderBy: { sortOrder: "asc" },
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              username: true,
+              avatarUrl: true,
+              instructorProfile: {
+                select: {
+                  verified: true,
+                  bio: true,
+                  experience: true,
+                },
+              },
+            },
+          },
+        },
+      },
     },
   });
-  if (!course) return null;
+  if (!course || course.deletedAt) return null;
 
   const { getInstructorBadgePointsMap, titleKeyForPoints } = await import(
     "@/lib/services/badges"
   );
-  const pointsMap = await getInstructorBadgePointsMap([course.instructor.id]);
+  const allInstructorIds = [course.instructor.id, ...course.coInstructors.map((ci) => ci.user.id)];
+  const pointsMap = await getInstructorBadgePointsMap(allInstructorIds);
   const points = pointsMap.get(course.instructor.id) ?? 0;
 
   return {
@@ -606,10 +716,24 @@ export async function getCourseBySlug(slug: string) {
     instructor: {
       ...course.instructor,
       verified: course.instructor.instructorProfile?.verified ?? false,
+      bio: course.instructor.instructorProfile?.bio ?? null,
+      experience: course.instructor.instructorProfile?.experience ?? null,
       organization: course.instructor.instructorProfile?.organization ?? null,
       badgePoints: points,
       badgeTitleKey: titleKeyForPoints(points),
     },
+    coInstructors: course.coInstructors.map((ci) => ({
+      id: ci.user.id,
+      name: ci.user.name,
+      username: ci.user.username,
+      avatarUrl: ci.user.avatarUrl,
+      verified: ci.user.instructorProfile?.verified ?? false,
+      bio: ci.user.instructorProfile?.bio ?? null,
+      experience: ci.user.instructorProfile?.experience ?? null,
+      role: ci.role,
+      badgePoints: pointsMap.get(ci.user.id) ?? 0,
+      badgeTitleKey: titleKeyForPoints(pointsMap.get(ci.user.id) ?? 0),
+    })),
   };
 }
 
@@ -621,7 +745,7 @@ export async function getRelatedCourses(courseId: string, limit: number = 4) {
   if (!course) return [];
 
   const sameCategory = await db.course.findMany({
-    where: { status: "PUBLISHED", categoryId: course.categoryId, id: { not: courseId } },
+    where: { status: "PUBLISHED", deletedAt: null, categoryId: course.categoryId, id: { not: courseId } },
     orderBy: { enrolledCount: "desc" },
     take: limit,
     select: {
@@ -640,6 +764,7 @@ export async function getRelatedCourses(courseId: string, limit: number = 4) {
     const fill = await db.course.findMany({
       where: {
         status: "PUBLISHED",
+        deletedAt: null,
         id: { notIn: [courseId, ...picked] },
       },
       orderBy: { enrolledCount: "desc" },
@@ -676,7 +801,7 @@ export async function getRelatedCourses(courseId: string, limit: number = 4) {
 }
 
 export async function getCoursesByInstructor(instructorId: string) {
-  return db.course.findMany({
+  const courses = await db.course.findMany({
     where: { instructorId },
     orderBy: { createdAt: "desc" },
     select: {
@@ -684,6 +809,8 @@ export async function getCoursesByInstructor(instructorId: string) {
       price: true, isFeatured: true, aiAssistantEnabled: true, communityEnabled: true, createdAt: true,
     },
   });
+
+  return courses.map((c) => ({ ...c, price: c.price != null ? Number(c.price) : null }));
 }
 
 export async function getReviewStats(courseId: string) {
@@ -765,6 +892,17 @@ export async function toggleCourseAiAssistant(courseId: string, enabled: boolean
   const { userId, user } = await requireInstructorSession();
   await assertCourseOwner(courseId, user);
 
+  if (enabled) {
+    const courseCheck = await db.course.findUnique({
+      where: { id: courseId },
+      select: { price: true },
+    });
+    const coursePrice = Number(courseCheck?.price ?? 0);
+    if (coursePrice < 200) {
+      throw new Error("FORBIDDEN: AI assistant requires a course price of at least 200 LE");
+    }
+  }
+
   const course = await db.course.update({
     where: { id: courseId },
     data: { aiAssistantEnabled: enabled },
@@ -815,4 +953,12 @@ export async function getCourseForInstructor(courseId: string) {
 
   if (!course) throw new Error("NOT_FOUND: Course not found");
   return course;
+}
+
+export async function getPreviewLesson(slug: string, lessonId: string) {
+  try {
+    return await loadPreviewLesson(slug, lessonId);
+  } catch {
+    return null;
+  }
 }

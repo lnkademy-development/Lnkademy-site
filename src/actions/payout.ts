@@ -96,7 +96,7 @@ export async function requestPayout(input: { amount: number; paymentMethod: stri
     link: "/dashboard/wallet",
   });
 
-  return payoutRequest;
+  return { ...payoutRequest, amount: Number(payoutRequest.amount) };
 }
 
 // ─── Admin: Approve Payout Request ─────────────────────
@@ -156,7 +156,10 @@ export async function approvePayoutRequest(input: PayoutReviewInput) {
     link: "/dashboard/wallet",
   });
 
-  return { payoutRequest, debitEntry };
+  return {
+    payoutRequest: { ...payoutRequest, amount: Number(payoutRequest.amount) },
+    debitEntry: { ...debitEntry, amount: Number(debitEntry.amount), balanceAfter: Number(debitEntry.balanceAfter) },
+  };
 }
 
 // ─── Admin: Reject Payout Request ──────────────────────
@@ -201,26 +204,28 @@ export async function rejectPayoutRequest(input: PayoutReviewInput) {
     link: "/dashboard/wallet",
   });
 
-  return payoutRequest;
+  return { ...payoutRequest, amount: Number(payoutRequest.amount) };
 }
 
 // ─── Admin: List Pending Payout Requests ───────────────
 
 export async function getPendingPayoutRequests() {
   await requireAdminSession();
-  return db.payoutRequest.findMany({
+  const requests = await db.payoutRequest.findMany({
     where: { status: "PENDING_APPROVAL" },
     orderBy: { createdAt: "asc" },
     include: { user: { select: { id: true, name: true, email: true, username: true } } },
   });
+  return requests.map((r) => ({ ...r, amount: Number(r.amount) }));
 }
 
 // ─── Instructor: Get Own Payout Requests ───────────────
 
 export async function getMyPayoutRequests() {
   const { userId } = await requireEarnerSession();
-  return db.payoutRequest.findMany({
+  const requests = await db.payoutRequest.findMany({
     where: { userId },
     orderBy: { createdAt: "desc" },
   });
+  return requests.map((r) => ({ ...r, amount: Number(r.amount) }));
 }

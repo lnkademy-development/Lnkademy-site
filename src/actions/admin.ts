@@ -125,6 +125,7 @@ export async function listUsers(search?: string, page: number = 1, pageSize: num
   return {
     users: users.map((u) => ({
       ...u,
+      wallet: u.wallet ? { ...u.wallet, balance: Number(u.wallet.balance) } : null,
       walletBalance: u.wallet ? Number(u.wallet.balance) : null,
       enrollmentCount: u._count.enrollments,
     })),
@@ -167,6 +168,7 @@ export async function getUserDetail(userId: string) {
 
   return {
     ...user,
+    wallet: user.wallet ? { ...user.wallet, balance: Number(user.wallet.balance) } : null,
     walletBalance: user.wallet ? Number(user.wallet.balance) : null,
     enrollmentCount: user._count.enrollments,
     certificateCount: user._count.certificates,
@@ -906,7 +908,7 @@ export async function getQueueItemDetail(type: string, id: string): Promise<Queu
         orderBy: { createdAt: "desc" },
         take: 5,
       });
-      return { type: "TOP_UP", request, walletBalance: wallet ? Number(wallet.balance) : 0, recentTopUps };
+      return { type: "TOP_UP", request: { ...request, amount: Number(request.amount) }, walletBalance: wallet ? Number(wallet.balance) : 0, recentTopUps: recentTopUps.map((r) => ({ ...r, amount: Number(r.amount) })) };
     }
 
     case "PAYOUT": {
@@ -929,7 +931,13 @@ export async function getQueueItemDetail(type: string, id: string): Promise<Queu
         orderBy: { createdAt: "desc" },
         take: 5,
       });
-      return { type: "PAYOUT", request, walletBalance: wallet ? Number(wallet.balance) : 0, earningsHistory, payoutHistory };
+      return {
+        type: "PAYOUT",
+        request: { ...request, amount: Number(request.amount) },
+        walletBalance: wallet ? Number(wallet.balance) : 0,
+        earningsHistory: earningsHistory.map((e) => ({ ...e, amount: Number(e.amount), balanceAfter: Number(e.balanceAfter) })),
+        payoutHistory: payoutHistory.map((p) => ({ ...p, amount: Number(p.amount) })),
+      };
     }
 
     case "COURSE_REVIEW": {
@@ -956,7 +964,7 @@ export async function getQueueItemDetail(type: string, id: string): Promise<Queu
       const instructorProfile = await db.instructorProfile.findUnique({
         where: { userId: course.instructor.id },
       });
-      return { type: "COURSE_REVIEW", course, modules, reviews, instructorProfile };
+      return { type: "COURSE_REVIEW", course: { ...course, price: course.price != null ? Number(course.price) : null }, modules, reviews, instructorProfile };
     }
 
     case "DIPLOMA_REVIEW": {
@@ -987,7 +995,12 @@ export async function getQueueItemDetail(type: string, id: string): Promise<Queu
       const instructorProfile = await db.instructorProfile.findUnique({
         where: { userId: diploma.instructor.id },
       });
-      return { type: "DIPLOMA_REVIEW", diploma, courses, instructorProfile };
+      return {
+        type: "DIPLOMA_REVIEW",
+        diploma: { ...diploma, price: diploma.price != null ? Number(diploma.price) : null },
+        courses: courses.map((dc) => ({ ...dc, course: { ...dc.course, price: dc.course.price != null ? Number(dc.course.price) : null } })),
+        instructorProfile,
+      };
     }
 
     case "INSTRUCTOR_APPLICATION": {
@@ -1038,7 +1051,17 @@ export async function getQueueItemDetail(type: string, id: string): Promise<Queu
             packagePrice: Number(purchase.packagePrice),
           }
         : null;
-      return { type: "PROMO_PURCHASE", purchase, pricingBreakdown, instructorProfile };
+      return {
+        type: "PROMO_PURCHASE",
+        purchase: {
+          ...purchase,
+          packagePrice: Number(purchase.packagePrice),
+          course: purchase.course ? { ...purchase.course, price: purchase.course.price != null ? Number(purchase.course.price) : null } : null,
+          validityTier: purchase.validityTier ? { ...purchase.validityTier, multiplier: Number(purchase.validityTier.multiplier) } : null,
+        },
+        pricingBreakdown,
+        instructorProfile,
+      };
     }
 
     case "ADVERTISING_PURCHASE": {
@@ -1055,7 +1078,16 @@ export async function getQueueItemDetail(type: string, id: string): Promise<Queu
       const instructorProfile = await db.instructorProfile.findUnique({
         where: { userId: purchase.instructorId },
       });
-      return { type: "ADVERTISING_PURCHASE", purchase, instructorProfile };
+      return {
+        type: "ADVERTISING_PURCHASE",
+        purchase: {
+          ...purchase,
+          price: Number(purchase.price),
+          course: purchase.course ? { ...purchase.course, price: purchase.course.price != null ? Number(purchase.course.price) : null } : null,
+          plan: purchase.plan ? { ...purchase.plan, price: Number(purchase.plan.price) } : null,
+        },
+        instructorProfile,
+      };
     }
 
     default:
@@ -1163,13 +1195,15 @@ export async function listInstructorsForAdmin() {
 export async function listCommissionRulesForAdmin() {
   await requireAdminSession();
 
-  return db.commissionRule.findMany({
+  const rules = await db.commissionRule.findMany({
     include: {
       createdBy: { select: { id: true, name: true } },
       instructor: { select: { id: true, name: true } },
     },
     orderBy: { effectiveFrom: "desc" },
   });
+
+  return rules.map((r) => ({ ...r, rate: Number(r.rate) }));
 }
 
 export async function createInstructorCommissionOverride(params: {
@@ -1257,7 +1291,7 @@ export async function listAffiliates(page: number = 1, pageSize: number = 20) {
             referralCode: ra.user.affiliateProfile.referralCode,
             clicks: ra.user.affiliateProfile.clicks,
             totalReferrals: ra.user.affiliateProfile.totalReferrals,
-            totalCommission: ra.user.affiliateProfile.totalCommission,
+            totalCommission: Number(ra.user.affiliateProfile.totalCommission),
           }
         : null,
       assignmentId: ra.id,
@@ -1274,4 +1308,191 @@ export async function listAffiliates(page: number = 1, pageSize: number = 20) {
 export async function getReferralAnomalyCountAction() {
   await requireAdminSession();
   return getReferralAnomalyCountService();
+}
+
+// ─── User Moderation: Ban / Unban / Warn / Delete ─────────
+
+import { isSuperAdmin } from "@/lib/authorization";
+import { performSafeUserDeletion } from "@/lib/services/user-deletion";
+
+async function assertModerationTarget(
+  adminId: string,
+  adminUser: UserWithRoles,
+  targetUserId: string
+) {
+  if (targetUserId === adminId) {
+    throw new Error("FORBIDDEN: You cannot moderate your own account");
+  }
+  const target = await db.user.findUnique({
+    where: { id: targetUserId },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      deletedAt: true,
+      isSystem: true,
+      roleAssignments: {
+        where: { revokedAt: null },
+        select: { role: true },
+      },
+    },
+  });
+  if (!target || target.deletedAt || target.isSystem) {
+    throw new Error("NOT_FOUND: User not found");
+  }
+  if (
+    target.roleAssignments.some((r) => r.role === "SUPER_ADMIN") &&
+    !isSuperAdmin(adminUser)
+  ) {
+    throw new Error("FORBIDDEN: Only a Super Admin can moderate a Super Admin");
+  }
+  return target;
+}
+
+/** Ban a user: revokes platform access immediately (sessions cleared + login blocked). */
+export async function banUser(input: { userId: string; reason: string }) {
+  const { userId: adminId, user: adminUser } = await requireAdminSession();
+  const { allowed } = await checkRateLimit(`adminAction:${adminId}`, RATE_LIMITS.ADMIN_ACTION);
+  if (!allowed) throw new Error("RATE_LIMITED: Too many admin actions. Please wait.");
+
+  const reason = input.reason?.trim();
+  if (!reason || reason.length > 500) {
+    throw new Error("VALIDATION: A reason (max 500 chars) is required to ban a user");
+  }
+
+  const target = await assertModerationTarget(adminId, adminUser, input.userId);
+
+  await db.user.update({
+    where: { id: target.id },
+    data: { bannedAt: new Date(), banReason: reason },
+  });
+
+  // Force logout everywhere; auth.ts session-create hook blocks re-login.
+  await db.session.deleteMany({ where: { userId: target.id } });
+
+  await createNotification({
+    userId: target.id,
+    type: "account_banned",
+    title: "Account Suspended",
+    body: `Your account has been suspended. Reason: ${reason}`,
+  });
+
+  await createAuditLog({
+    actorUserId: adminId,
+    action: "admin.user.ban",
+    targetType: "User",
+    targetId: target.id,
+    details: { reason },
+  });
+}
+
+/** Lift an existing ban. */
+export async function unbanUser(input: { userId: string }) {
+  const { userId: adminId, user: adminUser } = await requireAdminSession();
+  const { allowed } = await checkRateLimit(`adminAction:${adminId}`, RATE_LIMITS.ADMIN_ACTION);
+  if (!allowed) throw new Error("RATE_LIMITED: Too many admin actions. Please wait.");
+
+  const target = await assertModerationTarget(adminId, adminUser, input.userId);
+
+  const existing = await db.user.findUnique({
+    where: { id: target.id },
+    select: { bannedAt: true },
+  });
+  if (!existing?.bannedAt) throw new Error("CONFLICT: User is not banned");
+
+  await db.user.update({
+    where: { id: target.id },
+    data: { bannedAt: null, banReason: null },
+  });
+
+  await createNotification({
+    userId: target.id,
+    type: "account_unbanned",
+    title: "Account Reinstated",
+    body: "Your account suspension has been lifted. Welcome back!",
+    link: "/dashboard",
+  });
+
+  await createAuditLog({
+    actorUserId: adminId,
+    action: "admin.user.unban",
+    targetType: "User",
+    targetId: target.id,
+    details: {},
+  });
+}
+
+/** Issue a formal warning that is recorded and notified in-platform. */
+export async function warnUser(input: { userId: string; message: string }) {
+  const { userId: adminId, user: adminUser } = await requireAdminSession();
+  const { allowed } = await checkRateLimit(`adminAction:${adminId}`, RATE_LIMITS.ADMIN_ACTION);
+  if (!allowed) throw new Error("RATE_LIMITED: Too many admin actions. Please wait.");
+
+  const message = input.message?.trim();
+  if (!message || message.length > 2000) {
+    throw new Error("VALIDATION: Warning message is required (max 2000 chars)");
+  }
+
+  const target = await assertModerationTarget(adminId, adminUser, input.userId);
+
+  await db.userWarning.create({
+    data: {
+      userId: target.id,
+      message,
+      issuedById: adminId,
+    },
+  });
+
+  await createNotification({
+    userId: target.id,
+    type: "account_warning",
+    title: "Warning from LNKADEMY",
+    body: message,
+    link: "/dashboard/settings",
+  });
+
+  await createAuditLog({
+    actorUserId: adminId,
+    action: "admin.user.warn",
+    targetType: "User",
+    targetId: target.id,
+    details: { message },
+  });
+}
+
+/** Warning history for the user-detail modal. */
+export async function listUserWarnings(userId: string) {
+  await requireAdminSession();
+
+  return db.userWarning.findMany({
+    where: { userId },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+    include: { issuedBy: { select: { name: true } } },
+  });
+}
+
+/**
+ * Delete a user account (admin action). Requires typing the user's email as
+ * confirmation. Uses the same safe/anonymizing deletion core as self-service
+ * deletion — financial/audit records are preserved.
+ */
+export async function adminDeleteUser(input: { userId: string; confirmEmail: string }) {
+  const { userId: adminId, user: adminUser } = await requireAdminSession();
+  const { allowed } = await checkRateLimit(`adminAction:${adminId}`, RATE_LIMITS.SENSITIVE);
+  if (!allowed) throw new Error("RATE_LIMITED: Too many admin actions. Please wait.");
+
+  const target = await assertModerationTarget(adminId, adminUser, input.userId);
+
+  if (input.confirmEmail?.trim().toLowerCase() !== target.email.toLowerCase()) {
+    throw new Error("VALIDATION: Type the user's email exactly to confirm deletion");
+  }
+
+  await performSafeUserDeletion({
+    userId: target.id,
+    actorId: adminId,
+    action: "admin.user.delete",
+  });
+
+  return { ok: true };
 }

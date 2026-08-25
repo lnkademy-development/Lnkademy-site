@@ -109,6 +109,7 @@
     "recordingPlaces": "أماكن التسجيل",
     "dynamicForms": "النماذج الديناميكية",
     "blog": "المدونة",
+    "aiPricing": "قواعد تسعير الذكاء الاصطناعي",
     "groups": {
       "account": "الحساب",
       "learning": "التعلم",
@@ -134,7 +135,8 @@
     "announcementBar": "شريط الإعلانات",
     "studentAnalytics": "تحليلات الطلاب",
     "supportRequests": "طلبات الدعم",
-    "coursesGeneralAnalytics": "تحليلات الدورات"
+    "coursesGeneralAnalytics": "تحليلات الدورات",
+    "accountSettings": "إعدادات الحساب"
   },
   "footer": {
     "description": "لينكاديمي هي منصة تعليم إلكتروني ثنائية اللغة تربط الطلاب بخبراء التدريس في مصر.",
@@ -622,7 +624,16 @@
       "saveFailed": "فشل حفظ الملاحظة",
       "deleteFailed": "فشل حذف الملاحظة",
       "noteCount": "{count, plural, one {# ملاحظة} other {# ملاحظات}}"
-    }
+    },
+    "preview": {
+      "badge": "معاينة مجانية",
+      "backToCourse": "العودة إلى الدورة",
+      "noContent": "لا يوجد محتوى لعرضه في هذه المعاينة.",
+      "materials": "مواد المعاينة",
+      "enrollPrompt": "أعجبتك المعاينة؟ سجل للحصول على جميع الدروس والمواد والشهادة.",
+      "enrollCta": "عرض الدورة"
+    },
+    "completedBanner": "اكتملت الدورة — يمكنك مراجعة أي درس في أي وقت."
   },
   "diploma": {
     "badge": "دبلومة",
@@ -1018,6 +1029,25 @@
       "instructorRoleRequired": "تحتاج إلى دور مدرب للوصول إلى هذه اللوحة.",
       "manage": "إدارة",
       "advertiseCourse": "أعلن عن الدورة",
+      "courseLifecycle": {
+        "unpublish": "إلغاء النشر",
+        "unpublishTitle": "إلغاء نشر هذه الدورة؟",
+        "unpublishBody": "سيتم إزالة \"{title}\" من المنصة فوراً.",
+        "unpublishPointDiscovery": "تختفي الدورة من الاستكشاف والبحث وصفحتك العامة.",
+        "unpublishPointEnrolled": "يحتفظ الطلاب المسجلون بوصول كامل إلى كل المحتوى.",
+        "unpublishPointRepublish": "يمكنك إعادة تقديمها للمراجعة في أي وقت لنشرها مرة أخرى.",
+        "unpublishSuccess": "تم إلغاء نشر \"{title}\". لا يزال الطلاب المسجلين لديهم وصول.",
+        "republish": "إعادة التقديم للمراجعة",
+        "republishSuccess": "تم إعادة تقديم \"{title}\" للمراجعة. سيتم نشرها بعد الموافقة.",
+        "studentsKeepAccess": "الطلاب يحتفظون بالوصول",
+        "delete": "حذف",
+        "deleteTitle": "حذف هذه الدورة؟",
+        "deleteBody": "سيتم إزالة \"{title}\" نهائياً من المنصة لك ولجميع الطلاب.",
+        "deleteIrreversible": "هذا الإجراء غير قابل للعكس فعلياً. يتم الاحتفاظ بالسجلات المالية والتدقيق، لكن يصبح محتوى الدورة غير متاح للجميع بما في ذلك الطلاب المسجلون.",
+        "deleteTypeConfirm": "اكتب DELETE للتأكيد",
+        "deleteSuccess": "تم حذف \"{title}\".",
+        "cancel": "إلغاء"
+      },
       "manageCourses": "إدارة الدورات",
       "viewAllCourses": "عرض كل الدورات",
       "manageAssistants": "إدارة المساعدين الذين يمكنهم المساعدة في دوراتك",
@@ -3198,5 +3228,30 @@
       "emptyState": "لا توجد طلبات دعم.",
       "noUser": "مجهول"
     }
+  },
+  "accountSettings": {
+    "title": "إعدادات الحساب",
+    "subtitle": "إدارة معلومات حسابك وتفضيلاتك",
+    "accountInfo": "معلومات الحساب",
+    "name": "الاسم",
+    "email": "البريد الإلكتروني",
+    "memberSince": "عضو منذ",
+    "walletBalance": "رصيد المحفظة",
+    "enrollments": "التسجيلات",
+    "certificates": "الشهادات",
+    "dangerZone": "منطقة الخطر",
+    "deleteDescription": "حذف حسابك نهائياً. لا يمكن التراجع عن هذا الإجراء.",
+    "deletePointAccess": "سيتم تسجيل خروجك فوراً ولن تتمكن من تسجيل الدخول مرة أخرى.",
+    "deletePointCourses": "سيتم إلغاء نشر الدورات التي تملكها من المنصة.",
+    "deletePointRecords": "يتم إخفاء هوية السجلات المالية والتسجيلات ولكن يتم الاحتفاظ بها للامتثال القانوني.",
+    "deleteButton": "حذف حسابي",
+    "deleteConfirmTitle": "حذف حسابك؟",
+    "deleteIrreversible": "هذا الإجراء نهائي. سيتم إخفاء هوية بياناتك الشخصية وستفقد الوصول إلى جميع التسجيلات والشهادات ومحتوى الدورات.",
+    "deleteOwnedCourses": "تملك {count} دورة منشورة — سيتم إلغاء نشرها تلقائياً.",
+    "deleteTypeConfirm": "اكتب DELETE للتأكيد",
+    "cancel": "إلغاء",
+    "deleting": "جارٍ الحذف...",
+    "deleteConfirmButton": "حذف نهائي",
+    "deleteError": "فشل حذف الحساب. يرجى المحاولة مرة أخرى."
   }
 }

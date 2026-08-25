@@ -584,7 +584,9 @@ export async function requireEnrollment(courseId: string) {
     const enrollment = await db.enrollment.findUnique({
       where: { userId_courseId: { userId: session.user.id, courseId } },
     });
-    if (!enrollment || enrollment.status !== "ACTIVE") {
+    // COMPLETED is a progress state, not an access-control state: students
+    // keep lifetime access to review videos, materials and notes.
+    if (!enrollment || (enrollment.status !== "ACTIVE" && enrollment.status !== "COMPLETED")) {
       throw new Error("FORBIDDEN: Not enrolled in this course");
     }
   }

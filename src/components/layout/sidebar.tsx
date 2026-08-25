@@ -79,6 +79,7 @@ const STUDENT_NAV: NavItem[] = [
   { labelKey: "myDiplomas", href: "/dashboard/diplomas", icon: Layers },
   { labelKey: "notifications", href: "/dashboard/notifications", icon: Bell },
   { labelKey: "howToUse", href: "/dashboard/help", icon: HelpCircle },
+  { labelKey: "accountSettings", href: "/dashboard/settings", icon: Settings },
 ];
 
 const STUDENT_GROUPS: NavGroup[] = [
@@ -241,6 +242,7 @@ const ADMIN_GROUPS: NavGroup[] = [
       { labelKey: "supportRequests", href: "/dashboard/admin/support-requests", icon: MessageSquare, actions: ["admin.sitePages.manage"] },
       { labelKey: "auditLog", href: "/dashboard/admin/audit-log", icon: Eye, actions: ["admin.audit.view"] },
       { labelKey: "settings", href: "/dashboard/admin/settings", icon: Settings, actions: ["admin.audit.view"] },
+      { labelKey: "aiPricing", href: "/dashboard/admin/ai-pricing", icon: Bot, actions: ["admin.audit.view"] },
       { labelKey: "featureFlags", href: "/dashboard/admin/feature-flags", icon: ToggleLeft, actions: ["featureflag.manage"] },
     ],
   },

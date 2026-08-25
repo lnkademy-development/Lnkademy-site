@@ -193,10 +193,14 @@ export async function recomputeAndPersistScores(userId: string) {
 
 export async function getRecommendedCourses(
   userId: string,
-  limit: number = 20
+  limit: number = 20,
+  excludeCourseIds: string[] = [],
 ) {
   const scores = await db.recommendationScore.findMany({
-    where: { userId },
+    where: {
+      userId,
+      ...(excludeCourseIds.length > 0 ? { courseId: { notIn: excludeCourseIds } } : {}),
+    },
     include: {
       course: {
         include: {

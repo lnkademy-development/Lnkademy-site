@@ -9,11 +9,13 @@ const DiplomaBuyCardInner = dynamic(
 
 export function DiplomaBuyCardClient(props: {
   diplomaId: string;
+  diplomaSlug: string;
   price: number;
   ownedCredit: number;
   componentCount: number;
   ownedComponentCount: number;
   alreadyEnrolled: boolean;
+  firstCourseSlug: string | null;
 }) {
   return <DiplomaBuyCardInner {...props} />;
 }

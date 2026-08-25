@@ -206,7 +206,7 @@ function orderByIds<T extends { id: string }>(rows: T[], ids: string[]): T[] {
   return ids.map((id) => byId.get(id)).filter((r): r is T => Boolean(r));
 }
 
-export async function getHomepageData(excludeCourseIds: string[] = []): Promise<HomepageData> {
+export async function getHomepageData(excludeCourseIds: string[] = [], excludeDiplomaIds: string[] = []): Promise<HomepageData> {
   const DEFAULT_SECTIONS: SectionConfig[] = [
     { id: "hero", type: "hero", title: "Welcome", visible: true },
     { id: "popular", type: "popular_courses", title: "Popular Courses", visible: true },
@@ -242,20 +242,22 @@ export async function getHomepageData(excludeCourseIds: string[] = []): Promise<
       orderBy: { createdAt: "desc" },
     });
 
-    const sponsoredCourses = sponsoredPlacements.map((p) => ({
-      ...p.course,
-      price: Number(p.course.price ?? 0),
-      averageRating: Number(p.course.averageRating ?? 0),
-      homepageSection: p.homepageSection,
-      endDate: p.endDate,
-    }));
+    const sponsoredCourses = sponsoredPlacements
+      .map((p) => ({
+        ...p.course,
+        price: Number(p.course.price ?? 0),
+        averageRating: Number(p.course.averageRating ?? 0),
+        homepageSection: p.homepageSection,
+        endDate: p.endDate,
+      }))
+      .filter((c) => !excludeCourseIds.includes(c.id));
 
     // 3. Get user-specific recommendations (if logged in)
     let recommendedCourses: HomepageData["recommendedCourses"] = [];
     try {
       const session = await auth.api.getSession({ headers: await headers() });
       if (session?.user?.id) {
-        recommendedCourses = await getRecommendedCourses(session.user.id, 20);
+        recommendedCourses = await getRecommendedCourses(session.user.id, 20, excludeCourseIds);
       }
     } catch {
       // Not logged in or session error — show empty recommendations
@@ -265,6 +267,7 @@ export async function getHomepageData(excludeCourseIds: string[] = []): Promise<
     const popularCourses = await db.course.findMany({
       where: {
         status: "PUBLISHED",
+        deletedAt: null,
         ...(excludeCourseIds.length > 0 ? { id: { notIn: excludeCourseIds } } : {}),
       },
       include: {
@@ -282,7 +285,7 @@ export async function getHomepageData(excludeCourseIds: string[] = []): Promise<
       include: {
         _count: {
           select: {
-            courses: { where: { status: "PUBLISHED" } },
+            courses: { where: { status: "PUBLISHED", deletedAt: null } },
           },
         },
       },
@@ -293,6 +296,7 @@ export async function getHomepageData(excludeCourseIds: string[] = []): Promise<
     const trendingCourses = await db.course.findMany({
       where: {
         status: "PUBLISHED",
+        deletedAt: null,
         ...(excludeCourseIds.length > 0 ? { id: { notIn: excludeCourseIds } } : {}),
       },
       include: {
@@ -309,6 +313,7 @@ export async function getHomepageData(excludeCourseIds: string[] = []): Promise<
     const newReleases = await db.course.findMany({
       where: {
         status: "PUBLISHED",
+        deletedAt: null,
         ...(excludeCourseIds.length > 0 ? { id: { notIn: excludeCourseIds } } : {}),
       },
       include: {
@@ -326,7 +331,10 @@ export async function getHomepageData(excludeCourseIds: string[] = []): Promise<
     try {
       if (await isFeatureEnabled("diplomas")) {
         const diplomaRows = await db.diploma.findMany({
-          where: { status: "PUBLISHED" },
+          where: {
+            status: "PUBLISHED",
+            ...(excludeDiplomaIds.length > 0 ? { id: { notIn: excludeDiplomaIds } } : {}),
+          },
           orderBy: { publishedAt: "desc" },
           include: {
             instructor: {
@@ -475,6 +483,7 @@ export async function getHomepageData(excludeCourseIds: string[] = []): Promise<
         where: {
           id: { in: filteredCuratedIds },
           status: "PUBLISHED",
+          deletedAt: null,
         },
         include: {
           instructor: { select: { id: true, name: true, instructorProfile: { select: { verified: true } } } },
@@ -691,6 +700,7 @@ export async function searchCoursesForEditor(query: string) {
   return db.course.findMany({
     where: {
       status: "PUBLISHED",
+      deletedAt: null,
       OR: [
         { title: { contains: q, mode: "insensitive" as const } },
         { slug: { contains: q, mode: "insensitive" as const } },
@@ -733,7 +743,7 @@ export async function getCoursesByIds(ids: string[]) {
   await requireAdminSession();
   if (ids.length === 0) return [];
   return db.course.findMany({
-    where: { id: { in: ids }, status: "PUBLISHED" },
+    where: { id: { in: ids }, status: "PUBLISHED", deletedAt: null },
     select: { id: true, title: true, slug: true, thumbnailUrl: true },
   });
 }

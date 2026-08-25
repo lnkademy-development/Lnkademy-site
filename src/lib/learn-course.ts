@@ -54,6 +54,7 @@ export interface LearnCourseData {
   courseId: string;
   userId: string;
   isOwner: boolean;
+  enrollmentStatus: "ACTIVE" | "COMPLETED" | null;
   course: {
     id: string;
     title: string;
@@ -90,22 +91,149 @@ export function progressSummary(modules: LearnCourseModule[]): ProgressSummary {
   };
 }
 
+// ─── Free Preview ──────────────────────────────────────
+
+export interface CoursePreviewInfo {
+  courseId: string;
+  title: string;
+  slug: string;
+  instructorName: string;
+  thumbnailUrl: string | null;
+  previewLessons: {
+    id: string;
+    title: string;
+    type: string;
+    videoDurationSec: number | null;
+  }[];
+}
+
+/** Public info about which lessons of a published course are free previews. */
+export async function getCoursePreviewInfo(slug: string): Promise<CoursePreviewInfo | null> {
+  const course = await db.course.findUnique({
+    where: { slug },
+    select: {
+      id: true,
+      title: true,
+      slug: true,
+      status: true,
+      deletedAt: true,
+      thumbnailUrl: true,
+      instructor: { select: { name: true } },
+      modules: {
+        orderBy: { sortOrder: "asc" },
+        select: {
+          lessons: {
+            where: { isPreview: true },
+            orderBy: { sortOrder: "asc" },
+            select: { id: true, title: true, type: true, videoDurationSec: true },
+          },
+        },
+      },
+    },
+  });
+  if (!course || course.deletedAt || course.status !== "PUBLISHED") return null;
+
+  return {
+    courseId: course.id,
+    title: course.title,
+    slug: course.slug,
+    instructorName: course.instructor.name,
+    thumbnailUrl: course.thumbnailUrl,
+    previewLessons: course.modules.flatMap((m) => m.lessons),
+  };
+}
+
+export interface PreviewLessonData {
+  courseTitle: string;
+  courseSlug: string;
+  lesson: {
+    id: string;
+    title: string;
+    type: string;
+    videoUrl: string | null;
+    videoDurationSec: number | null;
+    content: string | null;
+    attachments: { id: string; fileName: string; fileUrl: string; fileSize: number | null; description: string | null }[];
+  };
+}
+
+/**
+ * Loads one FREE-PREVIEW lesson of a published course for a signed-in user
+ * who is NOT enrolled. Server-side authorization:
+ * - course must be PUBLISHED and not deleted,
+ * - the requested lesson must be flagged isPreview,
+ * - caller must ensure an authenticated session (page-level redirect).
+ * Non-preview lessons are never selectable here, so protected content and
+ * its URLs never leave the server for unenrolled users.
+ */
+export async function loadPreviewLesson(
+  slug: string,
+  lessonId: string
+): Promise<PreviewLessonData> {
+  const course = await db.course.findUnique({
+    where: { slug },
+    select: { id: true, title: true, slug: true, status: true, deletedAt: true },
+  });
+  if (!course || course.deletedAt || course.status !== "PUBLISHED") {
+    throw new Error("COURSE_NOT_AVAILABLE");
+  }
+
+  const lesson = await db.lesson.findFirst({
+    where: { id: lessonId, isPreview: true, module: { courseId: course.id } },
+    select: {
+      id: true,
+      title: true,
+      type: true,
+      videoUrl: true,
+      videoDurationSec: true,
+      content: true,
+      attachments: {
+        select: { id: true, fileName: true, fileUrl: true, fileSize: true, description: true },
+      },
+    },
+  });
+  if (!lesson) throw new Error("LESSON_NOT_PREVIEW");
+
+  return {
+    courseTitle: course.title,
+    courseSlug: course.slug,
+    lesson,
+  };
+}
+
 /**
  * Loads an enrolled student's course for the course-hub (learn) routes.
- * Throws when the course is not published, does not exist, or the user is
- * not enrolled — callers map that to notFound().
+ * Throws when the course does not exist or the user is not enrolled —
+ * callers map that to notFound().
+ *
+ * Access rules:
+ * - PUBLISHED courses: open to enrolled users (ACTIVE or COMPLETED —
+ *   completion is a progress state, not an access state).
+ * - ARCHIVED (unpublished) courses: still open to enrolled users; only
+ *   public discovery is removed.
+ * - DRAFT / PENDING_REVIEW / deleted: blocked except owner/admin via
+ *   requireEnrollment's ownership bypass.
  */
 export async function loadLearnCourse(slug: string): Promise<LearnCourseData> {
   const courseSummary = await db.course.findUnique({
     where: { slug },
-    select: { id: true, status: true },
+    select: { id: true, status: true, deletedAt: true },
   });
 
-  if (!courseSummary || courseSummary.status !== "PUBLISHED") {
+  if (
+    !courseSummary ||
+    courseSummary.deletedAt ||
+    (courseSummary.status !== "PUBLISHED" && courseSummary.status !== "ARCHIVED")
+  ) {
     throw new Error("COURSE_NOT_AVAILABLE");
   }
 
   const { userId, isOwner } = await requireEnrollment(courseSummary.id);
+
+  const enrollment = await db.enrollment.findUnique({
+    where: { userId_courseId: { userId, courseId: courseSummary.id } },
+    select: { status: true },
+  });
 
   const courseData = await db.course.findUnique({
     where: { id: courseSummary.id },
@@ -189,6 +317,7 @@ export async function loadLearnCourse(slug: string): Promise<LearnCourseData> {
     courseId: courseData.id,
     userId,
     isOwner,
+    enrollmentStatus: (enrollment?.status as "ACTIVE" | "COMPLETED" | null) ?? null,
     course: {
       id: courseData.id,
       title: courseData.title,

@@ -7,6 +7,6 @@ const EnrollButtonInner = dynamic(
   { ssr: false }
 );
 
-export function EnrollButtonClient(props: { courseId: string; price: number }) {
+export function EnrollButtonClient(props: { courseId: string; courseSlug: string; price: number }) {
   return <EnrollButtonInner {...props} />;
 }

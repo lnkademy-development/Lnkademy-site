@@ -68,7 +68,7 @@ export async function runCodeExercise(
     where: { userId_courseId: { userId: user.id, courseId: course.id } },
     select: { id: true, status: true },
   });
-  if (!enrollment || enrollment.status !== "ACTIVE") {
+  if (!enrollment || (enrollment.status !== "ACTIVE" && enrollment.status !== "COMPLETED")) {
     throw new Error("FORBIDDEN: You must be enrolled in this course");
   }
 

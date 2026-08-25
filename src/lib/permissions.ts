@@ -336,6 +336,7 @@ export const ADMIN_PAGES: AdminPage[] = [
   { href: "/dashboard/admin/advertising-plans", label: "Advertising Plans", actions: ["advertising.plan.manage"] },
   { href: "/dashboard/admin/advertising-purchases", label: "Advertising Purchases", actions: ["advertising.purchase.approve"] },
   { href: "/dashboard/admin/settings", label: "Settings", actions: ["admin.audit.view"] },
+  { href: "/dashboard/admin/ai-pricing", label: "AI Pricing Rules", actions: ["admin.audit.view"] },
   { href: "/dashboard/admin/feature-flags", label: "Feature Flags", actions: ["featureflag.manage"] },
   { href: "/dashboard/admin/enrollments", label: "Enrollments", actions: ["admin.users.manage"] },
   { href: "/dashboard/admin/reported-reviews", label: "Reported Peer Reviews", actions: ["review.report.resolve"] },

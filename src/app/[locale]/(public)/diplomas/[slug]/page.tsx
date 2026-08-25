@@ -261,11 +261,13 @@ export default async function DiplomaDetailPage(props: DiplomaDetailPageProps) {
 
               <DiplomaBuyCardClient
                 diplomaId={diploma.id}
+                diplomaSlug={diploma.slug}
                 price={priceNum}
                 ownedCredit={purchaseContext.ownedCredit}
                 componentCount={diploma.courses.length}
                 ownedComponentCount={purchaseContext.ownedComponentCount}
                 alreadyEnrolled={purchaseContext.alreadyEnrolled}
+                firstCourseSlug={diploma.courses.length > 0 ? diploma.courses[0].course.slug : null}
               />
 
               <p className="text-xs text-text-muted text-center mt-4">
@@ -329,6 +331,8 @@ async function AboutPanel({
     avatarUrl: string | null;
     verified: boolean;
     badgeTitleKey: string | null;
+    bio: string | null;
+    experience: string | null;
   };
   certificateAvailable: boolean;
   pricingPolicy: string;
@@ -385,6 +389,12 @@ async function AboutPanel({
             )}
           </div>
         </Link>
+        {instructor.bio && (
+          <p className="mt-4 text-sm text-text-muted leading-relaxed whitespace-pre-line">{instructor.bio}</p>
+        )}
+        {instructor.experience && (
+          <p className="mt-2 text-sm text-text-muted leading-relaxed whitespace-pre-line">{instructor.experience}</p>
+        )}
       </section>
     </div>
   );

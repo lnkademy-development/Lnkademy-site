@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
 import { db } from "@/lib/db";
@@ -8,6 +9,30 @@ export const auth = betterAuth({
   database: prismaAdapter(db, {
     provider: "postgresql",
   }),
+  databaseHooks: {
+    session: {
+      create: {
+        // Block sign-in for banned and deleted accounts (moderation + account deletion).
+        before: async (session) => {
+          const user = await db.user.findUnique({
+            where: { id: session.userId },
+            select: { bannedAt: true, deletedAt: true, banReason: true },
+          });
+          if (!user || user.deletedAt) {
+            throw new APIError("FORBIDDEN", { message: "ACCOUNT_DELETED" });
+          }
+          if (user.bannedAt) {
+            throw new APIError("FORBIDDEN", {
+              message: user.banReason
+                ? `ACCOUNT_BANNED: ${user.banReason}`
+                : "ACCOUNT_BANNED",
+            });
+          }
+          return { data: session };
+        },
+      },
+    },
+  },
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: true,

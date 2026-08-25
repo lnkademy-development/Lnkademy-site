@@ -154,11 +154,7 @@ export default function StudentDiplomasPage() {
                           </p>
                         </div>
                         <Link
-                          href={
-                            course.enrolled && course.status !== "COMPLETED"
-                              ? `/courses/${course.slug}/learn`
-                              : `/courses/${course.slug}`
-                          }
+                          href={course.enrolled ? `/courses/${course.slug}/learn` : `/courses/${course.slug}`}
                           className="flex-shrink-0"
                         >
                           <ArrowRight className="w-4 h-4 text-text-muted hover:text-primary transition-colors" />

@@ -19,6 +19,12 @@ export const FEATURE_FLAGS = {
       "Enables the instructor Hub Assistant AI chat and AI-assisted hub service requests.",
     defaultValue: true,
   },
+  course_ai_assistant: {
+    label: "Course AI Assistant",
+    description:
+      "Enables the AI tutor feature for courses: add-on purchase, daily message limits, and AI chat in the learning area.",
+    defaultValue: true,
+  },
   code_execution: {
     label: "Code Execution",
     description: "Enables running student code in code exercises (sandboxed execution).",

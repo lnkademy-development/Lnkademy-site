@@ -393,6 +393,7 @@ export async function getDiplomaBySlug(slug: string) {
             select: {
               verified: true,
               bio: true,
+              experience: true,
               organization: { select: { id: true, name: true, slug: true, logoUrl: true } },
             },
           },
@@ -438,6 +439,8 @@ export async function getDiplomaBySlug(slug: string) {
     instructor: {
       ...diploma.instructor,
       verified: diploma.instructor.instructorProfile?.verified ?? false,
+      bio: diploma.instructor.instructorProfile?.bio ?? null,
+      experience: diploma.instructor.instructorProfile?.experience ?? null,
       organization: diploma.instructor.instructorProfile?.organization ?? null,
       badgePoints: badgeData.points,
       badgeTitleKey: badgeData.titleKey,
@@ -1003,17 +1006,28 @@ export async function purchaseDiploma(input: { diplomaId: string; promoCode?: st
           data: { currentUses: { increment: 1 } },
         });
       }
-      const enrollments = await tx.enrollment.createManyAndReturn({
-        data: toEnroll.map((c) => ({
-          userId,
-          courseId: c.id,
-          status: "ACTIVE" as const,
-          diplomaId: diploma.id,
-          ...(referringInstructorId ? { referredByUserId: referringInstructorId } : {}),
-        })),
-      });
 
-      for (const c of toEnroll) {
+      // Re-check inside transaction to avoid unique constraint on race conditions
+      const existingInsideTx = await tx.enrollment.findMany({
+        where: { userId, courseId: { in: toEnroll.map((c) => c.id) } },
+        select: { courseId: true },
+      });
+      const existingSet = new Set(existingInsideTx.map((e) => e.courseId));
+      const safeToEnroll = toEnroll.filter((c) => !existingSet.has(c.id));
+
+      const enrollments = safeToEnroll.length > 0
+        ? await tx.enrollment.createManyAndReturn({
+            data: safeToEnroll.map((c) => ({
+              userId,
+              courseId: c.id,
+              status: "ACTIVE" as const,
+              diplomaId: diploma.id,
+              ...(referringInstructorId ? { referredByUserId: referringInstructorId } : {}),
+            })),
+          })
+        : [];
+
+      for (const c of safeToEnroll) {
         await tx.course.update({
           where: { id: c.id },
           data: { enrolledCount: { increment: 1 } },
@@ -1030,7 +1044,7 @@ export async function purchaseDiploma(input: { diplomaId: string; promoCode?: st
         }
       }
 
-      return { enrollments };
+      return { enrollments, enrolledCourseIds: safeToEnroll.map((c) => c.id) };
     });
 
     if (shouldClearReferralCookie) clearReferralCookie().catch(console.error);
@@ -1047,7 +1061,7 @@ export async function purchaseDiploma(input: { diplomaId: string; promoCode?: st
         discount: discountAmount,
         finalPrice: 0,
         promoCodeId,
-        courseIds: toEnroll.map((c) => c.id),
+        courseIds: result.enrolledCourseIds,
       },
     });
 
@@ -1109,17 +1123,27 @@ export async function purchaseDiploma(input: { diplomaId: string; promoCode?: st
       });
     }
 
-    const enrollments = await tx.enrollment.createManyAndReturn({
-      data: toEnroll.map((c) => ({
-        userId,
-        courseId: c.id,
-        status: "ACTIVE" as const,
-        diplomaId: diploma.id,
-        ...(referringInstructorId ? { referredByUserId: referringInstructorId } : {}),
-      })),
+    // Re-check inside transaction to avoid unique constraint on race conditions
+    const existingInsideTx = await tx.enrollment.findMany({
+      where: { userId, courseId: { in: toEnroll.map((c) => c.id) } },
+      select: { courseId: true },
     });
+    const existingSet = new Set(existingInsideTx.map((e) => e.courseId));
+    const safeToEnroll = toEnroll.filter((c) => !existingSet.has(c.id));
 
-    for (const c of toEnroll) {
+    const enrollments = safeToEnroll.length > 0
+      ? await tx.enrollment.createManyAndReturn({
+          data: safeToEnroll.map((c) => ({
+            userId,
+            courseId: c.id,
+            status: "ACTIVE" as const,
+            diplomaId: diploma.id,
+            ...(referringInstructorId ? { referredByUserId: referringInstructorId } : {}),
+          })),
+        })
+      : [];
+
+    for (const c of safeToEnroll) {
       await tx.course.update({
         where: { id: c.id },
         data: { enrolledCount: { increment: 1 } },

@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { promises as fs } from "fs";
 import path from "path";
+import { headers } from "next/headers";
+import { auth } from "@/lib/auth";
+import { getUserWithRoles, can } from "@/lib/authorization";
+import { db } from "@/lib/db";
 import { validateSignedUrl } from "@/lib/storage";
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -50,6 +54,70 @@ function isSafeKey(key: string): boolean {
   return true;
 }
 
+/**
+ * Extract the courseId from a course-files storage key.
+ * Pattern: course-files/<courseId>/<purpose>/<filename>
+ */
+function extractCourseId(key: string): string | null {
+  const match = key.match(/^course-files\/([^/]+)\//);
+  return match?.[1] ?? null;
+}
+
+/**
+ * Check if the authenticated user is authorized to access the given storage key.
+ * Unauthenticated users may access course-files for courses that have preview
+ * lessons (marketing preview content).
+ */
+async function authorizeKey(
+  key: string,
+  userId: string,
+  user: Awaited<ReturnType<typeof getUserWithRoles>>
+): Promise<boolean> {
+  const isAdmin = user ? can(user, "admin.settings.edit") : false;
+
+  // Course files
+  const courseId = extractCourseId(key);
+  if (courseId) {
+    if (isAdmin) return true;
+
+    // Authenticated: check enrollment or ownership
+    if (userId) {
+      const course = await db.course.findUnique({
+        where: { id: courseId },
+        select: { instructorId: true },
+      });
+      if (course?.instructorId === userId) return true;
+
+      const enrollment = await db.enrollment.findUnique({
+        where: { userId_courseId: { userId, courseId } },
+        select: { id: true },
+      });
+      if (enrollment) return true;
+    }
+
+    // Unauthenticated or not enrolled: allow if course has preview lessons
+    // (preview content is public marketing material)
+    const hasPreview = await db.lesson.findFirst({
+      where: { isPreview: true, module: { courseId } },
+      select: { id: true },
+    });
+    return !!hasPreview;
+  }
+
+  // Certificate logos — any authenticated user may view (used for previews)
+  if (key.startsWith("certificates/logos/")) {
+    return !!userId;
+  }
+
+  // Support attachments — admin only
+  if (key.startsWith("support-attachments/")) {
+    return isAdmin;
+  }
+
+  // Everything else — admin only
+  return isAdmin;
+}
+
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const key = searchParams.get("key") ?? "";
@@ -59,17 +127,32 @@ export async function GET(req: NextRequest) {
     return new NextResponse("Invalid key", { status: 400 });
   }
 
+  // ── Token validation (optional — backward compat) ─────
+  if (token) {
+    const { key: tokenKey, valid } = validateSignedUrl(token);
+    if (!valid || tokenKey !== key) {
+      return new NextResponse("Forbidden", { status: 403 });
+    }
+  }
+
+  // ── Path traversal guard ──────────────────────────────
   const storageRoot = path.join(process.cwd(), "storage");
   const resolved = path.resolve(storageRoot, key);
   if (!resolved.startsWith(storageRoot + path.sep)) {
     return new NextResponse("Forbidden", { status: 403 });
   }
 
-  if (token) {
-    const { key: tokenKey, valid } = validateSignedUrl(token);
-    if (!valid || tokenKey !== key) {
-      return new NextResponse("Forbidden", { status: 403 });
-    }
+  // ── Auth ──────────────────────────────────────────────
+  const session = await auth.api.getSession({ headers: await headers() });
+  const userId = session?.user?.id;
+  let user: Awaited<ReturnType<typeof getUserWithRoles>> = null;
+  if (userId) {
+    user = await getUserWithRoles(userId);
+  }
+
+  // ── Authorization ─────────────────────────────────────
+  if (!(await authorizeKey(key, userId ?? "", user))) {
+    return new NextResponse("Forbidden", { status: 403 });
   }
 
   const ext = path.extname(key).toLowerCase();
@@ -87,8 +170,8 @@ export async function GET(req: NextRequest) {
       headers: {
         "Content-Type": contentType,
         "Content-Disposition": disposition,
-        "Cache-Control": "public, max-age=3600",
-        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cache-Control": "private, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   } catch {

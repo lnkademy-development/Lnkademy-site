@@ -32,10 +32,12 @@ import { formatPrice } from "@/lib/format";
 import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { EnrollButtonClient } from "@/components/courses/enroll-button-client";
+import { AiAddOnSection } from "@/components/courses/ai-addon-section";
 import { CourseReviewForm } from "@/components/courses/course-review-form";
 import { CourseCard } from "@/components/homepage/course-card";
 import { CourseDetailTabs } from "@/components/courses/course-detail-tabs";
 import { CourseDiplomaBanner } from "@/components/diplomas/course-diploma-banner";
+import { ModuleLessons } from "@/components/learning/module-lessons";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
 
@@ -171,6 +173,7 @@ export default async function CourseDetailPage(props: CourseDetailPageProps) {
           faqs={course.faqs}
           instructor={course.instructor}
           instructorUrl={`/instructors/${course.instructor.id}`}
+          coInstructors={course.coInstructors}
         />
       ),
     },
@@ -193,7 +196,7 @@ export default async function CourseDetailPage(props: CourseDetailPageProps) {
   tabs.push({
     id: "modules",
     label: t('course.detail.tabs.modules'),
-    panel: <ModulesPanel modules={course.modules} />,
+    panel: <ModulesPanel modules={course.modules} slug={course.slug} />,
   });
 
   tabs.push({
@@ -388,7 +391,9 @@ export default async function CourseDetailPage(props: CourseDetailPageProps) {
                     )}
                   </div>
 
-                  <EnrollButtonClient courseId={course.id} price={priceNum} />
+                  <EnrollButtonClient courseId={course.id} courseSlug={course.slug} price={priceNum} />
+
+                  <AiAddOnSection courseId={course.id} courseTitle={course.title} />
 
                   {courseDiplomas.length > 0 && (
                     <div className="mt-4">
@@ -479,6 +484,7 @@ async function AboutPanel({
   faqs,
   instructor,
   instructorUrl,
+  coInstructors,
 }: {
   description: string;
   prerequisites: string;
@@ -491,8 +497,21 @@ async function AboutPanel({
     avatarUrl: string | null;
     verified: boolean;
     badgeTitleKey: string | null;
+    bio: string | null;
+    experience: string | null;
   };
   instructorUrl: string;
+  coInstructors?: Array<{
+    id: string;
+    name: string;
+    username: string;
+    avatarUrl: string | null;
+    verified: boolean;
+    bio: string | null;
+    experience: string | null;
+    role: string;
+    badgeTitleKey: string | null;
+  }>;
 }) {
   const t = await getTranslations();
 
@@ -553,7 +572,62 @@ async function AboutPanel({
             )}
           </div>
         </Link>
+        {instructor.bio && (
+          <p className="mt-4 text-sm text-text-muted leading-relaxed whitespace-pre-line">{instructor.bio}</p>
+        )}
+        {instructor.experience && (
+          <p className="mt-2 text-sm text-text-muted leading-relaxed whitespace-pre-line">{instructor.experience}</p>
+        )}
       </section>
+
+      {coInstructors && coInstructors.length > 0 && (
+        <section className="bg-surface rounded-xl border border-border p-6">
+          <SectionHeader title={t('course.coInstructors')} />
+          <div className="space-y-4">
+            {coInstructors.map((ci) => (
+              <Link key={ci.id} href={`/instructors/${ci.id}`} className="group flex items-center gap-4">
+                <div className="w-12 h-12 rounded-full bg-primary flex items-center justify-center text-white text-lg font-bold overflow-hidden">
+                  {ci.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={ci.avatarUrl} alt={ci.name} className="w-full h-full object-cover" />
+                  ) : (
+                    ci.name.charAt(0)
+                  )}
+                </div>
+                <div>
+                  <div className="flex items-center gap-1.5 font-semibold text-text group-hover:text-primary transition-colors">
+                    {ci.name}
+                    {ci.verified && (
+                      <BadgeCheck className="w-4 h-4 text-secondary" aria-label={t('course.detail.verifiedInstructor')} />
+                    )}
+                    <span className="text-xs text-text-muted font-normal capitalize">({ci.role})</span>
+                  </div>
+                  <div className="text-sm text-text-muted">@{ci.username}</div>
+                  {ci.badgeTitleKey && (
+                    <span className="inline-flex items-center gap-1 mt-1 text-[11px] font-semibold text-primary bg-primary/10 rounded px-2 py-0.5">
+                      <Award className="w-3 h-3" />
+                      {t(`badge.tiers.${ci.badgeTitleKey}`)}
+                    </span>
+                  )}
+                </div>
+              </Link>
+            ))}
+          </div>
+          {coInstructors.some((ci) => ci.bio) && (
+            <div className="mt-4 space-y-3">
+              {coInstructors.filter((ci) => ci.bio).map((ci) => (
+                <div key={ci.id}>
+                  <p className="text-xs font-medium text-text-muted">{ci.name}:</p>
+                  <p className="text-sm text-text-muted leading-relaxed whitespace-pre-line">{ci.bio}</p>
+                  {ci.experience && (
+                    <p className="text-sm text-text-muted leading-relaxed whitespace-pre-line mt-1">{ci.experience}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {faqs.length > 0 && (
         <section className="bg-surface rounded-xl border border-border p-6">
@@ -633,11 +707,11 @@ async function OutcomesPanel({
   );
 }
 
-async function ModulesPanel({ modules }: { modules: Array<{
+async function ModulesPanel({ modules, slug }: { modules: Array<{
   id: string;
   title: string;
   lessons: Array<{ id: string; title: string; type: string; isPreview: boolean; videoDurationSec: number | null }>;
-}> }) {
+}>; slug: string }) {
   const t = await getTranslations();
 
   return (
@@ -645,46 +719,15 @@ async function ModulesPanel({ modules }: { modules: Array<{
       <SectionHeader title={t('course.detail.modulesTitle')} subtitle={t('course.detail.modulesSubtitle')} />
       <div className="space-y-3">
         {modules.map((mod, i) => (
-          <details key={mod.id} className="group border border-border rounded-lg">
-            <summary className="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-surface-muted transition-colors">
-              <div className="flex items-center gap-3">
-                <ChevronDown className="w-4 h-4 text-text-muted group-open:rotate-180 transition-transform" />
-                <span className="font-medium text-text">
-                  {t('course.module', { number: i + 1 })}: {mod.title}
-                </span>
-              </div>
-              <span className="text-xs text-text-muted">
-                {t('course.lessonCount', { count: mod.lessons.length })}
-              </span>
-            </summary>
-            <div className="border-t border-border">
-              {mod.lessons.map((lesson) => (
-                <div
-                  key={lesson.id}
-                  className="flex items-center justify-between px-4 py-2.5 border-b border-border last:border-b-0"
-                >
-                  <div className="flex items-center gap-3">
-                    {lesson.isPreview ? (
-                      <PlayCircle className="w-4 h-4 text-success" />
-                    ) : (
-                      <Lock className="w-4 h-4 text-text-muted" />
-                    )}
-                    <span className="text-sm text-text">{lesson.title}</span>
-                    {lesson.isPreview && (
-                      <span className="text-xs bg-success/15 text-success px-1.5 py-0.5 rounded">
-                        {t('catalog.preview')}
-                      </span>
-                    )}
-                  </div>
-                  {lesson.videoDurationSec && (
-                    <span className="text-xs text-text-muted">
-                      {Math.floor(lesson.videoDurationSec / 60)}:{(lesson.videoDurationSec % 60).toString().padStart(2, "0")}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </details>
+          <ModuleLessons
+            key={mod.id}
+            lessons={mod.lessons}
+            slug={slug}
+            moduleNumber={i + 1}
+            moduleTitle={mod.title}
+            lessonCountLabel={t('course.lessonCount', { count: mod.lessons.length })}
+            previewLabel={t('catalog.preview')}
+          />
         ))}
       </div>
     </section>

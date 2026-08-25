@@ -11,11 +11,13 @@ import { PromoInput, type AppliedPromo } from "@/components/checkout/promo-input
 
 interface DiplomaBuyCardProps {
   diplomaId: string;
+  diplomaSlug: string;
   price: number;
   ownedCredit: number;
   componentCount: number;
   ownedComponentCount: number;
   alreadyEnrolled: boolean;
+  firstCourseSlug: string | null;
 }
 
 type ButtonState =
@@ -28,11 +30,13 @@ type ButtonState =
 
 export function DiplomaBuyCard({
   diplomaId,
+  diplomaSlug,
   price,
   ownedCredit,
   componentCount,
   ownedComponentCount,
   alreadyEnrolled,
+  firstCourseSlug,
 }: DiplomaBuyCardProps) {
   const t = useTranslations();
   const router = useRouter();
@@ -105,12 +109,21 @@ export function DiplomaBuyCard({
         <div className="w-full py-3 px-4 bg-success/15 text-success rounded-lg font-semibold text-center border border-success/30">
           {t("diploma.enrolled")}
         </div>
-        <Link
-          href="/dashboard/enrollments"
-          className="block w-full py-2 px-4 bg-primary text-white rounded-lg font-medium text-center text-sm hover:bg-primary-light transition-colors"
-        >
-          {t("diploma.goToMyCourses")}
-        </Link>
+        {firstCourseSlug ? (
+          <Link
+            href={`/courses/${firstCourseSlug}/learn`}
+            className="block w-full py-2 px-4 bg-primary text-white rounded-lg font-medium text-center text-sm hover:bg-primary-light transition-colors"
+          >
+            {t("diploma.startLearning")}
+          </Link>
+        ) : (
+          <Link
+            href="/dashboard/enrollments"
+            className="block w-full py-2 px-4 bg-primary text-white rounded-lg font-medium text-center text-sm hover:bg-primary-light transition-colors"
+          >
+            {t("diploma.goToMyCourses")}
+          </Link>
+        )}
       </div>
     );
   }
@@ -167,7 +180,11 @@ export function DiplomaBuyCard({
     try {
       await purchaseDiploma({ diplomaId, promoCode });
       setState("enrolled");
-      router.refresh();
+      if (firstCourseSlug) {
+        router.push(`/courses/${firstCourseSlug}/learn`);
+      } else {
+        router.refresh();
+      }
     } catch (e: unknown) {
       let msg = t("diploma.purchaseFailed");
       if (e instanceof Error) msg = e.message;

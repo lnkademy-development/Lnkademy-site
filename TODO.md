@@ -1,5 +1,36 @@
 # LNKADEMY — TODO.md
-**Last updated:** 2026-08-23 (Support Request System)
+**Last updated:** 2026-08-24 (Course AI Assistant Foundation)
+
+---
+
+## Course AI Assistant Foundation (2026-08-24) — COMPLETE
+
+- [x] **Schema** — New enums: `TranscriptProcessingStatus` (NOT_STARTED/QUEUED/PROCESSING/COMPLETED/FAILED), `AiDuration` (ONE_MONTH/THREE_MONTHS/SIX_MONTHS/TWELVE_MONTHS), `TranscriptSource` (MANUAL/AUTO_EXTRACTED). `WalletLedgerType.AI_ENTITLEMENT` added. New models: `CourseTranscript` (courseId, language, transcript, segments Json, processingStatus, source, uploadedById, unique on [courseId,language]), `CourseAiEntitlement` (userId, courseId, duration, purchasedAt, expiresAt, pricePaid Decimal, ledgerEntryId, unique on [userId,courseId]), `AiPricingRule` (minHours, maxHours nullable, duration, price Decimal, label, isActive, sortOrder). Relations added to Course and User. `npx prisma db push` applied.
+- [x] **AI service module** — `src/lib/services/ai.ts`: centralized gates and helpers — `isGloballyEnabled()` (feature flag + platform setting AND gate), `isInstructorAiAllowed()`, `isAiShownOnCourses()`, `aiAvailableInCheckout()`, `isAiPricingEnabled()`, `getAiProvider()`, `isCourseAiEnabled(courseId)`, `getActiveAiEntitlement()`, `hasAiEntitlement()`, `isUserAiEligible()` (owner always eligible, student needs entitlement), `getAiPricingForCourse()` (tier lookup by estimatedHours), `getTranscriptForCourse()`, `chatWithCourseAi()` (stub returning disabled message). `durationToDays()` / `computeExpiresAt()` helpers.
+- [x] **Platform settings** — 6 keys seeded: `ai_enabled` (OFF), `ai_instructor_toggle` (ON), `ai_student_visible` (ON), `ai_checkout_enabled` (OFF), `ai_pricing_enabled` (OFF), `ai_provider` (empty). All configurable from admin settings page.
+- [x] **Admin AI controls** — `src/actions/ai-admin.ts`: `getAiSettings()`, `updateAiSetting()` (key validation, rate limited), `setAiGloballyEnabled()`, CRUD for `AiPricingRule` (list/create/update/delete/toggle, all rate-limited + audited). Admin settings page now shows dedicated AI controls section at top (Bot icon, toggle switches for booleans, text input for provider, OFF badge when disabled) + existing platform settings list below.
+- [x] **Transcript management** — `src/actions/ai-transcript.ts`: instructor `uploadCourseTranscript` (upsert on [courseId,language], segment storage, COMPLETED status), `deleteCourseTranscript`, `getCourseTranscript` (owner/admin/entitled student), admin `forceTranscriptStatus`. All gated on `isCourseAiEnabled()`.
+- [x] **AI entitlement purchase** — `src/actions/ai-entitlement.ts`: `getAiAddOnOptions(courseId)` (returns pricing tiers for checkout), `purchaseAiEntitlement(courseId, ruleId)` (validates rule matches course hours, free or wallet-debit, creates entitlement + ledger entry AI_ENTITLEMENT, notifications), `getMyAiEntitlements()`. Entitlement is independent from enrollment (separate purchase).
+- [x] **Wallet ledger** — `AI_ENTITLEMENT` type added to Prisma enum + `WalletLedgerTypeName` union + `WALLET_LEDGER_TYPES` array.
+- [x] **Notification types** — `ai_entitlement_activated`, `ai_entitlement_purchased` added to NotificationType union.
+- [x] **Blog article** — DRAFT seed at slug `course-ai-assistant` titled "Introducing the Course AI Assistant" covering: how it works (transcript-based), student/instructor value props, AI add-on at checkout, data control, coming-soon status. `scripts/seed-ai-blog.ts` + `scripts/seed-ai-settings.ts` for re-seeding.
+- [x] **Verified** — `tsc --noEmit` exit 0 (after `prisma generate`); `next build` GREEN. All AI features disabled by default (ai_enabled=false) until admin turns on + connects provider.
+
+---
+
+## Course Lifecycle & Learning Experience (2026-08-24) — COMPLETE
+
+- [x] **Schema** — `User.deletedAt/bannedAt/banReason` + `UserWarning` model (userId Cascade, message, issuedById SetNull) + `Course.deletedAt`. `npx prisma db push` + client regen.
+- [x] **Auth guards** — Better Auth `databaseHooks.session.create.before` blocks banned/deleted sign-in (403 ACCOUNT_BANNED/ACCOUNT_DELETED); `getUserWithRoles` throws for banned/deleted (defense vs 5-min session cookieCache).
+- [x] **(1) Course update notifications** — `notifyStudentsOfCourseUpdate` (PUBLISHED gate, ACTIVE+COMPLETED enrolled recipients, 6h dedupe cooldown per course); wired into module/lesson/attachment/quiz mutations; `updateCourse` now allows published-course edits and notifies students of what changed. NotificationType += `course_updated`.
+- [x] **(2) Completed courses accessible** — `requireEnrollment` accepts COMPLETED (root-cause fix: learn page 404'd completed students); `runCodeExercise` accepts COMPLETED too; `enrollmentStatus` exposed to learn page with a "Course completed — review any lesson" banner.
+- [x] **(3) Instructor unpublish** — `unpublishCourse` owner-or-admin (was admin-only); `submitForReview` accepts ARCHIVED → republish via existing review flow; ARCHIVED courses remain open to enrolled students (`loadLearnCourse` PUBLISHED|ARCHIVED gate). Instructor courses page: Unpublish dialog + Submit-for-Review button + status notices.
+- [x] **(4) Instructor course delete** — new soft-delete `deleteCourse` (deletedAt + auto-ARCHIVED if was public); excluded from catalog/detail/related/homepage/search/sitemap/instructor-list/learn; admin list keeps visibility. Financial rows untouched by design.
+- [x] **(5) Free preview** — wizard bug fixed (isPreview was only persisted for QUIZ/ATTACHMENT updates; now all types); server-enforced `loadPreviewLesson` (PUBLISHED + isPreview + logged-in only); new `/courses/[slug]/preview` route + PreviewPlayer (video/text/materials/enroll CTA, no progress mutations); landing ModulesPanel preview lessons link through; anonymous redirected to sign-in w/ callbackUrl.
+- [x] **(6) Account deletion** — shared `performSafeUserDeletion` core: anonymize user (email/name/username freed), delete sessions+accounts+notifications+goals/reminders/reco-scores/public-profile, revoke roles, auto-unpublish owned courses; wallet/ledger/enrollments/certificates preserved; audited. Self-service `/dashboard/settings` page (Danger Zone, type-DELETE confirm) + sidebar entry all roles. NotificationType += account_banned/unbanned/warning.
+- [x] **(7) Admin moderation** — `banUser`/`unbanUser`/`warnUser`/`listUserWarnings`/`adminDeleteUser` in admin.ts (`admin.users.manage`, ADMIN_ACTION rate limits, self-mod blocked, SUPER_ADMIN targets need SUPER_ADMIN actor, email-type confirm for delete). Users page: BANNED badges, Ban/Warn/Delete dialogs, warnings history.
+- [x] **i18n** — nav.accountSettings, dashboard.instructor.courseLifecycle.*, accountSettings.*, course.preview.*, course.completedBanner (EN+AR parity 0 missing either way).
+- [x] **Verified** — tsc exit 0; next build GREEN (+preview & settings routes); ESLint not configured (pre-existing). 24 live E2E assertions PASS: completed-course access + banner; anon preview redirect; non-enrolled preview access; protected lesson not served; enrolled-only notification delivery + dedupe; ban blocks sign-in / unban restores; deletion anonymizes + auto-unpublishes + audits; unpublished course open to enrolled but absent from catalog; settings/users pages load per role.
 
 ---
 
