@@ -44,13 +44,16 @@ export default function SignUpPage() {
       if (result.error) {
         setError(result.error.message ?? t('errorGeneric'));
       } else {
+        let needsVerification = true;
         if (result.data?.user?.id) {
-          await completeSignUp(result.data.user.id);
+          const signupResult = await completeSignUp(result.data.user.id);
+          needsVerification = signupResult.needsVerification;
         }
-        // Hard navigation to check-email: the session cookie is set but the
-        // user's email is not yet verified. The dashboard layout will redirect
-        // unverified users back to /check-email anyway.
-        window.location.assign(`/check-email?email=${encodeURIComponent(email)}`);
+        if (needsVerification) {
+          window.location.assign(`/check-email?email=${encodeURIComponent(email)}`);
+        } else {
+          window.location.assign('/dashboard');
+        }
       }
     } catch {
       setError(t('errorGeneric'));

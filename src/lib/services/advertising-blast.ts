@@ -4,6 +4,7 @@ import { createAuditLog } from "@/lib/services/audit";
 import { renderAdvertisingEmailHtml } from "@/lib/services/email-html";
 import { resolveMarketingEmailsForUserIds } from "@/lib/services/email-segments";
 import { parseSegment, resolveSegmentUserIds } from "@/lib/services/advertising-segments";
+import { isFeatureEnabled } from "@/lib/services/feature-flags";
 
 /**
  * Email-blast dispatch (Prompt 12).
@@ -56,6 +57,9 @@ export async function dispatchAdvertisingBlast(purchaseId: string): Promise<{
   const userIds = await resolveSegmentUserIds(segment);
   const emails = await resolveMarketingEmailsForUserIds(userIds);
 
+  // Check email advertising toggle — when off, skip email dispatch but keep in-app notifications.
+  const emailAdsEnabled = await isFeatureEnabled("advertising_email_enabled");
+
   const origin = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
   const subject = `Check out "${purchase.course.title}" on LNKADEMY`;
   const html = renderAdvertisingEmailHtml({
@@ -69,17 +73,24 @@ export async function dispatchAdvertisingBlast(purchaseId: string): Promise<{
 
   let emailsSent = 0;
   let emailsFailed = 0;
-  for (const email of emails) {
-    try {
-      await transport.send({ to: email, subject, html });
-      emailsSent += 1;
-    } catch (err) {
-      emailsFailed += 1;
-      console.error(
-        `[advertising-blast] Failed email to ${email}:`,
-        err instanceof Error ? err.message : err
-      );
+
+  if (emailAdsEnabled) {
+    for (const email of emails) {
+      try {
+        await transport.send({ to: email, subject, html });
+        emailsSent += 1;
+      } catch (err) {
+        emailsFailed += 1;
+        console.error(
+          `[advertising-blast] Failed email to ${email}:`,
+          err instanceof Error ? err.message : err
+        );
+      }
     }
+  } else {
+    console.log(
+      `[advertising-blast] Email advertising disabled — skipping ${emails.length} email(s) for purchase ${purchaseId}`
+    );
   }
 
   // In-app notifications go to every resolved user regardless of email opt-out.

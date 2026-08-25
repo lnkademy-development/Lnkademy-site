@@ -402,10 +402,19 @@ export async function approveAdvertisingPurchase(input: ReviewAdvertisingPurchas
 
   // Email blasts dispatch async via the worker (in-app notification today,
   // real email transport consumed by Prompt 12).
+  // Gated on the advertising_email_enabled feature flag — when off, the blast
+  // job still runs but emails are skipped (in-app notifications still fire).
   if (purchase.plan.adType === "EMAIL_BLAST" || purchase.plan.adType === "BOTH") {
-    enqueueAdvertisingBlast(purchase.id).catch((e) =>
-      console.error("[advertising] Failed to enqueue blast:", e)
-    );
+    const emailAdsEnabled = await isFeatureEnabled("advertising_email_enabled");
+    if (emailAdsEnabled) {
+      enqueueAdvertisingBlast(purchase.id).catch((e) =>
+        console.error("[advertising] Failed to enqueue blast:", e)
+      );
+    } else {
+      console.log(
+        `[advertising] Email advertising disabled — skipping blast enqueue for purchase ${purchase.id}`
+      );
+    }
   }
 
   return { id: purchase.id, price, endDate };

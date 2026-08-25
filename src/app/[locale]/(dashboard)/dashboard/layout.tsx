@@ -11,7 +11,7 @@ export default async function DashboardLayout({
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) redirect("/sign-in");
 
-  const requireVerification = await getBooleanSetting("require_email_verification", true);
+  const requireVerification = await getBooleanSetting("signup_verification_enabled", true);
   if (requireVerification && !session.user.emailVerified) {
     const emailParam = encodeURIComponent(session.user.email);
     redirect(`/check-email?email=${emailParam}`);

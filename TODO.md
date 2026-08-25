@@ -1,5 +1,25 @@
 # LNKADEMY — TODO.md
-**Last updated:** 2026-08-24 (Course AI Assistant Foundation)
+**Last updated:** 2026-08-25 (Centralized Recommendation/Ranking + Advertising Controls + Signup Verification)
+
+---
+
+## Centralized Recommendation/Ranking + Advertising Controls + Signup Verification (2026-08-25) — COMPLETE
+
+- [x] **Feature flags** — Added `advertising_website_enabled` and `advertising_email_enabled` to `FEATURE_FLAGS` registry in `src/lib/services/feature-flags.ts`. Both default `true`. Auto-appear on the admin feature flags page (`/dashboard/admin/feature-flags`).
+- [x] **Platform setting** — `signup_verification_enabled` (BOOLEAN, default `true`) controllable from admin settings page. Uses existing `PlatformSetting` model + `updatePlatformSetting` server action.
+- [x] **Signup verification toggle** — `src/lib/auth.ts`: added `user.create.after` database hook that reads `signup_verification_enabled` PlatformSetting. When OFF, auto-sets `emailVerified: true` on new users so they can sign in immediately. Also skips sending verification email in `sendVerificationEmail` callback when setting is OFF.
+- [x] **Admin settings UI** — New "Authentication" section (Shield icon) on `/dashboard/admin/settings` with "Require Email Verification" toggle. Writes to `signup_verification_enabled` PlatformSetting via `updatePlatformSetting`.
+- [x] **Homepage advertising guard** — `src/actions/homepage.ts` `getHomepageData()`: checks `advertising_website_enabled` feature flag before fetching `SponsoredPlacement` rows. When OFF, `sponsoredCourses` is empty.
+- [x] **Email blast advertising guard** — `src/lib/services/advertising-blast.ts` `dispatchAdvertisingBlast()`: checks `advertising_email_enabled` flag. When OFF, skips email dispatch but still delivers in-app notifications.
+- [x] **Purchase approval guard** — `src/actions/advertising.ts` `approveAdvertisingPurchase()`: checks `advertising_email_enabled` before enqueuing email blast. When OFF, skips `enqueueAdvertisingBlast()`.
+- [x] **Recommendation engine expanded** — `src/lib/services/recommendation.ts` fully rewritten:
+  - New signals: `ratingScore` (normalized avg rating), `sponsoredBoost` (active SponsoredPlacement boost, capped at 0.15), `categoryPopularity` (total category enrollments).
+  - Updated weights: categoryAffinity 0.25, recency 0.18, completion 0.12, popularity 0.15, rating 0.10, categoryPopularity 0.05, sponsored 0.05, instructorStanding admin-tunable.
+  - Cold-start detection: users with ≤0 enrollments use cold-start weights (popularity 0.30, rating 0.25, categoryPopularity 0.15, sponsored 0.15, recency 0.10, instructorStanding 0.05).
+  - Sponsored awareness: queries active `SponsoredPlacement` rows (gated on `advertising_website_enabled`), boosts sponsored courses in ranking.
+  - Type-safe with explicit interfaces (`CandidateCourse`, `EnrollmentWithCourse`, `ScoreResult`).
+- [x] **Schema** — `RecommendationScore` model: added `ratingScore Float @default(0)`, `sponsoredBoost Float @default(0)`, `categoryPopularity Float @default(0)`. `prisma db push` applied + `prisma generate`.
+- [x] **Verified** — `npx tsc --noEmit` exit 0; `npx next build` GREEN (306 routes).
 
 ---
 

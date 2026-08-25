@@ -225,22 +225,26 @@ export async function getHomepageData(excludeCourseIds: string[] = [], excludeDi
       : DEFAULT_SECTIONS;
 
     // 2. Get sponsored placements (active only, separate from organic)
+    //    Gated on the advertising_website_enabled feature flag.
     const now = new Date();
-    const sponsoredPlacements = await db.sponsoredPlacement.findMany({
-      where: {
-        startDate: { lte: now },
-        endDate: { gte: now },
-      },
-      include: {
-        course: {
-          include: {
-            instructor: { select: { id: true, name: true, instructorProfile: { select: { verified: true } } } },
-            category: { select: { id: true, name: true, slug: true } },
+    const websiteAdsEnabled = await isFeatureEnabled("advertising_website_enabled");
+    const sponsoredPlacements = websiteAdsEnabled
+      ? await db.sponsoredPlacement.findMany({
+          where: {
+            startDate: { lte: now },
+            endDate: { gte: now },
           },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-    });
+          include: {
+            course: {
+              include: {
+                instructor: { select: { id: true, name: true, instructorProfile: { select: { verified: true } } } },
+                category: { select: { id: true, name: true, slug: true } },
+              },
+            },
+          },
+          orderBy: { createdAt: "desc" },
+        })
+      : [];
 
     const sponsoredCourses = sponsoredPlacements
       .map((p) => ({

@@ -65,6 +65,18 @@ export const FEATURE_FLAGS = {
       "Shows the 'Nearby Recording Places' tab in the Instructor Hub where instructors can find studios and venues.",
     defaultValue: true,
   },
+  advertising_website_enabled: {
+    label: "Website Advertising (Sponsored Placements)",
+    description:
+      "Displays sponsored course placements on the homepage and in recommendation results. When off, no sponsored content appears on the site.",
+    defaultValue: true,
+  },
+  advertising_email_enabled: {
+    label: "Email Advertising (Blast Campaigns)",
+    description:
+      "Enables dispatch of email blast advertising campaigns. When off, approved email blast purchases are acknowledged but emails are not sent.",
+    defaultValue: true,
+  },
 } as const;
 
 export type FeatureFlagKey = keyof typeof FEATURE_FLAGS;

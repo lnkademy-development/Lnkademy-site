@@ -116,9 +116,13 @@ export interface AiPricingRuleInput {
 
 export async function listAiPricingRules() {
   await requireAdminSession();
-  return db.aiPricingRule.findMany({
+  const rules = await db.aiPricingRule.findMany({
     orderBy: [{ sortOrder: "asc" }, { minHours: "asc" }],
   });
+  return rules.map((r) => ({
+    ...r,
+    price: Number(r.price),
+  }));
 }
 
 export async function createAiPricingRule(input: AiPricingRuleInput) {

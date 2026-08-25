@@ -62,7 +62,7 @@ export async function getMyAdminPageGrants(): Promise<string[]> {
   return grants.map((g) => g.page);
 }
 
-export async function completeSignUp(userId: string): Promise<void> {
+export async function completeSignUp(userId: string): Promise<{ needsVerification: boolean }> {
   const { allowed } = await checkRateLimit(`signUp:${userId}`, RATE_LIMITS.SIGN_UP);
   if (!allowed) throw new Error("RATE_LIMITED: Too many sign-up attempts. Please wait.");
 
@@ -119,6 +119,11 @@ export async function completeSignUp(userId: string): Promise<void> {
       publicProfileCreated: !existingPublicProfile,
     },
   });
+
+  // Check if user was already auto-verified by the user.create.after hook
+  // (when signup_verification_enabled is OFF, the hook sets emailVerified: true immediately)
+  const user = await db.user.findUnique({ where: { id: userId }, select: { emailVerified: true } });
+  return { needsVerification: !user?.emailVerified };
 }
 
 export async function resendVerificationEmail(): Promise<{ success: boolean }> {

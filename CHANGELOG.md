@@ -2,6 +2,49 @@
 
 ---
 
+## 2026-08-25 (Centralized Recommendation/Ranking + Advertising Controls + Signup Verification)
+
+### Phase
+Expanded the recommendation engine with new signals and cold-start support, added server-side advertising controls (website + email), and made email verification configurable from the admin panel.
+
+### Key Changes
+
+**Feature flags (`src/lib/services/feature-flags.ts`):**
+- Added `advertising_website_enabled` (default true) — gates sponsored course placement on homepage and in recommendations.
+- Added `advertising_email_enabled` (default true) — gates email blast advertising dispatch.
+
+**Platform setting:**
+- `signup_verification_enabled` (BOOLEAN, default true) — controls whether new users must verify email before signing in.
+
+**Auth (`src/lib/auth.ts`):**
+- Added `user.create.after` database hook: when `signup_verification_enabled` is OFF, auto-sets `emailVerified: true` on new users.
+- `sendVerificationEmail` callback: skips sending when `signup_verification_enabled` is OFF.
+
+**Recommendation engine (`src/lib/services/recommendation.ts`):**
+- Fully rewritten with expanded signals: `ratingScore`, `sponsoredBoost`, `categoryPopularity`.
+- Cold-start detection: users with ≤0 enrollments get quality/popularity-focused ranking instead of personalized.
+- Sponsored awareness: queries active `SponsoredPlacement` rows (gated on `advertising_website_enabled`).
+- Updated weights: categoryAffinity 0.25, recency 0.18, completion 0.12, popularity 0.15, rating 0.10, categoryPopularity 0.05, sponsored 0.05, instructorStanding admin-tunable.
+
+**Schema (`prisma/schema.prisma`):**
+- `RecommendationScore`: added `ratingScore Float @default(0)`, `sponsoredBoost Float @default(0)`, `categoryPopularity Float @default(0)`. `prisma db push` applied.
+
+**Homepage (`src/actions/homepage.ts`):**
+- Sponsored placements gated on `advertising_website_enabled` feature flag.
+
+**Advertising blast (`src/lib/services/advertising-blast.ts`):**
+- Email dispatch gated on `advertising_email_enabled` flag. When OFF, emails skipped but in-app notifications still fire.
+
+**Advertising purchase approval (`src/actions/advertising.ts`):**
+- Email blast enqueue gated on `advertising_email_enabled`. When OFF, blast job not enqueued.
+
+**Admin settings UI (`src/app/[locale]/(dashboard)/dashboard/admin/settings/page.tsx`):**
+- New "Authentication" section with "Require Email Verification" toggle.
+
+**Verified:** `npx tsc --noEmit` exit 0; `npx next build` GREEN (306 routes).
+
+---
+
 ## 2026-08-24 (Course AI Assistant Foundation)
 
 ### Phase

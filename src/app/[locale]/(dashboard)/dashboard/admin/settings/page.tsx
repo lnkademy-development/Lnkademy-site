@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   Bot,
   Sparkles,
+  Shield,
 } from "lucide-react";
 import { getPlatformSettings, updatePlatformSetting } from "@/actions/admin";
 import { getAiSettings, updateAiSetting } from "@/actions/ai-admin";
@@ -87,10 +88,17 @@ export default function AdminSettingsPage() {
   const [savedKey, setSavedKey] = useState<string | null>(null);
   const [aiSaving, setAiSaving] = useState(false);
   const [aiSavedKey, setAiSavedKey] = useState<string | null>(null);
+  const [authSaving, setAuthSaving] = useState(false);
+  const [authSaved, setAuthSaved] = useState(false);
+  const [signupVerification, setSignupVerification] = useState(true);
 
   useEffect(() => {
     Promise.all([
-      getPlatformSettings().then((data) => setSettings(data as Setting[])),
+      getPlatformSettings().then((data) => {
+        setSettings(data as Setting[]);
+        const verSetting = (data as Setting[]).find((s) => s.key === "signup_verification_enabled");
+        if (verSetting) setSignupVerification(verSetting.value === "true");
+      }),
       getAiSettings().then((data) => setAiSettings(data)),
     ])
       .catch((e) => setError(String(e)))
@@ -156,6 +164,28 @@ export default function AdminSettingsPage() {
       setError(String(e));
     } finally {
       setAiSaving(false);
+    }
+  };
+
+  const handleSignupVerificationToggle = async (enabled: boolean) => {
+    setAuthSaving(true);
+    setAuthSaved(false);
+    try {
+      await updatePlatformSetting({
+        key: "signup_verification_enabled",
+        value: String(enabled),
+        valueType: "BOOLEAN",
+        description: "Require email verification for new sign-ups. When off, new users are auto-verified and can sign in immediately.",
+      });
+      setSignupVerification(enabled);
+      setAuthSaved(true);
+      const updated = await getPlatformSettings();
+      setSettings(updated as Setting[]);
+      setTimeout(() => setAuthSaved(false), 2000);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setAuthSaving(false);
     }
   };
 
@@ -355,6 +385,57 @@ export default function AdminSettingsPage() {
             })}
           </div>
         )}
+      </div>
+
+      {/* ─── Divider ──────────────────────────────────────── */}
+      <div className="border-t border-border my-8" />
+
+      {/* ─── Authentication Controls ──────────────────────── */}
+      <div className="mb-8">
+        <div className="flex items-center gap-2 mb-4">
+          <Shield className="w-5 h-5 text-primary" />
+          <h2 className="text-lg font-semibold text-text">
+            Authentication
+          </h2>
+        </div>
+        <p className="text-xs text-text-muted mb-4">
+          Controls sign-up and authentication behavior. Changes take effect
+          immediately for new sign-ups.
+        </p>
+
+        <div className="bg-surface border border-border rounded-lg p-4 flex items-center justify-between">
+          <div className="flex-1 mr-4">
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-medium text-text">
+                Require Email Verification
+              </h3>
+              {authSaved && (
+                <span className="flex items-center gap-1 text-xs text-green-600">
+                  <Check className="w-3 h-3" /> Saved
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-text-muted mt-0.5">
+              When enabled, new users must verify their email before signing in.
+              When disabled, new users are auto-verified and can sign in immediately.
+            </p>
+          </div>
+          <button
+            onClick={() => handleSignupVerificationToggle(!signupVerification)}
+            disabled={authSaving}
+            className={`relative w-12 h-6 rounded-full transition-colors flex-shrink-0 ${
+              signupVerification
+                ? "bg-primary"
+                : "bg-surface-muted"
+            } ${authSaving ? "opacity-50" : ""}`}
+          >
+            <div
+              className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-transform ${
+                signupVerification ? "left-7" : "left-1"
+              }`}
+            />
+          </button>
+        </div>
       </div>
 
       {/* ─── Divider ──────────────────────────────────────── */}
