@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { getUserWithRoles, can, hasRole } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
-import { getBooleanSetting } from "@/lib/services/settings";
+import { isFeatureEnabled } from "@/lib/services/feature-flags";
 import { z } from "zod";
 
 // ─── Session ────────────────────────────────────────────
@@ -66,7 +66,7 @@ export interface RecordingPlaceFeedbackView {
 // ─── Feature Flag ───────────────────────────────────────
 
 export async function isRecordingPlacesEnabled(): Promise<boolean> {
-  return getBooleanSetting("recording_places", true);
+  return isFeatureEnabled("recording_places");
 }
 
 // ─── Haversine Distance ─────────────────────────────────
@@ -379,6 +379,9 @@ export async function revealRecordingPlaceContact(
   placeId: string,
 ): Promise<{ ok: true; phone: string | null; whatsapp: string | null; email: string | null } | { ok: false; error: string }> {
   try {
+    if (!(await isRecordingPlacesEnabled())) {
+      return { ok: false, error: "FEATURE_DISABLED" };
+    }
     const { userId } = await requireInstructorSession();
     await checkRateLimit(`hubServiceRequest:${userId}`, RATE_LIMITS.HUB_ASSISTANT);
 
@@ -417,6 +420,9 @@ export async function submitRecordingPlaceFeedback(
   comment?: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
+    if (!(await isRecordingPlacesEnabled())) {
+      return { ok: false, error: "FEATURE_DISABLED" };
+    }
     const { userId } = await requireInstructorSession();
     await checkRateLimit(`hubServiceRequest:${userId}`, RATE_LIMITS.HUB_ASSISTANT);
 
@@ -460,6 +466,7 @@ export async function getRecordingPlaceFeedback(
   placeId: string,
 ): Promise<RecordingPlaceFeedbackView[]> {
   const { userId } = await requireInstructorSession();
+  if (!(await isRecordingPlacesEnabled())) return [];
   const feedback = await db.recordingPlaceFeedback.findMany({
     where: { recordingPlaceId: placeId },
     orderBy: { createdAt: "desc" },

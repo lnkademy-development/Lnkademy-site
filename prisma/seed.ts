@@ -25,7 +25,7 @@ const PLATFORM_SETTINGS = [
   { key: "instructor_badge_weight", value: "0.05", valueType: "NUMBER" as const, description: "Weight (0-1) of instructor badge standing inside the Phase 11 recommendation composite score" },
   { key: "affiliate_program_enabled", value: "true", valueType: "BOOLEAN" as const, description: "Whether the affiliate program is active platform-wide (paused disables new commission attribution)" },
   { key: "affiliate_attribution_window_days", value: "7", valueType: "NUMBER" as const, description: "Attribution window in days: a referred user's first purchase must happen within this window to earn the affiliate commission" },
-  { key: "require_email_verification", value: "true", valueType: "BOOLEAN" as const, description: "Whether new users must verify their email before accessing the dashboard. Disable to allow immediate access." },
+  { key: "signup_verification_enabled", value: "true", valueType: "BOOLEAN" as const, description: "Whether new users must verify their email before accessing the dashboard. Disable to allow immediate access." },
   { key: "deep_analysis_course_price", value: "50", valueType: "NUMBER" as const, description: "Price in EGP for an instructor deep analysis request per standard course" },
   { key: "deep_analysis_diploma_price", value: "100", valueType: "NUMBER" as const, description: "Price in EGP for an instructor deep analysis request per diploma/bundle" },
   { key: "topup_phone_required", value: "true", valueType: "BOOLEAN" as const, description: "Whether the phone number used to top up is required in the top-up form" },
@@ -53,6 +53,8 @@ const FEATURE_FLAGS_SEED = [
   { key: "advertising_purchases", label: "Advertising / Boost Purchases", description: "Enables instructor purchases of sponsored placements and advertising campaigns.", enabled: true, defaultValue: true },
   { key: "explore_menu", label: "Explore Menu", description: "Shows the Explore mega-menu in the main navigation.", enabled: true, defaultValue: true },
   { key: "help_tab", label: "Help / How To Use LNKADEMY", description: "Shows the 'How to use LNKADEMY' help tab in all user dashboards.", enabled: true, defaultValue: true },
+  { key: "instructor_referral", label: "Instructor Referral Program", description: "Enables the instructor referral program: referral links, referral stats, and balances for referring new instructors.", enabled: true, defaultValue: true },
+  { key: "instructor_assistants", label: "Instructor Assistants (Team Roles)", description: "Enables instructor assistants: inviting assistant accounts and delegating course management tasks (editing, analytics, replies).", enabled: true, defaultValue: true },
   { key: "recording_places", label: "Nearby Recording Places", description: "Shows the 'Nearby Recording Places' tab in the Instructor Hub.", enabled: true, defaultValue: true },
 ];
 

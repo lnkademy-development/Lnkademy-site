@@ -1,5 +1,19 @@
 # LNKADEMY — TODO.md
-**Last updated:** 2026-08-25 (Centralized Recommendation/Ranking + Advertising Controls + Signup Verification)
+**Last updated:** 2026-08-30 (Instructor Feature Flags full enforcement — see section below)
+
+---
+
+## Instructor Feature Flags — full enforcement (2026-08-30) — COMPLETE
+
+- [x] **Registry** — `instructor_referral` + `instructor_assistants` added to `FEATURE_FLAGS` in `src/lib/services/feature-flags.ts` (default ON, seeded); both toggleable at `/dashboard/admin/feature-flags`.
+- [x] **Admin page** — per-flag enabled/off pill badge (emerald/red) on the feature-flags page; existing Super-Admin `featureflag.manage` toggle unchanged.
+- [x] **Server route gates** — route-group layouts return `notFound()` when the feature is off: `dashboard/instructor/(referral|assistants|advertising|promo-codes|diplomas)` + `hub/(assistant|nearby-places)`.
+- [x] **Public route gate** — `/r/[token]` redirects to `/` when `instructor_referral` is off (no new attribution mid-disable).
+- [x] **Server-action guards** — instructor assistants (appoint/revoke/list), referral (link→null, stats), hub-assistant `chatHubAssistant`, recording places (nearby/reveal/submit + newly-gated `getRecordingPlaceFeedback` read), advertising plans/purchase, promo-code purchase request — all throw CONFLICT / return empty when off.
+- [x] **Client gating** — `sidebar.tsx` `NavItem.featureFlag` filter; `useFeatureFlags()` hook (`src/lib/hooks.ts`); instructor overview + courses page + hub entry card/player hide gated entries.
+- [x] **Data preservation** — disabling never deletes data; only the `enabled` boolean flips; re-enable restores full access.
+- [x] **Verified** — dev :3000 toggle matrix (all ON → 200; each of 7 flags OFF → 404; re-enable → 200); `tsc --noEmit` clean; DB flag states restored.
+- [x] **Bundled fixes** — `prisma/seed.ts` legacy key `require_email_verification` → `signup_verification_enabled`; stale Turbopack dev-route cache (nested-route 404s) fixed via `rm -rf .next/dev` + restart.
 
 ---
 

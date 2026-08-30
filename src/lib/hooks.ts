@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getUserRoles, getMyAdminPageGrants, type UserRole } from "@/actions/auth";
+import { getFeatureFlagMap } from "@/actions/feature-flags";
 import {
   can as canAction,
   canAdminPage as canAdminPageAction,
@@ -60,4 +61,34 @@ export function usePermission(): UsePermission {
   const isSuperAdmin = isSuperAdminAction(user);
 
   return { can, ready, roles, adminPageGrants, isSuperAdmin, canAdminPage };
+}
+
+export interface UseFeatureFlags {
+  isEnabled: (key: string) => boolean | null;
+  ready: boolean;
+}
+
+export function useFeatureFlags(): UseFeatureFlags {
+  const [flags, setFlags] = useState<Record<string, boolean> | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getFeatureFlagMap().then((map) => {
+      if (cancelled) return;
+      setFlags(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const isEnabled = useCallback(
+    (key: string) => {
+      if (flags == null) return null;
+      return flags[key] ?? false;
+    },
+    [flags]
+  );
+
+  return { isEnabled, ready: flags != null };
 }

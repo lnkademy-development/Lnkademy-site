@@ -15,6 +15,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { getInstructorHubSnapshot, type InstructorHubSnapshot } from "@/actions/hub-overview";
+import { useFeatureFlags } from "@/lib/hooks";
 
 const TRACK_COLORS: Record<string, string> = {
   BEGINNER: "bg-yellow-400/90 text-yellow-950",
@@ -237,6 +238,8 @@ function HubCardHeader({
 
 function HubCardActions() {
   const t = useTranslations("dashboard.instructor");
+  const { isEnabled } = useFeatureFlags();
+  const assistantEnabled = isEnabled("ai_hub_assistant") !== false;
   return (
     <div className="flex items-center gap-3 flex-wrap mt-5">
       <Link
@@ -246,13 +249,15 @@ function HubCardActions() {
         <Compass className="w-4 h-4" />
         {t("hubCardExploreHub")}
       </Link>
-      <Link
-        href="/dashboard/instructor/hub/assistant"
-        className="inline-flex items-center gap-2 px-4 py-2 bg-white/10 text-white border border-white/30 rounded-xl text-sm font-semibold hover:bg-white/20 transition-colors"
-      >
-        <Bot className="w-4 h-4" />
-        {t("hubCardAskAssistant")}
-      </Link>
+      {assistantEnabled && (
+        <Link
+          href="/dashboard/instructor/hub/assistant"
+          className="inline-flex items-center gap-2 px-4 py-2 bg-white/10 text-white border border-white/30 rounded-xl text-sm font-semibold hover:bg-white/20 transition-colors"
+        >
+          <Bot className="w-4 h-4" />
+          {t("hubCardAskAssistant")}
+        </Link>
+      )}
     </div>
   );
 }

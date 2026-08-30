@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { usePermission } from "@/lib/hooks";
+import { usePermission, useFeatureFlags } from "@/lib/hooks";
 import { SUPER_ADMIN_ONLY_ACTIONS, type Action } from "@/lib/permissions";
 import {
   LayoutDashboard,
@@ -66,6 +66,7 @@ interface NavItem {
   roles?: string[];
   actions?: Action[];
   highlight?: boolean;
+  featureFlag?: string;
 }
 
 interface NavGroup {
@@ -76,7 +77,7 @@ interface NavGroup {
 const STUDENT_NAV: NavItem[] = [
   { labelKey: "dashboard", href: "/dashboard", icon: LayoutDashboard },
   { labelKey: "myCourses", href: "/dashboard/enrollments", icon: BookOpen },
-  { labelKey: "myDiplomas", href: "/dashboard/diplomas", icon: Layers },
+  { labelKey: "myDiplomas", href: "/dashboard/diplomas", icon: Layers, featureFlag: "diplomas" },
   { labelKey: "notifications", href: "/dashboard/notifications", icon: Bell },
   { labelKey: "howToUse", href: "/dashboard/help", icon: HelpCircle },
   { labelKey: "accountSettings", href: "/dashboard/settings", icon: Settings },
@@ -104,7 +105,7 @@ const INSTRUCTOR_NAV: NavItem[] = [
   { labelKey: "instructorHub", href: "/dashboard/instructor/hub", icon: Compass, roles: ["INSTRUCTOR"], highlight: true },
   { labelKey: "programCertificates", href: "/dashboard/instructor/certificates", icon: Award, roles: ["INSTRUCTOR"] },
   { labelKey: "myCourses", href: "/dashboard/instructor/courses", icon: BookOpen, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
-  { labelKey: "myDiplomas", href: "/dashboard/instructor/diplomas", icon: Layers, roles: ["INSTRUCTOR"] },
+  { labelKey: "myDiplomas", href: "/dashboard/instructor/diplomas", icon: Layers, roles: ["INSTRUCTOR"], featureFlag: "diplomas" },
   { labelKey: "coursesGeneralAnalytics", href: "/dashboard/instructor/analytics", icon: BarChart3, roles: ["INSTRUCTOR"] },
   { labelKey: "earnings", href: "/dashboard/instructor/earnings", icon: DollarSign, roles: ["INSTRUCTOR"] },
   { labelKey: "howToUse", href: "/dashboard/help", icon: HelpCircle, roles: ["INSTRUCTOR"] },
@@ -115,7 +116,7 @@ const INSTRUCTOR_GROUPS: NavGroup[] = [
     labelKey: "groups.hub",
     items: [
       { labelKey: "partnerServices", href: "/dashboard/instructor/hub/services", icon: Puzzle, roles: ["INSTRUCTOR"] },
-      { labelKey: "nearbyPlaces", href: "/dashboard/instructor/hub/nearby-places", icon: MapPin, roles: ["INSTRUCTOR"] },
+      { labelKey: "nearbyPlaces", href: "/dashboard/instructor/hub/nearby-places", icon: MapPin, roles: ["INSTRUCTOR"], featureFlag: "recording_places" },
       { labelKey: "resourceLibrary", href: "/dashboard/instructor/hub/resources", icon: Library, roles: ["INSTRUCTOR"] },
       { labelKey: "myServiceRequests", href: "/dashboard/instructor/hub/requests", icon: Inbox, roles: ["INSTRUCTOR"] },
     ],
@@ -124,10 +125,10 @@ const INSTRUCTOR_GROUPS: NavGroup[] = [
     labelKey: "groups.tools",
     items: [
       { labelKey: "newCourse", href: "/dashboard/instructor/courses/new", icon: FilePlus, roles: ["INSTRUCTOR", "INSTRUCTOR_ASSOCIATE"] },
-      { labelKey: "assistants", href: "/dashboard/instructor/assistants", icon: Users, roles: ["INSTRUCTOR"] },
-      { labelKey: "promoCodes", href: "/dashboard/instructor/promo-codes", icon: Tag, roles: ["INSTRUCTOR"] },
-      { labelKey: "referral", href: "/dashboard/instructor/referral", icon: Share2, roles: ["INSTRUCTOR"] },
-      { labelKey: "advertising", href: "/dashboard/instructor/advertising", icon: Megaphone, roles: ["INSTRUCTOR"] },
+      { labelKey: "assistants", href: "/dashboard/instructor/assistants", icon: Users, roles: ["INSTRUCTOR"], featureFlag: "instructor_assistants" },
+      { labelKey: "promoCodes", href: "/dashboard/instructor/promo-codes", icon: Tag, roles: ["INSTRUCTOR"], featureFlag: "promo_codes" },
+      { labelKey: "referral", href: "/dashboard/instructor/referral", icon: Share2, roles: ["INSTRUCTOR"], featureFlag: "instructor_referral" },
+      { labelKey: "advertising", href: "/dashboard/instructor/advertising", icon: Megaphone, roles: ["INSTRUCTOR"], featureFlag: "advertising_purchases" },
       { labelKey: "studentAnalytics", href: "/dashboard/instructor/student-analytics", icon: BarChart3, roles: ["INSTRUCTOR"] },
       { labelKey: "customizeProfile", href: "/dashboard/instructor/profile-customize", icon: Palette, roles: ["INSTRUCTOR"] },
     ],
@@ -263,6 +264,7 @@ export function Sidebar({ onNavigate }: SidebarProps) {
   const t = useTranslations("nav");
   const pathname = usePathname();
   const { can, roles, isSuperAdmin, canAdminPage } = usePermission();
+  const { isEnabled } = useFeatureFlags();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
   const hasRole = (role: string) => roles.some((ra) => ra.role === role);
@@ -283,6 +285,13 @@ export function Sidebar({ onNavigate }: SidebarProps) {
   };
 
   const roleVisible = (item: NavItem) => !item.roles || item.roles.some(hasRole);
+
+  const flagVisible = (item: NavItem) => {
+    if (!item.featureFlag) return true;
+    return isEnabled(item.featureFlag) !== false;
+  };
+
+  const visible = (item: NavItem) => roleVisible(item) && flagVisible(item);
 
   const isActive = (item: NavItem) => {
     if (SECTION_HOME_HREFS.has(item.href)) return pathname === item.href;
@@ -365,8 +374,8 @@ export function Sidebar({ onNavigate }: SidebarProps) {
           <h3 className="px-3 text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
             {t("student")}
           </h3>
-          <div className="space-y-1">{STUDENT_NAV.map(renderLink)}</div>
-          {STUDENT_GROUPS.map((group) => renderGroup(group, roleVisible))}
+          <div className="space-y-1">{STUDENT_NAV.filter(visible).map(renderLink)}</div>
+          {STUDENT_GROUPS.map((group) => renderGroup(group, visible))}
         </div>
       )}
 
@@ -375,8 +384,8 @@ export function Sidebar({ onNavigate }: SidebarProps) {
           <h3 className="px-3 text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
             {t("instructor")}
           </h3>
-          <div className="space-y-1">{INSTRUCTOR_NAV.filter(roleVisible).map(renderLink)}</div>
-          {INSTRUCTOR_GROUPS.map((group) => renderGroup(group, roleVisible))}
+          <div className="space-y-1">{INSTRUCTOR_NAV.filter(visible).map(renderLink)}</div>
+          {INSTRUCTOR_GROUPS.map((group) => renderGroup(group, visible))}
         </div>
       )}
 

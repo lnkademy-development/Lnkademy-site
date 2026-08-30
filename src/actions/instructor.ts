@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
 import { can, getUserWithRoles, hasRole, type UserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
+import { isFeatureEnabled } from "@/lib/services/feature-flags";
 import { createNotification } from "@/lib/services/notification";
 import { getWithdrawableBalance } from "@/lib/services/wallet";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
@@ -494,6 +495,9 @@ export async function getInstructorEarnings() {
 
 export async function appointAssistant(input: AppointAssistantInput) {
   const { userId, user } = await requireInstructorSession();
+  if (!(await isFeatureEnabled("instructor_assistants"))) {
+    throw new Error("CONFLICT: Instructor assistants are currently disabled");
+  }
   const parsed = appointAssistantSchema.parse(input);
 
   await assertInstructorCourseOwner(parsed.courseId, userId);
@@ -546,6 +550,9 @@ export async function appointAssistant(input: AppointAssistantInput) {
 
 export async function revokeAssistant(input: RevokeAssistantInput) {
   const { userId } = await requireInstructorSession();
+  if (!(await isFeatureEnabled("instructor_assistants"))) {
+    throw new Error("CONFLICT: Instructor assistants are currently disabled");
+  }
   const parsed = revokeAssistantSchema.parse(input);
 
   const assignment = await db.roleAssignment.findUnique({
@@ -579,6 +586,9 @@ export async function revokeAssistant(input: RevokeAssistantInput) {
 
 export async function listAssistants() {
   const { userId } = await requireInstructorSession();
+  if (!(await isFeatureEnabled("instructor_assistants"))) {
+    throw new Error("CONFLICT: Instructor assistants are currently disabled");
+  }
 
   const assignments = await db.roleAssignment.findMany({
     where: {
@@ -623,6 +633,9 @@ export async function getMyCourses() {
 
 export async function getMyReferralLink() {
   const { userId } = await requireInstructorSession();
+  if (!(await isFeatureEnabled("instructor_referral"))) {
+    return null;
+  }
 
   const profile = await db.instructorProfile.findUnique({
     where: { userId },
@@ -639,6 +652,9 @@ export async function getMyReferralLink() {
 
 export async function getInstructorReferralStats() {
   const { userId } = await requireInstructorSession();
+  if (!(await isFeatureEnabled("instructor_referral"))) {
+    throw new Error("CONFLICT: The instructor referral program is currently disabled");
+  }
 
   const enrollments = await db.enrollment.findMany({
     where: { referredByUserId: userId },

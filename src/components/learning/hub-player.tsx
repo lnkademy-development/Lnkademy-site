@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { useFeatureFlags } from "@/lib/hooks";
 import Link from "next/link";
 import {
   Play,
@@ -70,6 +71,7 @@ export function HubPlayer({ programSlug, initialLessonId }: HubPlayerProps) {
   const t = useTranslations("instructorHub");
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { isEnabled } = useFeatureFlags();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -440,7 +442,7 @@ export function HubPlayer({ programSlug, initialLessonId }: HubPlayerProps) {
         </aside>
       </div>
 
-      <HubAssistant variant="floating" />
+      {isEnabled("ai_hub_assistant") !== false && <HubAssistant variant="floating" />}
     </div>
   );
 }

@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { getMyCourses } from "@/actions/instructor";
+import { useFeatureFlags } from "@/lib/hooks";
 import { unpublishCourse, submitForReview, deleteCourse } from "@/actions/course";
 
 interface Course {
@@ -35,6 +36,8 @@ interface Course {
 
 export default function InstructorCoursesPage() {
   const t = useTranslations("dashboard.instructor");
+  const { isEnabled } = useFeatureFlags();
+  const advertiseEnabled = isEnabled("advertising_purchases") !== false;
   const tp = useTranslations("dashboard.instructor.courseLifecycle");
   const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
@@ -246,13 +249,15 @@ export default function InstructorCoursesPage() {
                     </button>
                   </>
                 )}
-                <Link
-                  href={`/dashboard/instructor/advertising/new?course=${course.id}`}
-                  className="flex items-center gap-2 px-3 py-2 border border-primary/40 bg-primary/5 rounded-lg text-sm text-primary hover:bg-primary/10 transition-colors"
-                >
-                  <Megaphone className="w-4 h-4" />
-                  {t("advertiseCourse")}
-                </Link>
+                {advertiseEnabled && (
+                  <Link
+                    href={`/dashboard/instructor/advertising/new?course=${course.id}`}
+                    className="flex items-center gap-2 px-3 py-2 border border-primary/40 bg-primary/5 rounded-lg text-sm text-primary hover:bg-primary/10 transition-colors"
+                  >
+                    <Megaphone className="w-4 h-4" />
+                    {t("advertiseCourse")}
+                  </Link>
+                )}
               </div>
             </div>
           ))}

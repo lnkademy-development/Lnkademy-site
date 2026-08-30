@@ -107,7 +107,11 @@ export default function FeatureFlagsPage() {
                   <Check className="w-5 h-5 text-success" />
                 ) : null}
                 <label className="flex items-center gap-2 cursor-pointer">
-                  <span className="text-sm font-medium text-text-muted">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                      flag.enabled ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"
+                    }`}
+                  >
                     {flag.enabled ? t("featureFlagsOn") : t("featureFlagsOff")}
                   </span>
                   <input

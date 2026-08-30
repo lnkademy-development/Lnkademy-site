@@ -35,6 +35,16 @@ export async function listFeatureFlags() {
 }
 
 /**
+ * Public read used by client components to gate UI on feature flags. Returns
+ * the effective (cached) value for every known flag as a { key: boolean } map;
+ * safe to call for any session.
+ */
+export async function getFeatureFlagMap(): Promise<Record<string, boolean>> {
+  const rows = await getAllFeatureFlags();
+  return Object.fromEntries(rows.map((f) => [f.key, f.enabled]));
+}
+
+/**
  * Public read used by client components to gate UI on a feature flag. Returns
  * the effective (cached) value; safe to call for any session.
  */

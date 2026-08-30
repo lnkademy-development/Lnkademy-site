@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { getUserWithRoles, hasRole } from "@/lib/authorization";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { HubAssistant } from "@/components/hub/hub-assistant";
+import { isFeatureEnabled } from "@/lib/services/feature-flags";
 
 export default async function InstructorLayout({
   children,
@@ -20,9 +21,11 @@ export default async function InstructorLayout({
     redirect("/dashboard");
   }
 
+  const assistantEnabled = await isFeatureEnabled("ai_hub_assistant");
+
   return (
     <DashboardShell>
-      <HubAssistant variant="floating" />
+      {assistantEnabled && <HubAssistant variant="floating" />}
       {children}
     </DashboardShell>
   );

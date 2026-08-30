@@ -2,6 +2,45 @@
 
 ---
 
+## 2026-08-30 (Instructor Feature Flags — full enforcement + two fixes)
+
+### Phase
+Completed server- and client-side enforcement for every feature-flagged Instructor feature: new `instructor_referral` + `instructor_assistants` flags, per-route server gate layouts (`notFound()` when disabled), server-action guards, public-route and alternate entry-point guards, nav hiding — all with zero data loss. Also fixed a stale Turbopack dev-route cache that caused nested-route 404s, and a legacy PlatformSetting key in the seed.
+
+### Key Changes
+
+**Feature flag registry + admin UI:**
+- `src/lib/services/feature-flags.ts`: registry now includes `instructor_referral` and `instructor_assistants` (default ON, seeded) → Instructor referral link + assistant management are toggleable by Super Admin at `/dashboard/admin/feature-flags`.
+- Admin `feature-flags` page renders each flag with an enabled/off pill badge (emerald for enabled, red for off).
+- `src/lib/hooks.ts`: new `useFeatureFlags()` client hook (`{ isEnabled, ready }`) loading `getFeatureFlagMap` async; used for client-side entry hiding.
+
+**Route-level server gates (return `notFound()` when the flag is off):**
+- Instructor route groups under `dashboard/instructor/`: `(referral)` → `instructor_referral`, `(assistants)` → `instructor_assistants`, `(advertising)` → `advertising_purchases`, `(promo-codes)` → `promo_codes`, `(diplomas)` → `diplomas`.
+- Hub route groups: `hub/(assistant)` → `ai_hub_assistant`, `hub/(nearby-places)` → `recording_places`.
+- Public referral token route `src/app/[locale]/r/[token]/route.ts` → when `instructor_referral` is off, redirects to `/` (no new attribution while disabled).
+
+**Server-action guards (throw CONFLICT / return null or empty when off):**
+- `src/actions/instructor.ts`: `appointAssistant`/`revokeAssistant`/`listAssistants` (`instructor_assistants`); `getMyReferralLink` (returns null) / `getInstructorReferralStats` (`instructor_referral`).
+- `src/actions/hub-assistant.ts`: `chatHubAssistant` (`ai_hub_assistant`).
+- `src/actions/recording-places.ts`: `isRecordingPlacesEnabled()` gates `getNearbyRecordingPlaces`/`revealRecordingPlaceContact`/`submitRecordingPlaceFeedback` and now `getRecordingPlaceFeedback` (read path — previously ungated, found in audit).
+- `src/actions/advertising.ts`: `getAdvertisingPlans`/`createAdvertisingPurchaseRequest` (`advertising_purchases`).
+- `src/actions/promo-purchase.ts`: `createPromoPurchaseRequest` (`promo_codes`).
+
+**Client-side hiding:**
+- `src/components/layout/sidebar.tsx`: `NavItem.featureFlag?` + filter (`isEnabled(key) !== false`) hides gated items — my diplomas (`diplomas`), nearby places (`recording_places`), assistants (`instructor_assistants`), promo codes (`promo_codes`), referral (`instructor_referral`), advertising (`advertising_purchases`).
+- Instructor overview page: advertise button + referral promo card hidden when respective flag off; `instructor/courses` page advertise-courses button hidden; `hub-entry-card`/`hub-player` assistant entry hidden when off.
+
+**Fixes:**
+- `prisma/seed.ts`: legacy PlatformSetting key `require_email_verification` → `signup_verification_enabled` (matches the signup-verification feature's real key; seed no longer writes a dead row).
+- Dev server: nested routes intermittently 404'd (`NEXT_HTTP_ERROR_FALLBACK;404`, falling through to the public catch-all) due to a stale/corrupted Turbopack dev-route cache — resolved with `rm -rf .next/dev` + full restart (`setsid nohup npm run dev` — the process exceeds the 120s shell timeout).
+
+### Verification (2026-08-30)
+- Toggle matrix against dev :3000 (instructor session): all 7 flags ON → gated routes 200; each of `instructor_referral`, `instructor_assistants`, `advertising_purchases`, `promo_codes`, `diplomas`, `ai_hub_assistant`, `recording_places` OFF → its routes 404 (blocked); re-enable → 200 again. Data preserved — disabling only flips `FeatureFlag.enabled`; DB flag states restored afterward.
+- `npx tsc --noEmit -p tsconfig.json --skipLibCheck` clean.
+- Sidebar/client hiding verified by code inspection (client components — SSR HTML never carries gated hrefs).
+
+---
+
 ## 2026-08-25 (Centralized Recommendation/Ranking + Advertising Controls + Signup Verification)
 
 ### Phase

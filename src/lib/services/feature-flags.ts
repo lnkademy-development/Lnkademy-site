@@ -59,6 +59,18 @@ export const FEATURE_FLAGS = {
       "Shows the 'How to use LNKADEMY' help tab in all user dashboards (Student, Instructor, Volunteer, Affiliate).",
     defaultValue: true,
   },
+  instructor_referral: {
+    label: "Instructor Referral Program",
+    description:
+      "Enables the instructor referral program: referral links, referral stats, and balances for referring new instructors.",
+    defaultValue: true,
+  },
+  instructor_assistants: {
+    label: "Instructor Assistants (Team Roles)",
+    description:
+      "Enables instructor assistants: inviting assistant accounts and delegating course management tasks (editing, analytics, replies).",
+    defaultValue: true,
+  },
   recording_places: {
     label: "Nearby Recording Places",
     description:

@@ -24,6 +24,7 @@ import { formatPrice } from "@/lib/format";
 import { TiltCard } from "@/components/dashboard/tilt-card";
 import { EarningsChart } from "@/components/dashboard/earnings-chart";
 import { HubEntryCard } from "@/components/hub/hub-entry-card";
+import { useFeatureFlags } from "@/lib/hooks";
 import { useTranslations } from "next-intl";
 
 interface CourseAnalytics {
@@ -74,6 +75,9 @@ interface AnalyticsData {
 export default function InstructorDashboardPage() {
   const t = useTranslations("dashboard.instructor");
   const tb = useTranslations("badge");
+  const { isEnabled } = useFeatureFlags();
+  const advertiseEnabled = isEnabled("advertising_purchases") !== false;
+  const referralEnabled = isEnabled("instructor_referral") !== false;
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
   const [earnings, setEarnings] = useState<EarningsData | null>(null);
@@ -290,13 +294,15 @@ export default function InstructorDashboardPage() {
                     <Settings className="w-3 h-3" />
                     {t("manage")}
                   </Link>
-                  <Link
-                    href={`/dashboard/instructor/advertising/new?course=${course.id}`}
-                    className="flex items-center gap-1.5 px-3 py-1.5 border border-primary/40 bg-primary/5 rounded-lg text-xs font-medium text-primary hover:bg-primary/10 transition-colors"
-                  >
-                    <Megaphone className="w-3 h-3" />
-                    {t("advertiseCourse")}
-                  </Link>
+                  {advertiseEnabled && (
+                    <Link
+                      href={`/dashboard/instructor/advertising/new?course=${course.id}`}
+                      className="flex items-center gap-1.5 px-3 py-1.5 border border-primary/40 bg-primary/5 rounded-lg text-xs font-medium text-primary hover:bg-primary/10 transition-colors"
+                    >
+                      <Megaphone className="w-3 h-3" />
+                      {t("advertiseCourse")}
+                    </Link>
+                  )}
                 </div>
               </div>
             ))}
@@ -579,24 +585,26 @@ export default function InstructorDashboardPage() {
           </div>
 
           {/* Referral promo */}
-          <div className="bg-gradient-to-br from-accent/10 via-primary/5 to-primary/10 border border-accent/20 rounded-2xl p-6">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-accent/15 flex items-center justify-center shrink-0">
-                <Share2 className="w-5 h-5 text-accent" />
+          {referralEnabled && (
+            <div className="bg-gradient-to-br from-accent/10 via-primary/5 to-primary/10 border border-accent/20 rounded-2xl p-6">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-accent/15 flex items-center justify-center shrink-0">
+                  <Share2 className="w-5 h-5 text-accent" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-text">{t("referralPromoTitle")}</h2>
+                  <p className="text-xs text-text-muted mt-0.5">{t("referralPromoDesc")}</p>
+                </div>
               </div>
-              <div>
-                <h2 className="text-sm font-bold text-text">{t("referralPromoTitle")}</h2>
-                <p className="text-xs text-text-muted mt-0.5">{t("referralPromoDesc")}</p>
-              </div>
+              <Link
+                href="/dashboard/instructor/referral"
+                className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary/90 transition-colors"
+              >
+                {t("getYourLink")}
+                <ArrowRight className="w-4 h-4" />
+              </Link>
             </div>
-            <Link
-              href="/dashboard/instructor/referral"
-              className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary/90 transition-colors"
-            >
-              {t("getYourLink")}
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-          </div>
+          )}
         </div>
       </div>
     </div>
