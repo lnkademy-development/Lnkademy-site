@@ -2,7 +2,32 @@
 
 ---
 
-## 2026-08-30 (Instructor Feature Flags — full enforcement + two fixes)
+## 2026-09-02 (Profile Customize — error fixes + builder upgrade)
+
+### Phase
+Fixed the three reported `profile-customize` errors (i18n `Edit: {title}` interpolation, missing `sectionLabels.badges`/`coursesDragHint` keys, and the 403 on `GET /api/storage/signed` for profile logo/banner images), then upgraded the page into a 3-column drag-and-drop profile builder: live preview, 5-color theme (primary/secondary/accent/background/text) + font/banner/logo pickers, internal sticky navbar, 18 section types with per-type data editors, and course drag-reorder — with sanitization, validations, and backward compatibility preserved (old `themeConfig` rows merge with defaults).
+
+### Key Changes
+
+**Fixes:**
+- `dashboard/instructor/profile-customize`: `Edit: {title}` now interpolates via `tc("editLabel", { title })` at all 4 call sites (was manual string concat).
+- i18n `sectionLabels`/`sectionDescriptions` extended 9 → 18 types in both `messages/en/common.json` + `messages/ar/common.json` (added `badges`, `workshops`, `experience`, `education`, `skills`, `featured`, `cta`, `custom_text`, `custom_media`), plus `coursesDragHint`.
+- Added ~44 new editor i18n keys en+ar (blocks/editor/properties panels, navbar manager, custom-section item/skill/CTA/text/media editors, `noItemsYet`, `addItem`, `save`, ...).
+- `GET /api/storage/signed`: `profiles/` + `avatars/` key namespaces are now intentionally public (profile banners/logos + avatars render on the public instructor directory, course pages, diplomas, `/u/[username]`, and the public profile page). All other namespaces keep their prior gates (certificates/logos → any authenticated user; support-attachments etc. → admin only). Verified live: profiles/avatars → 404-not-403, support-attachments w/o session → 403 unchanged.
+
+**Builder upgrade:**
+- `profile-customize/page.tsx` rewritten as a 3-column editor — Blocks & Sections (drag-order, visibility toggle, delete, add-select with optgroups, 12-section cap) / Editor + live preview (pointer-events-none mirror) + Profile Content (bio/experience/domains/social) / Properties (5 color pickers, font picker, banner style + image upload, logo upload, navbar manager).
+- Editors: `HeroEditor`, `ListEditor` (testimonials/faq/why_learn/workshops/experience/education/skills/featured), `CtaEditor`, `CustomTextEditor`, `CustomMediaEditor`, `CustomHtmlEditor` (templates + height + refresh preview), `CoursesEditor` (drag-reorder with `saveCourseOrder`).
+- `src/lib/validations/profile-layout.ts`: `ALLOWED_SECTION_TYPES` → 18; `profileThemeSchema` now requires 5 colors + font + bannerStyle + nullable banner/logo image URLs; new `profileNavbarSchema` (enabled + ≤8 items) with `saveProfileLayoutSchema.superRefine` (each nav sectionId must exist in saved sections); new `listItem/experienceItem/educationItem/skillItem/featuredItem` schemas; `DEFAULT_NAVBAR` + `DEFAULT_PROFILE_THEME`.
+- `src/actions/instructor-profile-layout.ts`: `saveProfileLayout(sections, theme, navbar)`; navbar persisted in `themeConfig`; `sanitizeSection` covers workshops/featured (title stripHtml, link sanitizeCtaUrl), experience, education, skills (level clamped 0-100 int), cta (stripHtml + sanitizeCtaUrl), custom_text (stripHtml), custom_media (URL stripped `< > " '`, storage or http(s) only).
+- `src/components/instructor/profile-renderer.tsx`: theme-driven CSS custom properties (`--pc-primary/--pc-secondary/--pc-accent/--pc-bg/--pc-text`) replace hard-coded design tokens (color-mix/var arbitrary values); new section components (Workshops/Experience/Education/Skills/Featured/CTA/CustomText/CustomMedia + SectionHeading); sticky internal `ProfileNavbar` with `#section-{id}` anchors and fallback to first 6 visible sections when itemless; 18-type `sectionMap`; public profile props gain `navbar`.
+- `src/app/[locale]/(public)/instructors/[id]/page.tsx`: navbar parsed from themeConfig (merge with `DEFAULT_NAVBAR`) and passed to renderer.
+
+### Verification
+- `npx tsc --noEmit -p tsconfig.json --skipLibCheck` exit 0.
+- i18n audit: all 107 `tc(...)`/`t(...)` keys used by the page resolve in BOTH en and ar; both JSON files parse clean with zero duplicate keys.
+- Signed-URL route: profiles/avatars keys → 404-not-403; support-attachments (admin-only) without session → 403.
+- Backward compatible: legacy `themeConfig` (no secondaryColor/backgroundColor/textColor/navbar) merges with defaults on read.
 
 ### Phase
 Completed server- and client-side enforcement for every feature-flagged Instructor feature: new `instructor_referral` + `instructor_assistants` flags, per-route server gate layouts (`notFound()` when disabled), server-action guards, public-route and alternate entry-point guards, nav hiding — all with zero data loss. Also fixed a stale Turbopack dev-route cache that caused nested-route 404s, and a legacy PlatformSetting key in the seed.

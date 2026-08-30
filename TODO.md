@@ -17,7 +17,17 @@
 
 ---
 
-## Centralized Recommendation/Ranking + Advertising Controls + Signup Verification (2026-08-25) — COMPLETE
+## Profile Customize — error fixes + builder upgrade (2026-09-02) — COMPLETE
+
+- [x] **Fix 1 — i18n interpolation** — `Edit: {title}` correctly interpolated via `tc("editLabel", { title })` at all 4 call sites in `profile-customize/page.tsx` (was manual `"Edit: " + title`).
+- [x] **Fix 2 — missing i18n keys** — `dashboard.instructor.sectionLabels`/`sectionDescriptions` extended 9 → 18 (added `badges`, `workshops`, `experience`, `education`, `skills`, `featured`, `cta`, `custom_text`, `custom_media`); added `coursesDragHint` + ~44 editor keys; both `messages/en/common.json` + `messages/ar/common.json` valid (no duplicate keys); audit confirms all 107 keys used by the page resolve in both locales.
+- [x] **Fix 3 — signed-URL 403** — `GET /api/storage/signed` `authorizeKey` now allows `profiles/` + `avatars/` namespaces (intentionally public). Everyone else unchanged. Verified live: profiles/avatars → 404-not-403, support-attachments (admin-only) w/o session → 403.
+- [x] **3-column builder** — `profile-customize/page.tsx` rewritten: Blocks & Sections (drag-order + visibility + add-select optgroups, 12-cap) / Editor + live preview mirror + Profile Content (bio/experience/domains/social) / Properties (5 color pickers, font, banner style/image, logo upload, navbar manager). Per-type editors: hero, list sections, skills (0-100), CTA (heading/text/label/url), plain text, media, custom HTML (templates + height), courses drag-reorder (`saveCourseOrder`).
+- [x] **Validations (`profile-layout.ts`)** — 18 `ALLOWED_SECTION_TYPES`; `profileThemeSchema` = 5 colors (`primary/secondary/accent/background/text`) + `fontFamily` + `bannerStyle` + nullable `bannerImageUrl`/`logoUrl`; `profileNavbarSchema` (enabled + ≤8 `{id,label,sectionId}`) with `superRefine` checking nav sectionIds exist; `listItem/experienceItem/educationItem/skillItem/featuredItem` schemas; `DEFAULT_NAVBAR`, `DEFAULT_PROFILE_THEME`.
+- [x] **Server actions** — `saveProfileLayout(sections, theme, navbar)`; navbar stored in `themeConfig`; `sanitizeSection` covers all new types (stripHtml titles/descriptions, `sanitizeCtaUrl` links, skill level clamped 0-100 int, custom_media URL ⚠allowed storage/http(s) only).
+- [x] **Renderer** — theme-driven CSS custom properties replace fixed tokens; new Workshop/Experience/Education/Skills/Featured/CTA/CustomText/CustomMedia sections; sticky internal navbar with `#section-{id}` anchors + fallback to first 6 visible sections; 18-type `sectionMap`; public `/instructors/[id]` passes `navbar`.
+- [x] **Backward compatible** — legacy `themeConfig` rows merge with defaults on read (new colors + empty navbar).
+- [x] **Verified** — `npx tsc --noEmit -p tsconfig.json --skipLibCheck` exit 0; i18n audit 107/107 keys present en+ar; signed-URL matrix (profiles/avatars 404-not-403, admin key 403); JSON dup-key check clean.
 
 - [x] **Feature flags** — Added `advertising_website_enabled` and `advertising_email_enabled` to `FEATURE_FLAGS` registry in `src/lib/services/feature-flags.ts`. Both default `true`. Auto-appear on the admin feature flags page (`/dashboard/admin/feature-flags`).
 - [x] **Platform setting** — `signup_verification_enabled` (BOOLEAN, default `true`) controllable from admin settings page. Uses existing `PlatformSetting` model + `updatePlatformSetting` server action.

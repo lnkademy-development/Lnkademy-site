@@ -1127,6 +1127,18 @@ Session-gated (instructor or hub admin). Atomic `downloadCount` increment, audit
 
 ---
 
+
+
+## Profile Customize Builder — error fixes + 3-column upgrade (2026-09-02, COMPLETE)
+
+- **`dashboard/instructor/profile-customize`** — 3-column editor: Blocks & Sections (drag-order, visibility, add-select optgroups, 12-cap) / Editor + live preview + Profile Content / Properties (5 color pickers, font, banner style/image, logo, navbar manager). Per-type editors incl. hero (background/layout/CTA/image), list sections, skills 0-100, CTA, plain text, media, custom HTML (templates+height), courses drag-reorder.
+- **Validations** — 18 `ALLOWED_SECTION_TYPES`; 5-color theme (primary/secondary/accent/background/text) + font + banner; `profileNavbarSchema` (enabled + ≤8 items, `superRefine` sectionId existence); `DEFAULT_NAVBAR`, `DEFAULT_PROFILE_THEME`.
+- **Server action** — `saveProfileLayout(sections, theme, navbar)`; navbar persisted in themeConfig; sanitizers (stripHtml / sanitizeCtaUrl / level 0-100 / media URL allowlist) for all new section types.
+- **Renderer** — theme → CSS custom properties (--pc-primary/-secondary/-accent/-bg/-text); 18-type section map; sticky internal navbar + `#section-{id}` anchors; public `/instructors/[id]` passes navbar.
+- **`GET /api/storage/signed`** — `profiles/` + `avatars/` key namespaces now public; all other keys keep auth gates (certificates/logos = any user; support-attachments = admin).
+- **i18n (en+ar)** — sectionLabels/sectionDescriptions 9→18, `coursesDragHint`, ~44 editor keys; audit: 107 keys used / 0 missing / 0 dups.
+- **Verified** — tsc exit 0; signed-URL matrix (profiles/avatars 404-not-403, admin key 403); fully backward compatible (old themeConfig merges defaults).
+
 ## [OPEN_QUESTIONS]
 
 **ALL RESOLVED as of 2026-07-23.** See ARCHITECTURE_PLAN.md Section 7 for full decision text.

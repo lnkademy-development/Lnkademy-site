@@ -109,6 +109,14 @@ async function authorizeKey(
     return !!userId;
   }
 
+  // Instructor profile images (profiles/<userId>/banner|logo) and user
+  // avatars (avatars/<userId>-<ts>.<ext>) — intentionally public, they are
+  // displayed on the public instructor directory, course pages, diplomas,
+  // and the public profile page itself.
+  if (key.startsWith("profiles/") || key.startsWith("avatars/")) {
+    return true;
+  }
+
   // Support attachments — admin only
   if (key.startsWith("support-attachments/")) {
     return isAdmin;

@@ -4,6 +4,8 @@ import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  ArrowDown,
+  ArrowUp,
   Loader2,
   Save,
   Plus,
@@ -19,6 +21,8 @@ import {
   Link2,
   Tags,
   Monitor,
+  LayoutPanelLeft,
+  SlidersHorizontal,
 } from "lucide-react";
 import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
 import { useTranslations } from "next-intl";
@@ -33,12 +37,14 @@ import {
   ALLOWED_FONTS,
   DEFAULT_SECTIONS,
   DEFAULT_PROFILE_THEME,
+  DEFAULT_NAVBAR,
   SECTION_LAYOUTS,
   HERO_LAYOUTS,
   HERO_BACKGROUNDS,
   HERO_CTA_TARGETS,
   type ProfileSection,
   type ProfileTheme,
+  type ProfileNavbar,
   type HeroData,
 } from "@/lib/validations/profile-layout";
 import { getMyProfile, updateMyProfile, getInstructorProfile, saveCourseOrder, type MyProfileData, type InstructorProfileData } from "@/actions/profile";
@@ -53,10 +59,6 @@ function updateTheme(
   setTheme((prev) => ({ ...prev, ...update }));
 }
 
-const SECTION_LABELS: Record<string, string> = {};
-
-const SECTION_DESCRIPTIONS: Record<string, string> = {};
-
 const SECTION_ICONS: Record<string, string> = {
   hero: "🎨",
   stats: "📊",
@@ -68,11 +70,51 @@ const SECTION_ICONS: Record<string, string> = {
   faq: "❓",
   why_learn: "🎓",
   custom_html: "🧩",
+  workshops: "🛠️",
+  experience: "💼",
+  education: "🎓",
+  skills: "📈",
+  featured: "⭐",
+  cta: "🔔",
+  custom_text: "📄",
+  custom_media: "🎬",
 };
 
-const ALL_TYPES = ["hero", "stats", "badges", "bio", "courses", "social", "testimonials", "faq", "why_learn", "custom_html"] as const;
+const ALL_TYPES = [
+  "hero",
+  "stats",
+  "badges",
+  "bio",
+  "courses",
+  "social",
+  "testimonials",
+  "faq",
+  "why_learn",
+  "custom_html",
+  "workshops",
+  "experience",
+  "education",
+  "skills",
+  "featured",
+  "cta",
+  "custom_text",
+  "custom_media",
+] as const;
 const CONTENT_TYPES = ["hero", "stats", "badges", "bio", "courses", "social"] as const;
-const CUSTOM_TYPES = ["testimonials", "faq", "why_learn", "custom_html"] as const;
+const CUSTOM_TYPES = [
+  "testimonials",
+  "faq",
+  "why_learn",
+  "custom_html",
+  "workshops",
+  "experience",
+  "education",
+  "skills",
+  "featured",
+  "cta",
+  "custom_text",
+  "custom_media",
+] as const;
 
 const CUSTOM_HTML_TEMPLATES = [
   {
@@ -406,6 +448,90 @@ function HeroEditor({
   );
 }
 
+type ListField = {
+  key: string;
+  label: string;
+  placeholder?: string;
+  type?: "text" | "multiline" | "number";
+  cls?: string;
+};
+
+function ListEditor({
+  items,
+  fields,
+  onUpdate,
+  addLabel,
+  emptyLabel,
+}: {
+  items: Record<string, string | number>[];
+  fields: ListField[];
+  onUpdate: (items: Record<string, string | number>[]) => void;
+  addLabel: string;
+  emptyLabel: string;
+}) {
+  const updateItem = (i: number, key: string, value: string) => {
+    const field = fields.find((f) => f.key === key);
+    const next = field?.type === "number" ? Math.max(0, Math.min(100, Number(value) || 0)) : value;
+    onUpdate(items.map((it, idx) => (idx === i ? { ...it, [key]: next } : it)));
+  };
+  const addItem = () => {
+    const base = Object.fromEntries(fields.map((f) => [f.key, f.type === "number" ? 50 : ""]));
+    onUpdate([...items, base]);
+  };
+  const inputCls = "w-full px-2 py-1 border border-border rounded bg-surface text-text text-sm";
+  return (
+    <div className="mt-3 space-y-3">
+      {items.length === 0 && <p className="text-xs text-text-muted">{emptyLabel}</p>}
+      {items.map((item, i) => (
+        <div key={i} className="bg-surface-muted rounded-lg p-3 space-y-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {fields.map((field) =>
+              field.type === "multiline" ? (
+                <div key={field.key} className="sm:col-span-2">
+                  <label className="block text-[11px] font-medium text-text-muted mb-1">{field.label}</label>
+                  <textarea
+                    value={String(item[field.key] ?? "")}
+                    onChange={(e) => updateItem(i, field.key, e.target.value)}
+                    placeholder={field.placeholder}
+                    rows={2}
+                    className={`${inputCls} resize-y`}
+                  />
+                </div>
+              ) : (
+                <div key={field.key}>
+                  <label className="block text-[11px] font-medium text-text-muted mb-1">{field.label}</label>
+                  <input
+                    type={field.type === "number" ? "number" : "text"}
+                    value={String(item[field.key] ?? "")}
+                    onChange={(e) => updateItem(i, field.key, e.target.value)}
+                    placeholder={field.placeholder}
+                    min={field.type === "number" ? 0 : undefined}
+                    max={field.type === "number" ? 100 : undefined}
+                    className={inputCls}
+                  />
+                </div>
+              ),
+            )}
+          </div>
+          <div className="flex justify-end">
+            <button
+              onClick={() => onUpdate(items.filter((_, idx) => idx !== i))}
+              className="p-1 text-text-muted hover:text-red-600"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      ))}
+      {items.length < 10 && (
+        <button onClick={addItem} className="flex items-center gap-1 text-xs text-primary hover:text-primary/80">
+          <Plus className="w-3 h-3" /> {addLabel}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function CustomSectionEditor({
   section,
   onUpdate,
@@ -554,6 +680,169 @@ function CustomSectionEditor({
             <Plus className="w-3 h-3" /> {t("customSectionAddPoint")}
           </button>
         )}
+      </div>
+    );
+  }
+
+  if (section.type === "workshops" || section.type === "experience" || section.type === "education" || section.type === "featured") {
+    const dataItems = (section.data as { items?: Record<string, string | number>[] } | undefined)?.items ?? [];
+    let fields: ListField[];
+    if (section.type === "workshops") {
+      fields = [
+        { key: "title", label: t("customSectionItemTitle") },
+        { key: "description", label: t("customSectionItemDescription"), type: "multiline" },
+        { key: "link", label: t("customSectionItemLink") },
+      ];
+    } else if (section.type === "experience") {
+      fields = [
+        { key: "title", label: t("customSectionItemTitle") },
+        { key: "organization", label: t("customSectionItemOrganization") },
+        { key: "period", label: t("customSectionItemPeriod") },
+        { key: "description", label: t("customSectionItemDescription"), type: "multiline" },
+      ];
+    } else if (section.type === "education") {
+      fields = [
+        { key: "degree", label: t("customSectionItemDegree") },
+        { key: "school", label: t("customSectionItemSchool") },
+        { key: "period", label: t("customSectionItemPeriod") },
+        { key: "description", label: t("customSectionItemDescription"), type: "multiline" },
+      ];
+    } else {
+      fields = [
+        { key: "title", label: t("customSectionItemTitle") },
+        { key: "description", label: t("customSectionItemDescription"), type: "multiline" },
+        { key: "url", label: t("customSectionItemLink") },
+      ];
+    }
+    return (
+      <ListEditor
+        items={dataItems}
+        fields={fields}
+        onUpdate={(items) => onUpdate({ type: section.type, items } as ProfileSection["data"])}
+        addLabel={t("addItem")}
+        emptyLabel={t("noItemsYet")}
+      />
+    );
+  }
+
+  if (section.type === "skills") {
+    const items = (section.data as { items?: { name: string; level: number }[] } | undefined)?.items ?? [];
+    return (
+      <ListEditor
+        items={items as Record<string, string | number>[]}
+        fields={[
+          { key: "name", label: t("customSkillName") },
+          { key: "level", label: t("customSkillLevel"), type: "number" },
+        ]}
+        onUpdate={(next) => onUpdate({ type: "skills", items: next as { name: string; level: number }[] })}
+        addLabel={t("addItem")}
+        emptyLabel={t("noItemsYet")}
+      />
+    );
+  }
+
+  if (section.type === "cta") {
+    const data =
+      section.data && "heading" in section.data
+        ? (section.data as { type: "cta"; heading?: string; text?: string; label?: string; url?: string })
+        : { type: "cta" as const };
+    const inputCls = "w-full px-2 py-1 border border-border rounded bg-surface text-text text-sm";
+    const fieldCls = (label: string) =>
+      `block text-[11px] font-medium text-text-muted mb-1 ${label}`;
+    return (
+      <div className="space-y-3 mt-3">
+        <div>
+          <label className={fieldCls("")}>{t("customCtaHeading")}</label>
+          <input
+            value={data.heading ?? ""}
+            onChange={(e) =>
+              onUpdate({ type: "cta", heading: e.target.value, text: data.text ?? "", label: data.label ?? "", url: data.url ?? "" })
+            }
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label className={fieldCls("")}>{t("customCtaText")}</label>
+          <textarea
+            value={data.text ?? ""}
+            onChange={(e) =>
+              onUpdate({ type: "cta", heading: data.heading ?? "", text: e.target.value, label: data.label ?? "", url: data.url ?? "" })
+            }
+            rows={2}
+            className={`${inputCls} resize-y`}
+          />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className={fieldCls("")}>{t("customCtaLabel")}</label>
+            <input
+              value={data.label ?? ""}
+              onChange={(e) =>
+                onUpdate({ type: "cta", heading: data.heading ?? "", text: data.text ?? "", label: e.target.value, url: data.url ?? "" })
+              }
+              maxLength={40}
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label className={fieldCls("")}>{t("customCtaUrl")}</label>
+            <input
+              value={data.url ?? ""}
+              onChange={(e) =>
+                onUpdate({ type: "cta", heading: data.heading ?? "", text: data.text ?? "", label: data.label ?? "", url: e.target.value })
+              }
+              placeholder="https://…"
+              className={inputCls}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (section.type === "custom_text") {
+    const text = (section.data && "text" in section.data ? (section.data as { text: string }).text : "") ?? "";
+    return (
+      <div className="mt-3">
+        <textarea
+          value={text}
+          onChange={(e) => onUpdate({ type: "custom_text", text: e.target.value })}
+          rows={6}
+          placeholder={t("customTextPlaceholder")}
+          className="w-full px-2 py-1 border border-border rounded bg-surface text-text text-sm resize-y"
+        />
+        <p className="text-[11px] text-text-muted mt-2">{t("customTextHint")}</p>
+      </div>
+    );
+  }
+
+  if (section.type === "custom_media") {
+    const data =
+      section.data && "mediaUrl" in section.data
+        ? (section.data as { type: "custom_media"; mediaUrl: string; caption?: string })
+        : { type: "custom_media" as const, mediaUrl: "" };
+    const inputCls = "w-full px-2 py-1 border border-border rounded bg-surface text-text text-sm";
+    return (
+      <div className="space-y-3 mt-3">
+        <div>
+          <label className="block text-[11px] font-medium text-text-muted mb-1">{t("customMediaUrl")}</label>
+          <input
+            value={data.mediaUrl ?? ""}
+            onChange={(e) => onUpdate({ type: "custom_media", mediaUrl: e.target.value, caption: data.caption ?? "" })}
+            placeholder="https://… or /api/storage/signed?key=…"
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label className="block text-[11px] font-medium text-text-muted mb-1">{t("customMediaCaption")}</label>
+          <input
+            value={data.caption ?? ""}
+            onChange={(e) => onUpdate({ type: "custom_media", mediaUrl: data.mediaUrl ?? "", caption: e.target.value })}
+            maxLength={300}
+            className={inputCls}
+          />
+        </div>
+        <p className="text-[11px] text-text-muted">{t("customMediaHint")}</p>
       </div>
     );
   }
@@ -723,16 +1012,17 @@ function CoursesEditor({
 
   return (
     <div className="space-y-2">
-      <p className="text-[11px] text-text-muted mb-2">
-        {t("coursesDragHint") ?? "Drag to reorder courses on your public profile"}
-      </p>
+      <p className="text-[11px] text-text-muted mb-2">{t("coursesDragHint")}</p>
       <DragDropContext onDragEnd={handleDragEnd}>
         <Droppable droppableId="courses">
-          {(provided) => (
+          {(provided, snapshot) => (
             <div
               ref={provided.innerRef}
               {...provided.droppableProps}
-              className="space-y-1.5"
+              className={`space-y-1.5 rounded-lg transition-colors ${
+                snapshot.isDraggingOver ? "bg-primary/5 ring-1 ring-primary/20" : ""
+              }`}
+              style={snapshot.isDraggingOver ? { minHeight: 72 } : undefined}
             >
               {ordered.map((course, index) => (
                 <Draggable key={course.id} draggableId={course.id} index={index}>
@@ -782,11 +1072,15 @@ function CoursesEditor({
   );
 }
 
+const SECTION_LAYOUT_TYPES = ["stats", "bio", "testimonials"] as const;
+
 export default function ProfileCustomizePage() {
   const tc = useTranslations("dashboard.instructor") as unknown as (key: string, values?: Record<string, string | number>) => string;
   const [config, setConfig] = useState<ProfileLayoutConfig | null>(null);
   const [sections, setSections] = useState<ProfileSection[]>(DEFAULT_SECTIONS);
   const [theme, setTheme] = useState<ProfileTheme>(DEFAULT_PROFILE_THEME);
+  const [navbar, setNavbar] = useState<ProfileNavbar>(DEFAULT_NAVBAR);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -806,6 +1100,8 @@ export default function ProfileCustomizePage() {
   const [instructorCourses, setInstructorCourses] = useState<CourseItem[]>([]);
   const [courseOrder, setCourseOrder] = useState<string[]>([]);
   const [courseOrderSaving, setCourseOrderSaving] = useState(false);
+  const [newNavLabel, setNewNavLabel] = useState("");
+  const [newNavSectionId, setNewNavSectionId] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -814,6 +1110,8 @@ export default function ProfileCustomizePage() {
       setConfig(layout);
       setSections(layout.sections);
       setTheme(layout.theme);
+      setNavbar(layout.navbar ?? DEFAULT_NAVBAR);
+      setSelectedId((prev) => prev ?? layout.sections[0]?.id ?? null);
       const [myProfile, instructor] = await Promise.all([
         getMyProfile(),
         getInstructorProfile(layout.userId).catch(() => null),
@@ -836,7 +1134,6 @@ export default function ProfileCustomizePage() {
             enrolledCount: c.enrolledCount,
           }))
         );
-        // Extract courseOrder from themeConfig sections
         const coursesSection = layout.sections.find((s) => s.type === "courses");
         const savedOrder = (coursesSection?.data as { courseOrder?: string[] })?.courseOrder;
         setCourseOrder(savedOrder ?? []);
@@ -844,6 +1141,8 @@ export default function ProfileCustomizePage() {
     } catch (e) {
       setSections(DEFAULT_SECTIONS);
       setTheme(DEFAULT_PROFILE_THEME);
+      setNavbar(DEFAULT_NAVBAR);
+      setSelectedId(DEFAULT_SECTIONS[0]?.id ?? null);
       await getMyProfile().then((p) => {
         if (p?.instructorProfile) {
           setProfileData(p);
@@ -875,7 +1174,6 @@ export default function ProfileCustomizePage() {
     setCourseOrderSaving(true);
     try {
       await saveCourseOrder(newOrder);
-      // Also update the section data so it persists with layout save
       setSections((prev) =>
         prev.map((s) =>
           s.type === "courses"
@@ -912,13 +1210,39 @@ export default function ProfileCustomizePage() {
       newSection.data = { type: "why_learn", heading: tc("sectionLabels.why_learn"), points: [] };
     } else if (newSectionType === "custom_html") {
       newSection.data = { type: "custom_html", html: "", css: "", height: 400 };
+    } else if (newSectionType === "workshops") {
+      newSection.data = { type: "workshops", items: [] };
+    } else if (newSectionType === "experience") {
+      newSection.data = { type: "experience", items: [] };
+    } else if (newSectionType === "education") {
+      newSection.data = { type: "education", items: [] };
+    } else if (newSectionType === "skills") {
+      newSection.data = { type: "skills", items: [] };
+    } else if (newSectionType === "featured") {
+      newSection.data = { type: "featured", items: [] };
+    } else if (newSectionType === "cta") {
+      newSection.data = { type: "cta", heading: "", text: "", label: "", url: "" };
+    } else if (newSectionType === "custom_text") {
+      newSection.data = { type: "custom_text", text: "" };
+    } else if (newSectionType === "custom_media") {
+      newSection.data = { type: "custom_media", mediaUrl: "", caption: "" };
     }
     setSections([...sections, newSection]);
+    setSelectedId(id);
     setNewSectionType("");
   };
 
   const removeSection = (id: string) => {
     setSections(sections.filter((s) => s.id !== id));
+    setSelectedId((prev) => {
+      if (prev !== id) return prev;
+      const remaining = sections.filter((s) => s.id !== id);
+      return remaining[0]?.id ?? null;
+    });
+    setNavbar((prev) => ({
+      ...prev,
+      items: prev.items.filter((it) => it.sectionId !== id),
+    }));
   };
 
   const toggleVisible = (id: string) => {
@@ -938,7 +1262,7 @@ export default function ProfileCustomizePage() {
     setError(null);
     setSaved(false);
     try {
-      const result = await saveProfileLayout(sections, theme);
+      const result = await saveProfileLayout(sections, theme, navbar);
       setConfig(result);
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -985,7 +1309,31 @@ export default function ProfileCustomizePage() {
     }
   };
 
+  const addNavItem = () => {
+    const label = newNavLabel.trim() || (newNavSectionId ? sections.find((s) => s.id === newNavSectionId)?.title ?? "" : "");
+    if (!label) return;
+    const sectionId = newNavSectionId || sections.find((s) => s.visible)?.id;
+    if (!sectionId) return;
+    setNavbar((prev) => ({
+      ...prev,
+      items: [...prev.items, { id: `nav-${Date.now()}`, label, sectionId }],
+    }));
+    setNewNavLabel("");
+    setNewNavSectionId("");
+  };
 
+  const availableNavTargets = sections.filter((s) => s.visible);
+
+  const previewProfile = previewData
+    ? {
+        ...previewData.profile,
+        bio: bioText || previewData.profile.bio,
+        experience: experienceText || previewData.profile.experience,
+        domains: domainsList.length > 0 ? domainsList : previewData.profile.domains,
+        socialLinks:
+          Object.values(socialLinksMap).some(Boolean) ? socialLinksMap : previewData.profile.socialLinks,
+      }
+    : null;
 
   if (loading) {
     return (
@@ -995,23 +1343,10 @@ export default function ProfileCustomizePage() {
     );
   }
 
+  const selected = sections.find((s) => s.id === selectedId) ?? null;
+
   return (
-    <div className="p-6 max-w-5xl mx-auto">
-      <Link
-        href="/dashboard/instructor"
-        className="inline-flex items-center gap-1 text-sm text-text-muted hover:text-text mb-4"
-      >
-        <ArrowLeft className="w-4 h-4" /> {tc("backToDashboard")}
-      </Link>
-
-      <div className="flex items-center gap-3 mb-6">
-        <Palette className="w-8 h-8 text-primary" />
-        <div>
-          <h1 className="text-2xl font-bold text-text">{tc("customizeProfileTitle")}</h1>
-          <p className="text-sm text-text-muted">{tc("customizeProfileSubtitle")}</p>
-        </div>
-      </div>
-
+    <div className="p-6 max-w-[1600px] mx-auto">
       {error && (
         <div className="p-3 mb-4 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700 flex items-center justify-between">
           <span>{error}</span>
@@ -1027,251 +1362,260 @@ export default function ProfileCustomizePage() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* ─── Left: Section Order ─────────────────────── */}
-        <div className="lg:col-span-2 space-y-6">
-          <div className="bg-surface border border-border rounded-xl p-6">
-            <h2 className="text-lg font-bold text-text mb-4 flex items-center gap-2">
-              <GripVertical className="w-5 h-5 text-text-muted" /> {tc("sectionOrder")}
-            </h2>
-            <p className="text-xs text-text-muted mb-4">{tc("sectionOrderHint")}</p>
+      {/* ─── Top bar ─────────────────────────────────────── */}
+      <div className="flex items-center gap-4 mb-6 flex-wrap">
+        <Link
+          href="/dashboard/instructor"
+          className="inline-flex items-center gap-1 text-sm text-text-muted hover:text-text"
+        >
+          <ArrowLeft className="w-4 h-4" /> {tc("backToDashboard")}
+        </Link>
+        <div className="flex items-center gap-3 flex-1 min-w-[220px]">
+          <Palette className="w-8 h-8 text-primary" />
+          <div>
+            <h1 className="text-2xl font-bold text-text">{tc("customizeProfileTitle")}</h1>
+            <p className="text-sm text-text-muted">{tc("customizeProfileSubtitle")}</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Link
+            href={`/instructors/${config?.userId ?? ""}`}
+            target="_blank"
+            className="flex items-center justify-center gap-2 px-4 py-2.5 border border-border rounded-xl text-sm text-text-muted hover:text-text hover:border-primary/30 transition-colors"
+          >
+            {tc("previewPublicProfile")}
+          </Link>
+          <button
+            onClick={handleSave}
+            disabled={saving}
+            className="flex items-center justify-center gap-2 px-5 py-2.5 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors"
+          >
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            {tc("saveProfile")}
+          </button>
+        </div>
+      </div>
 
-            <DragDropContext onDragEnd={handleDragEnd}>
-              <Droppable droppableId="sections">
-                {(provided) => (
-                  <div ref={provided.innerRef} {...provided.droppableProps} className="space-y-2">
-                    {sections.map((section, index) => (
-                      <Draggable key={section.id} draggableId={section.id} index={index}>
-                        {(provided, snapshot) => (
-                          <div
-                            ref={provided.innerRef}
-                            {...provided.draggableProps}
-                            className={`flex items-center gap-3 rounded-lg p-3 transition-colors ${
-                              snapshot.isDragging ? "bg-primary/5 border border-primary/20 shadow-lg" : "bg-surface-muted border border-transparent"
-                            }`}
-                          >
-                            <div {...provided.dragHandleProps} className="text-text-muted cursor-grab active:cursor-grabbing">
-                              <GripVertical className="w-4 h-4" />
-                            </div>
-                            <span className="text-base">{SECTION_ICONS[section.type] ?? "📄"}</span>
-                            <div className="flex-1 min-w-0">
-                              <input
-                                type="text"
-                                value={section.title}
-                                onChange={(e) => updateSectionTitle(section.id, e.target.value)}
-                                className="w-full px-2 py-1 border border-border rounded bg-surface text-text text-sm font-medium"
-                              />
-                              <span className="text-[10px] text-text-muted font-mono">{section.type}</span>
-                            </div>
-                            <button
-                              onClick={() => toggleVisible(section.id)}
-                              className={`p-1.5 rounded-lg transition-colors ${
-                                section.visible
-                                  ? "text-green-600 hover:bg-green-50"
-                                  : "text-text-muted hover:bg-surface-muted"
-                              }`}
-                              title={section.visible ? tc("hideSection") : tc("showSection")}
-                            >
-                              {section.visible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
-                            </button>
-                            <button
-                              onClick={() => removeSection(section.id)}
-                              className="p-1.5 text-text-muted hover:text-red-600 rounded-lg hover:bg-red-50"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+      <div className="grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)_330px] gap-6">
+        {/* ─── Left: Blocks & Sections ──────────────────── */}
+        <div className="bg-surface border border-border rounded-xl p-4 self-start">
+          <h2 className="text-sm font-bold text-text mb-1 flex items-center gap-2">
+            <LayoutPanelLeft className="w-4 h-4 text-text-muted" /> {tc("blocksTitle")}
+          </h2>
+          <p className="text-[11px] text-text-muted mb-3">{tc("blocksHint")}</p>
+
+          <DragDropContext onDragEnd={handleDragEnd}>
+            <Droppable droppableId="sections">
+              {(provided, snapshot) => (
+                <div
+                  ref={provided.innerRef}
+                  {...provided.droppableProps}
+                  className="space-y-2"
+                  style={snapshot.isDraggingOver ? { minHeight: 72 } : undefined}
+                >
+                  {sections.map((section, index) => (
+                    <Draggable key={section.id} draggableId={section.id} index={index}>
+                      {(provided, snapshot) => (
+                        <div
+                          ref={provided.innerRef}
+                          {...provided.draggableProps}
+                          onClick={() => setSelectedId(section.id)}
+                          className={`flex items-center gap-2 rounded-lg p-2.5 border cursor-pointer transition-colors ${
+                            selectedId === section.id
+                              ? "border-primary bg-primary/5"
+                              : snapshot.isDragging
+                                ? "border-primary/30 bg-primary/10 shadow-lg"
+                                : "border-transparent hover:border-border bg-surface-muted"
+                          }`}
+                        >
+                          <div {...provided.dragHandleProps} className="text-text-muted cursor-grab active:cursor-grabbing">
+                            <GripVertical className="w-4 h-4" />
                           </div>
-                        )}
-                      </Draggable>
-                    ))}
-                    {provided.placeholder}
-                  </div>
-                )}
-              </Droppable>
-            </DragDropContext>
+                          <span className="text-base">{SECTION_ICONS[section.type] ?? "📄"}</span>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium text-text truncate">{section.title || tc(`sectionLabels.${section.type}`)}</p>
+                            <p className="text-[10px] text-text-muted font-mono uppercase">{section.type}</p>
+                          </div>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleVisible(section.id);
+                            }}
+                            className={`p-1 rounded transition-colors ${
+                              section.visible ? "text-green-600 hover:bg-green-50" : "text-text-muted hover:bg-surface-muted"
+                            }`}
+                            title={section.visible ? tc("hideSection") : tc("showSection")}
+                          >
+                            {section.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                          </button>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeSection(section.id);
+                            }}
+                            className="p-1 text-text-muted hover:text-red-600 rounded hover:bg-red-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </Draggable>
+                  ))}
+                  {provided.placeholder}
+                </div>
+              )}
+            </Droppable>
+          </DragDropContext>
 
-            {/* Section Editors */}
-            {sections.map((section) => {
-              const type = section.type;
-              if (type === "hero") {
-                return (
-                  <div
-                    key={`editor-${section.id}`}
-                    className="ml-8 mt-2 mb-2 bg-surface-muted/40 border border-border rounded-lg p-4"
-                  >
-                    <p className="text-xs font-medium text-text-muted mb-1">
-                      {tc("editLabel")}: {section.title}
-                    </p>
-                    <p className="text-[11px] text-text-muted mb-2">
-                      {tc(`sectionDescriptions.${section.type}`)}
-                    </p>
+          {/* Add Section */}
+          <div className="flex flex-col gap-2 mt-4 pt-4 border-t border-border">
+            <div className="flex items-center gap-2">
+              <select
+                value={newSectionType}
+                onChange={(e) => setNewSectionType(e.target.value)}
+                className="flex-1 px-2 py-2 border border-border rounded-lg bg-surface text-text text-sm min-w-0"
+                disabled={sections.length >= 12}
+              >
+                <option value="">{tc("addSection")}</option>
+                <optgroup label={tc("contentSections")}>
+                  {CONTENT_TYPES.map((type) => (
+                    <option key={type} value={type} disabled={existingTypes.has(type)}>
+                      {SECTION_ICONS[type]} {tc(`sectionLabels.${type}`)}
+                      {existingTypes.has(type) ? tc("added") : ""}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label={tc("customSections")}>
+                  {CUSTOM_TYPES.map((type) => (
+                    <option key={type} value={type} disabled={existingTypes.has(type)}>
+                      {SECTION_ICONS[type]} {tc(`sectionLabels.${type}`)}
+                      {existingTypes.has(type) ? tc("added") : ""}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+              <button
+                onClick={addSection}
+                disabled={!newSectionType || !canAddType(newSectionType) || sections.length >= 12}
+                className="flex items-center gap-2 px-3 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+            </div>
+            {newSectionType && tc(`sectionDescriptions.${newSectionType}`) && (
+              <p className="text-[11px] text-text-muted ml-1">
+                {tc(`sectionDescriptions.${newSectionType}`)}
+              </p>
+            )}
+            <div className="flex items-center justify-between">
+              <button
+                onClick={() => { setSections(DEFAULT_SECTIONS); }}
+                className="text-xs text-text-muted hover:text-red-600 transition-colors"
+                title={tc("resetToDefaultsTitle")}
+              >
+                {tc("resetToDefaults")}
+              </button>
+              <span className="text-[11px] text-text-muted">{tc("sectionCount", { count: sections.length })}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* ─── Center: Editor + Preview ──────────────────  */}
+        <div className="space-y-6 min-w-0">
+          {/* Selected section editor */}
+          <div className="bg-surface border border-border rounded-xl p-5">
+            <h2 className="text-sm font-bold text-text mb-1 flex items-center gap-2">
+              <SlidersHorizontal className="w-4 h-4 text-text-muted" /> {tc("editorTitle")}
+            </h2>
+            {selected ? (
+              <div className="mt-3">
+                <div className="flex items-center gap-3">
+                  <input
+                    type="text"
+                    value={selected.title}
+                    onChange={(e) => updateSectionTitle(selected.id, e.target.value)}
+                    maxLength={100}
+                    className="flex-1 px-2 py-1.5 border border-border rounded-lg bg-surface text-text text-sm font-medium"
+                  />
+                  {(SECTION_LAYOUT_TYPES as readonly string[]).includes(selected.type) && (
+                    <select
+                      value={selected.layout ?? "default"}
+                      onChange={(e) =>
+                        setSections((prev) =>
+                          prev.map((s) =>
+                            s.id === selected.id ? { ...s, layout: e.target.value as ProfileSection["layout"] } : s,
+                          ),
+                        )
+                      }
+                      className="px-2 py-1.5 border border-border rounded-lg bg-surface text-text text-xs"
+                    >
+                      {SECTION_LAYOUTS.map((layout) => (
+                        <option key={layout} value={layout}>
+                          {tc(`sectionLayouts.${layout}`)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+                <p className="text-[11px] text-text-muted mt-2">
+                  {tc(`sectionDescriptions.${selected.type}`)}
+                </p>
+                {selected.type === "hero" && (
                     <HeroEditor
-                      section={section}
-                      onUpdate={(data) => updateSectionData(section.id, data)}
+                      section={selected}
+                      onUpdate={(data) => updateSectionData(selected.id, data)}
                       theme={theme}
                       onUploadBanner={handleHeroBannerUpload}
                       t={tc}
                     />
-                  </div>
-                );
-              }
-              if (type === "custom_html") {
-                return (
-                  <div key={`editor-${section.id}`} className="ml-8 mt-2 mb-2">
-                    <p className="text-xs font-medium text-text-muted mb-1">
-                      {tc("editLabel")}: {section.title}
-                    </p>
+                  )}
+                  {selected.type === "custom_html" && (
                     <CustomHtmlEditor
-                      section={section}
-                      onUpdate={(data) => updateSectionData(section.id, data)}
+                      section={selected}
+                      onUpdate={(data) => updateSectionData(selected.id, data)}
                       t={tc}
                     />
-                  </div>
-                );
-              }
-              if (CUSTOM_TYPES.includes(type as typeof CUSTOM_TYPES[number])) {
-                return (
-                  <div key={`editor-${section.id}`} className="ml-8 mt-2 mb-2">
-                    <div className="flex items-center gap-2 flex-wrap mb-1">
-                      <p className="text-xs font-medium text-text-muted">
-                        {tc("editLabel")}: {section.title}
-                      </p>
-                      {type === "testimonials" && (
-                        <select
-                          value={section.layout ?? "default"}
-                          onChange={(e) =>
-                            setSections((prev) =>
-                              prev.map((s) =>
-                                s.id === section.id ? { ...s, layout: e.target.value as ProfileSection["layout"] } : s,
-                              ),
-                            )
-                          }
-                          className="px-2 py-1 border border-border rounded bg-surface text-text text-xs"
-                        >
-                          {SECTION_LAYOUTS.map((layout) => (
-                            <option key={layout} value={layout}>
-                              {tc(`sectionLayouts.${layout}`)}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
-                    <CustomSectionEditor
-                      section={section}
-                      onUpdate={(data) => updateSectionData(section.id, data)}
-                      t={tc}
-                    />
-                  </div>
-                );
-              }
-              if (type === "courses") {
-                return (
-                  <div key={`editor-${section.id}`} className="ml-8 mt-2 mb-2">
-                    <div className="flex items-center gap-2 flex-wrap mb-1">
-                      <p className="text-xs font-medium text-text-muted">
-                        {tc("editLabel")}: {section.title}
-                      </p>
+                  )}
+                  {selected.type === "courses" && (
+                    <div className="mt-3">
                       {courseOrderSaving && (
                         <span className="text-[10px] text-primary animate-pulse">Saving...</span>
                       )}
+                      <CoursesEditor
+                        courses={instructorCourses}
+                        courseOrder={courseOrder}
+                        onSaveOrder={handleSaveCourseOrder}
+                        saving={courseOrderSaving}
+                        t={tc}
+                      />
                     </div>
-                    <CoursesEditor
-                      courses={instructorCourses}
-                      courseOrder={courseOrder}
-                      onSaveOrder={handleSaveCourseOrder}
-                      saving={courseOrderSaving}
-                      t={tc}
-                    />
-                  </div>
-                );
-              }
-              if (CONTENT_TYPES.includes(type as typeof CONTENT_TYPES[number])) {
-                return (
-                  <div key={`note-${section.id}`} className="ml-8 mt-1 mb-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className="text-[11px] text-text-muted">
-                        {tc("editContentInProfileCard")}
-                      </p>
-                      {(type === "stats" || type === "bio" || type === "testimonials") && (
-                        <select
-                          value={section.layout ?? "default"}
-                          onChange={(e) =>
-                            setSections((prev) =>
-                              prev.map((s) =>
-                                s.id === section.id ? { ...s, layout: e.target.value as ProfileSection["layout"] } : s,
-                              ),
-                            )
-                          }
-                          className="px-2 py-1 border border-border rounded bg-surface text-text text-xs"
-                        >
-                          {SECTION_LAYOUTS.map((layout) => (
-                            <option key={layout} value={layout}>
-                              {tc(`sectionLayouts.${layout}`)}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
-                  </div>
-                );
-              }
-              return null;
-            })}
-
-            {/* Add Section */}
-            <div className="flex flex-col gap-3 mt-4 pt-4 border-t border-border">
-              <div className="flex items-center gap-3">
-                <select
-                  value={newSectionType}
-                  onChange={(e) => setNewSectionType(e.target.value)}
-                  className="flex-1 px-3 py-2 border border-border rounded-lg bg-surface text-text text-sm"
-                >
-                  <option value="">{tc("addSection")}</option>
-                  <optgroup label={tc("contentSections")}>
-                    {CONTENT_TYPES.map((type) => (
-                      <option key={type} value={type} disabled={existingTypes.has(type)}>
-                        {SECTION_ICONS[type]} {tc(`sectionLabels.${type}`)}
-                        {existingTypes.has(type) ? tc("added") : ""}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label={tc("customSections")}>
-                    {CUSTOM_TYPES.map((type) => (
-                      <option key={type} value={type} disabled={existingTypes.has(type)}>
-                        {SECTION_ICONS[type]} {tc(`sectionLabels.${type}`)}
-                        {existingTypes.has(type) ? tc("added") : ""}
-                      </option>
-                    ))}
-                  </optgroup>
-                </select>
-                <button
-                  onClick={addSection}
-                  disabled={!newSectionType || !canAddType(newSectionType)}
-                  className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors"
-                >
-                  <Plus className="w-4 h-4" />
-                  {tc("add")}
-                </button>
+                  )}
+                  {(CUSTOM_TYPES as readonly string[]).includes(selected.type) &&
+                    selected.type !== "courses" &&
+                    selected.type !== "custom_html" && (
+                      <CustomSectionEditor
+                        section={selected}
+                        onUpdate={(data) => updateSectionData(selected.id, data)}
+                        t={tc}
+                      />
+                    )}
+                  {(CONTENT_TYPES as readonly string[]).includes(selected.type) &&
+                    selected.type !== "hero" &&
+                    selected.type !== "courses" && (
+                      <div className="mt-3">
+                        <p className="text-[11px] text-text-muted bg-surface-muted rounded-lg p-3">
+                          {tc("editContentInProfileCard")}
+                        </p>
+                      </div>
+                    )}
               </div>
-              {newSectionType && tc(`sectionDescriptions.${newSectionType}`) && (
-                <p className="text-xs text-text-muted ml-1">
-                  {tc(`sectionDescriptions.${newSectionType}`)}
-                </p>
-              )}
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => { setSections(DEFAULT_SECTIONS); }}
-                  className="text-xs text-text-muted hover:text-red-600 transition-colors"
-                  title={tc("resetToDefaultsTitle")}
-                >
-                  {tc("resetToDefaults")}
-                </button>
-              </div>
-            </div>
+            ) : (
+              <p className="text-sm text-text-muted mt-3">{tc("selectSectionToEdit")}</p>
+            )}
           </div>
 
-          {/* ─── Live Preview ─────────────────────────── */}
-          {previewData && (
+          {/* Live preview */}
+          {previewData && previewProfile && (
             <div className="bg-surface border border-border rounded-xl overflow-hidden">
               <div className="flex items-center gap-2 px-5 py-3 border-b border-border bg-surface-muted/40">
                 <Monitor className="w-4 h-4 text-text-muted" />
@@ -1283,18 +1627,19 @@ export default function ProfileCustomizePage() {
               <div className="pointer-events-none max-h-[560px] overflow-y-auto overscroll-contain">
                 <ProfileRenderer
                   user={previewData.user}
-                  profile={previewData.profile}
+                  profile={previewProfile}
                   stats={previewData.stats}
                   badgeStanding={previewData.badgeStanding}
                   courses={previewData.courses}
                   sections={sections}
                   theme={theme}
+                  navbar={navbar}
                 />
               </div>
             </div>
           )}
 
-          {/* ─── Profile Content (Bio, Social, Domains) ─── */}
+          {/* Profile Content (Bio, Social, Domains) */}
           <div className="bg-surface border border-border rounded-xl p-6">
             <h2 className="text-lg font-bold text-text mb-4 flex items-center gap-2">
               <User className="w-5 h-5 text-text-muted" /> {tc("profileContent")}
@@ -1313,7 +1658,6 @@ export default function ProfileCustomizePage() {
             )}
 
             <div className="space-y-4">
-              {/* Bio */}
               <div>
                 <label className="block text-sm font-medium text-text mb-1">{tc("bioLabel")}</label>
                 <textarea
@@ -1325,7 +1669,6 @@ export default function ProfileCustomizePage() {
                 />
               </div>
 
-              {/* Experience */}
               <div>
                 <label className="block text-sm font-medium text-text mb-1">{tc("experienceLabel")}</label>
                 <input
@@ -1336,7 +1679,6 @@ export default function ProfileCustomizePage() {
                 />
               </div>
 
-              {/* Domains */}
               <div>
                 <label className="block text-sm font-medium text-text mb-1 flex items-center gap-1">
                   <Tags className="w-3.5 h-3.5" /> {tc("domainsExpertise")}
@@ -1376,7 +1718,6 @@ export default function ProfileCustomizePage() {
                 </div>
               </div>
 
-              {/* Social Links */}
               <div>
                 <label className="block text-sm font-medium text-text mb-1 flex items-center gap-1">
                   <Link2 className="w-3.5 h-3.5" /> {tc("socialLinks")}
@@ -1408,11 +1749,11 @@ export default function ProfileCustomizePage() {
           </div>
         </div>
 
-        {/* ─── Right: Theme & Images ──────────────────── */}
+        {/* ─── Right: Properties ───────────────────────── */}
         <div className="space-y-6">
-          <div className="bg-surface border border-border rounded-xl p-6">
-            <h2 className="text-lg font-bold text-text mb-4 flex items-center gap-2">
-              <Palette className="w-5 h-5 text-text-muted" /> {tc("brandColors")}
+          <div className="bg-surface border border-border rounded-xl p-5">
+            <h2 className="text-sm font-bold text-text mb-4 flex items-center gap-2">
+              <Palette className="w-4 h-4 text-text-muted" /> {tc("brandColors")}
             </h2>
             <div className="space-y-4">
               <ThemeColorPicker
@@ -1421,16 +1762,31 @@ export default function ProfileCustomizePage() {
                 onChange={(c) => updateTheme(setTheme, { primaryColor: c as ProfileTheme["primaryColor"] })}
               />
               <ThemeColorPicker
+                label={tc("secondaryColor")}
+                value={theme.secondaryColor}
+                onChange={(c) => updateTheme(setTheme, { secondaryColor: c as ProfileTheme["secondaryColor"] })}
+              />
+              <ThemeColorPicker
                 label={tc("accentColor")}
                 value={theme.accentColor}
                 onChange={(c) => updateTheme(setTheme, { accentColor: c as ProfileTheme["accentColor"] })}
               />
+              <ThemeColorPicker
+                label={tc("backgroundColor")}
+                value={theme.backgroundColor}
+                onChange={(c) => updateTheme(setTheme, { backgroundColor: c as ProfileTheme["backgroundColor"] })}
+              />
+              <ThemeColorPicker
+                label={tc("textColor")}
+                value={theme.textColor}
+                onChange={(c) => updateTheme(setTheme, { textColor: c as ProfileTheme["textColor"] })}
+              />
             </div>
           </div>
 
-          <div className="bg-surface border border-border rounded-xl p-6">
-            <h2 className="text-lg font-bold text-text mb-4 flex items-center gap-2">
-              <Type className="w-5 h-5 text-text-muted" /> {tc("typography")}
+          <div className="bg-surface border border-border rounded-xl p-5">
+            <h2 className="text-sm font-bold text-text mb-4 flex items-center gap-2">
+              <Type className="w-4 h-4 text-text-muted" /> {tc("typography")}
             </h2>
             <ThemeFontPicker
               value={theme.fontFamily}
@@ -1439,9 +1795,9 @@ export default function ProfileCustomizePage() {
             />
           </div>
 
-          <div className="bg-surface border border-border rounded-xl p-6">
-            <h2 className="text-lg font-bold text-text mb-4 flex items-center gap-2">
-              <Image className="w-5 h-5 text-text-muted" /> {tc("images")}
+          <div className="bg-surface border border-border rounded-xl p-5">
+            <h2 className="text-sm font-bold text-text mb-4 flex items-center gap-2">
+              <Image className="w-4 h-4 text-text-muted" /> {tc("images")}
             </h2>
             <div className="space-y-4">
               <ImageUploader
@@ -1479,6 +1835,147 @@ export default function ProfileCustomizePage() {
             </div>
           </div>
 
+          <div className="bg-surface border border-border rounded-xl p-5">
+            <h2 className="text-sm font-bold text-text mb-1 flex items-center gap-2">
+              <Link2 className="w-4 h-4 text-text-muted" /> {tc("navTitle")}
+            </h2>
+            <p className="text-[11px] text-text-muted mb-3">{tc("navHint")}</p>
+
+            <label className="flex items-center gap-2 text-sm text-text mb-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={navbar.enabled}
+                onChange={(e) => setNavbar((prev) => ({ ...prev, enabled: e.target.checked }))}
+                className="w-4 h-4 accent-primary"
+              />
+              {tc("navEnabled")}
+            </label>
+
+            {navbar.enabled && (
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  {navbar.items.map((item, i) => {
+                    const section = sections.find((s) => s.id === item.sectionId);
+                    return (
+                      <div key={item.id} className="flex items-center gap-1.5 bg-surface-muted rounded-lg p-2">
+                        <div className="flex flex-col">
+                          <button
+                            onClick={() =>
+                              i > 0 &&
+                              setNavbar((prev) => {
+                                const items = Array.from(prev.items);
+                                [items[i - 1], items[i]] = [items[i], items[i - 1]];
+                                return { ...prev, items };
+                              })
+                            }
+                            disabled={i === 0}
+                            className="text-text-muted hover:text-text disabled:opacity-30"
+                          >
+                            <ArrowUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            onClick={() =>
+                              i < navbar.items.length - 1 &&
+                              setNavbar((prev) => {
+                                const items = Array.from(prev.items);
+                                [items[i], items[i + 1]] = [items[i + 1], items[i]];
+                                return { ...prev, items };
+                              })
+                            }
+                            disabled={i >= navbar.items.length - 1}
+                            className="text-text-muted hover:text-text disabled:opacity-30"
+                          >
+                            <ArrowDown className="w-3 h-3" />
+                          </button>
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <input
+                            type="text"
+                            value={item.label}
+                            maxLength={60}
+                            onChange={(e) =>
+                              setNavbar((prev) => ({
+                                ...prev,
+                                items: prev.items.map((it) =>
+                                  it.id === item.id ? { ...it, label: e.target.value } : it,
+                                ),
+                              }))
+                            }
+                            placeholder={tc("navItemLabel")}
+                            className="w-full px-2 py-1 border border-border rounded bg-surface text-text text-sm mb-1"
+                          />
+                          <select
+                            value={item.sectionId}
+                            onChange={(e) =>
+                              setNavbar((prev) => ({
+                                ...prev,
+                                items: prev.items.map((it) =>
+                                  it.id === item.id ? { ...it, sectionId: e.target.value } : it,
+                                ),
+                              }))
+                            }
+                            className="w-full px-2 py-1 border border-border rounded bg-surface text-text text-xs"
+                          >
+                            {availableNavTargets.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {SECTION_ICONS[s.type]} {s.title || tc(`sectionLabels.${s.type}`)}
+                              </option>
+                            ))}
+                          </select>
+                          <p className="text-[10px] text-text-muted mt-1">
+                            {tc("navItemTarget")}: {section ? section.title || tc(`sectionLabels.${section.type}`) : "—"}
+                          </p>
+                        </div>
+                        <button
+                          onClick={() =>
+                            setNavbar((prev) => ({ ...prev, items: prev.items.filter((it) => it.id !== item.id) }))
+                          }
+                          className="p-1 text-text-muted hover:text-red-600"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {availableNavTargets.length > 0 && navbar.items.length < 8 && (
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={newNavLabel}
+                      onChange={(e) => setNewNavLabel(e.target.value)}
+                      placeholder={tc("navItemLabel")}
+                      maxLength={60}
+                      className="flex-none w-28 px-2 py-1.5 border border-border rounded-lg bg-surface text-text text-sm"
+                    />
+                    <select
+                      value={newNavSectionId}
+                      onChange={(e) => setNewNavSectionId(e.target.value)}
+                      className="flex-1 px-2 py-1.5 border border-border rounded-lg bg-surface text-text text-sm min-w-0"
+                    >
+                      <option value="">{tc("navSectionPlaceholder")}</option>
+                      {availableNavTargets.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {SECTION_ICONS[s.type]} {s.title || tc(`sectionLabels.${s.type}`)}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      onClick={addNavItem}
+                      className="flex items-center justify-center px-3 py-1.5 bg-primary text-white rounded-lg text-sm hover:bg-primary/90"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+                {availableNavTargets.length === 0 && (
+                  <p className="text-[11px] text-text-muted">{tc("navNoSections")}</p>
+                )}
+              </div>
+            )}
+          </div>
+
           <button
             onClick={handleSave}
             disabled={saving}
@@ -1487,14 +1984,6 @@ export default function ProfileCustomizePage() {
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
             {tc("saveProfile")}
           </button>
-
-          <Link
-            href={`/instructors/${config?.userId ?? ""}`}
-            target="_blank"
-            className="w-full flex items-center justify-center gap-2 px-4 py-3 border border-border rounded-xl text-sm text-text-muted hover:text-text hover:border-primary/30 transition-colors"
-          >
-            {tc("previewPublicProfile")}
-          </Link>
         </div>
       </div>
     </div>

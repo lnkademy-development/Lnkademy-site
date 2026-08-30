@@ -18,6 +18,14 @@ export const ALLOWED_SECTION_TYPES = [
   "faq",
   "why_learn",
   "custom_html",
+  "workshops",
+  "experience",
+  "education",
+  "skills",
+  "featured",
+  "cta",
+  "custom_text",
+  "custom_media",
 ] as const;
 
 export const ALLOWED_COLORS = [
@@ -132,6 +140,45 @@ const coursesDataSchema = z.object({
   courseOrder: z.array(z.string()).optional(),
 });
 
+const storageImageUrlSchema = z
+  .string()
+  .max(1000)
+  .refine(
+    (v) => v.startsWith("/api/storage/signed") || /^https?:\/\//.test(v),
+    "Image URL must be a storage URL or absolute http(s) URL",
+  );
+
+const listItemSchema = z.object({
+  title: z.string().min(1).max(300),
+  description: z.string().max(500).optional().default(""),
+  link: z.string().max(1000).optional().default(""),
+});
+
+const experienceItemSchema = z.object({
+  title: z.string().min(1).max(300),
+  organization: z.string().max(200).optional().default(""),
+  period: z.string().max(100).optional().default(""),
+  description: z.string().max(500).optional().default(""),
+});
+
+const educationItemSchema = z.object({
+  degree: z.string().min(1).max(300),
+  school: z.string().max(200).optional().default(""),
+  period: z.string().max(100).optional().default(""),
+  description: z.string().max(500).optional().default(""),
+});
+
+const skillItemSchema = z.object({
+  name: z.string().min(1).max(100),
+  level: z.number().int().min(0).max(100).default(50),
+});
+
+const featuredItemSchema = z.object({
+  title: z.string().min(1).max(300),
+  description: z.string().max(500).optional().default(""),
+  url: z.string().max(1000).optional().default(""),
+});
+
 const sectionDataSchema = z.discriminatedUnion("type", [
   heroDataSchema,
   z.object({ type: z.literal("testimonials"), items: z.array(testimonialItemSchema).max(10) }),
@@ -139,6 +186,24 @@ const sectionDataSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("why_learn"), ...whyLearnSchema.shape }),
   customHtmlSchema,
   coursesDataSchema,
+  z.object({ type: z.literal("workshops"), items: z.array(listItemSchema).max(10) }),
+  z.object({ type: z.literal("experience"), items: z.array(experienceItemSchema).max(10) }),
+  z.object({ type: z.literal("education"), items: z.array(educationItemSchema).max(10) }),
+  z.object({ type: z.literal("skills"), items: z.array(skillItemSchema).max(20) }),
+  z.object({ type: z.literal("featured"), items: z.array(featuredItemSchema).max(10) }),
+  z.object({
+    type: z.literal("cta"),
+    heading: z.string().max(200).optional().default(""),
+    text: z.string().max(500).optional().default(""),
+    label: z.string().max(40).optional().default(""),
+    url: z.string().max(1000).optional().default(""),
+  }),
+  z.object({ type: z.literal("custom_text"), text: z.string().max(2000).optional().default("") }),
+  z.object({
+    type: z.literal("custom_media"),
+    mediaUrl: storageImageUrlSchema.optional().default(""),
+    caption: z.string().max(300).optional().default(""),
+  }),
 ]).optional();
 
 export const profileSectionSchema = z.object({
@@ -150,27 +215,49 @@ export const profileSectionSchema = z.object({
   data: sectionDataSchema,
 });
 
-const storageImageUrlSchema = z
-  .string()
-  .max(1000)
-  .refine(
-    (v) => v.startsWith("/api/storage/signed") || /^https?:\/\//.test(v),
-    "Image URL must be a storage URL or absolute http(s) URL",
-  );
-
 export const profileThemeSchema = z.object({
   primaryColor: z.enum(ALLOWED_COLORS),
+  secondaryColor: z.enum(ALLOWED_COLORS),
   accentColor: z.enum(ALLOWED_COLORS),
+  backgroundColor: z.enum(ALLOWED_COLORS),
+  textColor: z.enum(ALLOWED_COLORS),
   fontFamily: z.enum(ALLOWED_FONTS),
   bannerStyle: z.enum(["gradient", "solid", "image"]),
   bannerImageUrl: storageImageUrlSchema.optional().nullable(),
   logoUrl: storageImageUrlSchema.optional().nullable(),
 });
 
-export const saveProfileLayoutSchema = z.object({
-  sections: z.array(profileSectionSchema).max(12),
-  theme: profileThemeSchema,
+export const profileNavbarSchema = z.object({
+  enabled: z.boolean(),
+  items: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        label: z.string().min(1).max(60),
+        sectionId: z.string().min(1),
+      }),
+    )
+    .max(8),
 });
+
+export const saveProfileLayoutSchema = z
+  .object({
+    sections: z.array(profileSectionSchema).max(12),
+    theme: profileThemeSchema,
+    navbar: profileNavbarSchema,
+  })
+  .superRefine((value, ctx) => {
+    const sectionIds = new Set(value.sections.map((s) => s.id));
+    for (const item of value.navbar.items) {
+      if (!sectionIds.has(item.sectionId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Nav item references a missing profile section",
+          path: ["navbar", "items"],
+        });
+      }
+    }
+  });
 
 export type ProfileSection = z.infer<typeof profileSectionSchema>;
 export type ProfileTheme = z.infer<typeof profileThemeSchema>;
@@ -180,9 +267,22 @@ export type HeroLayout = z.infer<typeof heroDataSchema>["layout"];
 export type HeroBackground = z.infer<typeof heroDataSchema>["background"];
 export type HeroCtaTarget = z.infer<typeof heroDataSchema>["ctaTarget"];
 
+export const DEFAULT_NAVBAR = {
+  enabled: false,
+  items: [],
+} satisfies ProfileNavbar;
+
+export type ProfileNavbar = {
+  enabled: boolean;
+  items: { id: string; label: string; sectionId: string }[];
+};
+
 export const DEFAULT_PROFILE_THEME: ProfileTheme = {
   primaryColor: "#1a3a8f",
+  secondaryColor: "#6366f1",
   accentColor: "#2dd4bf",
+  backgroundColor: "#f8fafc",
+  textColor: "#0f172a",
   fontFamily: "Inter",
   bannerStyle: "gradient",
   bannerImageUrl: null,

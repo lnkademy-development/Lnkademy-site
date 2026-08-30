@@ -10,10 +10,17 @@ import {
   HelpCircle,
   GraduationCap,
   Award,
+  Briefcase,
+  BarChart2,
+  Presentation,
+  Sparkles,
+  Megaphone,
+  FileText,
+  Film,
 } from "lucide-react";
 import { CourseCard } from "@/components/courses/course-card";
 import { CustomHtmlSandbox } from "@/components/instructor/custom-html-sandbox";
-import type { ProfileSection, ProfileTheme } from "@/lib/validations/profile-layout";
+import type { ProfileSection, ProfileTheme, ProfileNavbar } from "@/lib/validations/profile-layout";
 import { sanitizeCtaUrl } from "@/lib/validations/profile-layout";
 import {
   sanitizeCustomHtml,
@@ -29,6 +36,14 @@ const SITE_ORIGIN = (() => {
     return "";
   }
 })();
+
+// Theme-driven card surfaces (translucent so they adapt to light or dark
+// profile backgrounds picked in the customize editor).
+const CARD_BG =
+  "bg-[color:color-mix(in_srgb,var(--pc-bg)_88%,white)] border border-[color:color-mix(in_srgb,var(--pc-text)_14%,transparent)] rounded-xl p-6";
+const INNER_BG =
+  "bg-[color:color-mix(in_srgb,var(--pc-bg)_70%,white)] border border-[color:color-mix(in_srgb,var(--pc-text)_10%,transparent)] rounded-lg";
+const MUTED = "text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)]";
 
 const TIER_TITLES: Record<string, string> = {
   risingInstructor: "Rising Instructor",
@@ -90,6 +105,7 @@ interface ProfileRendererProps {
   }[];
   sections: ProfileSection[];
   theme: ProfileTheme;
+  navbar: ProfileNavbar;
 }
 
 function SocialIcon({ platform }: { platform: string }) {
@@ -119,10 +135,10 @@ function StatCard({
   color: string;
 }) {
   return (
-    <div className="flex flex-col items-center p-4 bg-surface rounded-xl border border-border">
+    <div className="flex flex-col items-center p-4 bg-[color:color-mix(in_srgb,var(--pc-bg)_88%,white)] rounded-xl border border-[color:color-mix(in_srgb,var(--pc-text)_14%,transparent)]">
       <Icon className="w-5 h-5 mb-2" style={{ color }} />
-      <div className="text-2xl font-bold text-text">{value}</div>
-      <div className="text-xs text-text-muted mt-1">{label}</div>
+      <div className="text-2xl font-bold text-[color:var(--pc-text)]">{value}</div>
+      <div className="text-xs text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)] mt-1">{label}</div>
     </div>
   );
 }
@@ -298,7 +314,7 @@ function HeroSection({
     ctaHref && ctaLabel ? (
       <a
         href={ctaHref}
-        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-text font-semibold text-sm shadow-lg hover:bg-white/90 transition-colors mt-4"
+        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-[color:var(--pc-text)] font-semibold text-sm shadow-lg hover:bg-white/90 transition-colors mt-4"
       >
         {ctaLabel}
         <ExternalLink className="w-4 h-4" />
@@ -432,7 +448,7 @@ function StatsSection({
           : "grid-cols-2 md:grid-cols-4";
   return (
     <section>
-      {title && <h2 className="text-xl font-bold text-text mb-4">{title}</h2>}
+      {title && <h2 className="text-xl font-bold text-[color:var(--pc-text)] mb-4">{title}</h2>}
       <div className={`grid gap-4 ${columns}`}>
         <StatCard icon={Users} label="Total Students" value={stats.totalStudents.toLocaleString()} color={color} />
         <StatCard icon={BookOpen} label="Published Courses" value={stats.publishedCourses} color={color} />
@@ -452,10 +468,10 @@ function BadgesSection({ badgeStanding, title }: { badgeStanding: ProfileRendere
   const earnedCount = badgeStanding.badges.filter((b) => b.earned).length;
   if (badgeStanding.badges.length === 0) return null;
   return (
-    <section className="bg-surface rounded-xl border border-border p-6">
+    <section className="bg-[color:color-mix(in_srgb,var(--pc-bg)_88%,white)] rounded-xl border border-[color:color-mix(in_srgb,var(--pc-text)_14%,transparent)] p-6">
       <div className="flex items-center justify-between mb-4">
-        <h2 className="text-xl font-bold text-text">{title}</h2>
-        <span className="px-3 py-1 text-xs font-semibold rounded-full bg-primary/10 text-primary">
+        <h2 className="text-xl font-bold text-[color:var(--pc-text)]">{title}</h2>
+        <span className="px-3 py-1 text-xs font-semibold rounded-full bg-[color:color-mix(in_srgb,var(--pc-primary)_12%,transparent)] text-[color:var(--pc-primary)]">
           {badgeStanding.points} / {badgeStanding.maxAchievablePoints} points
         </span>
       </div>
@@ -465,35 +481,35 @@ function BadgesSection({ badgeStanding, title }: { badgeStanding: ProfileRendere
             key={badge.id}
             className={`rounded-lg border p-4 ${
               badge.earned
-                ? "bg-surface-muted border-primary/30"
-                : "bg-surface-muted/40 border-border opacity-60"
+                ? "bg-[color:color-mix(in_srgb,var(--pc-bg)_70%,white)] border-[color:color-mix(in_srgb,var(--pc-primary)_30%,transparent)]"
+                : "bg-[color:color-mix(in_srgb,var(--pc-bg)_66%,white)] border-[color:color-mix(in_srgb,var(--pc-text)_14%,transparent)] opacity-60"
             }`}
           >
             <div className="flex items-start gap-3">
               <div
                 className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
-                  badge.earned ? "bg-primary/15 text-primary" : "bg-border/40 text-text-muted"
+                  badge.earned ? "bg-[color:color-mix(in_srgb,var(--pc-primary)_16%,transparent)] text-[color:var(--pc-primary)]" : "bg-[color:color-mix(in_srgb,var(--pc-text)_10%,transparent)] text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)]"
                 }`}
               >
                 <Award className="w-5 h-5" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className={`text-sm font-semibold ${badge.earned ? "text-text" : "text-text-muted"}`}>
+                  <h3 className={`text-sm font-semibold ${badge.earned ? "text-[color:var(--pc-text)]" : "text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)]"}`}>
                     {badge.title}
                   </h3>
-                  <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-secondary/15 text-secondary">
+                  <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-[color:color-mix(in_srgb,var(--pc-secondary)_16%,transparent)] text-[color:var(--pc-secondary)]">
                     +{badge.points} pts
                   </span>
                 </div>
-                <p className="text-xs text-text-muted mt-1 line-clamp-2">{badge.description}</p>
+                <p className="text-xs text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)] mt-1 line-clamp-2">{badge.description}</p>
                 {badge.earned && badge.awardedAt && (
-                  <p className="text-[10px] text-text-muted mt-1.5">
+                  <p className="text-[10px] text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)] mt-1.5">
                     Earned {new Date(badge.awardedAt).toLocaleDateString()}
                   </p>
                 )}
                 {!badge.earned && (
-                  <p className="text-[10px] text-text-muted mt-1.5 italic">Not yet earned</p>
+                  <p className="text-[10px] text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)] mt-1.5 italic">Not yet earned</p>
                 )}
               </div>
             </div>
@@ -508,28 +524,28 @@ function BioSection({ profile, title, layout = "default" }: { profile: ProfileRe
   const centered = layout === "centered";
   const split = layout === "split";
   return (
-    <section className="bg-surface rounded-xl border border-border p-6">
-      <h2 className={`text-xl font-bold text-text mb-4 ${centered ? "text-center" : ""}`}>{title}</h2>
+    <section className="bg-[color:color-mix(in_srgb,var(--pc-bg)_88%,white)] rounded-xl border border-[color:color-mix(in_srgb,var(--pc-text)_14%,transparent)] p-6">
+      <h2 className={`text-xl font-bold text-[color:var(--pc-text)] mb-4 ${centered ? "text-center" : ""}`}>{title}</h2>
       {split && profile.experience ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div>
-            <h3 className="text-sm font-semibold text-text mb-2">About</h3>
-            <p className="text-text-muted leading-relaxed whitespace-pre-line">{profile.bio}</p>
+            <h3 className="text-sm font-semibold text-[color:var(--pc-text)] mb-2">About</h3>
+            <p className="text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)] leading-relaxed whitespace-pre-line">{profile.bio}</p>
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-text mb-2">Experience</h3>
-            <p className="text-text-muted text-sm leading-relaxed whitespace-pre-line">
+            <h3 className="text-sm font-semibold text-[color:var(--pc-text)] mb-2">Experience</h3>
+            <p className="text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)] text-sm leading-relaxed whitespace-pre-line">
               {profile.experience}
             </p>
           </div>
         </div>
       ) : (
         <>
-          <p className={`text-text-muted leading-relaxed whitespace-pre-line ${centered ? "text-center" : ""}`}>{profile.bio}</p>
+          <p className={`text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)] leading-relaxed whitespace-pre-line ${centered ? "text-center" : ""}`}>{profile.bio}</p>
           {profile.experience && (
-            <div className="mt-4 pt-4 border-t border-border">
-              <h3 className="text-sm font-semibold text-text mb-2">Experience</h3>
-              <p className="text-text-muted text-sm leading-relaxed whitespace-pre-line">
+            <div className="mt-4 pt-4 border-t border-[color:color-mix(in_srgb,var(--pc-text)_14%,transparent)]">
+              <h3 className="text-sm font-semibold text-[color:var(--pc-text)] mb-2">Experience</h3>
+              <p className="text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)] text-sm leading-relaxed whitespace-pre-line">
                 {profile.experience}
               </p>
             </div>
@@ -552,9 +568,9 @@ function CoursesSection({
   return (
     <section>
       <div className="flex items-center justify-between mb-6">
-        <h2 className="text-xl font-bold text-text">
+        <h2 className="text-xl font-bold text-[color:var(--pc-text)]">
           {title}
-          <span className="text-sm font-normal text-text-muted ml-2">({courses.length})</span>
+          <span className="text-sm font-normal text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)] ml-2">({courses.length})</span>
         </h2>
       </div>
       {courses.length > 0 ? (
@@ -575,9 +591,9 @@ function CoursesSection({
           ))}
         </div>
       ) : (
-        <div className="bg-surface rounded-xl border border-border p-12 text-center">
-          <BookOpen className="w-12 h-12 text-text-muted mx-auto mb-4" />
-          <p className="text-text-muted">No published courses yet — check back soon!</p>
+        <div className="bg-[color:color-mix(in_srgb,var(--pc-bg)_88%,white)] rounded-xl border border-[color:color-mix(in_srgb,var(--pc-text)_14%,transparent)] p-12 text-center">
+          <BookOpen className="w-12 h-12 text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)] mx-auto mb-4" />
+          <p className="text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)]">No published courses yet — check back soon!</p>
         </div>
       )}
     </section>
@@ -588,8 +604,8 @@ function SocialSection({ profile, title }: { profile: ProfileRendererProps["prof
   const links = Object.entries(profile.socialLinks).filter(([, url]) => url);
   if (links.length === 0) return null;
   return (
-    <section className="bg-surface rounded-xl border border-border p-6">
-      <h2 className="text-xl font-bold text-text mb-4">{title}</h2>
+    <section className="bg-[color:color-mix(in_srgb,var(--pc-bg)_88%,white)] rounded-xl border border-[color:color-mix(in_srgb,var(--pc-text)_14%,transparent)] p-6">
+      <h2 className="text-xl font-bold text-[color:var(--pc-text)] mb-4">{title}</h2>
       <div className="flex flex-wrap gap-3">
         {links.map(([platform, url]) => (
           <a
@@ -597,7 +613,7 @@ function SocialSection({ profile, title }: { profile: ProfileRendererProps["prof
             href={url}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-2 px-4 py-2 bg-surface-muted rounded-lg text-sm text-text hover:bg-border transition-colors"
+            className="flex items-center gap-2 px-4 py-2 bg-[color:color-mix(in_srgb,var(--pc-bg)_70%,white)] rounded-lg text-sm text-[color:var(--pc-text)] hover:bg-[color:color-mix(in_srgb,var(--pc-text)_16%,transparent)] transition-colors"
           >
             <ExternalLink className="w-4 h-4" />
             {platform.charAt(0).toUpperCase() + platform.slice(1)}
@@ -616,16 +632,16 @@ function TestimonialsSection({ data, title, layout = "default" }: { data: { item
         ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
         : "grid-cols-1 md:grid-cols-2";
   return (
-    <section className="bg-surface rounded-xl border border-border p-6">
-      <h2 className="text-xl font-bold text-text mb-4">{title}</h2>
+    <section className="bg-[color:color-mix(in_srgb,var(--pc-bg)_88%,white)] rounded-xl border border-[color:color-mix(in_srgb,var(--pc-text)_14%,transparent)] p-6">
+      <h2 className="text-xl font-bold text-[color:var(--pc-text)] mb-4">{title}</h2>
       <div className={`grid gap-4 ${columns}`}>
         {data.items.map((item, i) => (
-          <div key={i} className="bg-surface-muted rounded-lg p-4 border border-border">
-            <Quote className="w-5 h-5 text-text-muted mb-2" />
-            <p className="text-sm text-text italic mb-3">&ldquo;{item.quote}&rdquo;</p>
+          <div key={i} className="bg-[color:color-mix(in_srgb,var(--pc-bg)_70%,white)] rounded-lg p-4 border border-[color:color-mix(in_srgb,var(--pc-text)_14%,transparent)]">
+            <Quote className="w-5 h-5 text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)] mb-2" />
+            <p className="text-sm text-[color:var(--pc-text)] italic mb-3">&ldquo;{item.quote}&rdquo;</p>
             <div>
-              <p className="text-sm font-medium text-text">{item.author}</p>
-              {item.role && <p className="text-xs text-text-muted">{item.role}</p>}
+              <p className="text-sm font-medium text-[color:var(--pc-text)]">{item.author}</p>
+              {item.role && <p className="text-xs text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)]">{item.role}</p>}
             </div>
           </div>
         ))}
@@ -636,16 +652,16 @@ function TestimonialsSection({ data, title, layout = "default" }: { data: { item
 
 function FaqSection({ data, title }: { data: { items: { question: string; answer: string }[] }; title: string }) {
   return (
-    <section className="bg-surface rounded-xl border border-border p-6">
-      <h2 className="text-xl font-bold text-text mb-4">{title}</h2>
+    <section className="bg-[color:color-mix(in_srgb,var(--pc-bg)_88%,white)] rounded-xl border border-[color:color-mix(in_srgb,var(--pc-text)_14%,transparent)] p-6">
+      <h2 className="text-xl font-bold text-[color:var(--pc-text)] mb-4">{title}</h2>
       <div className="space-y-3">
         {data.items.map((item, i) => (
-          <div key={i} className="border-b border-border last:border-b-0 pb-3 last:pb-0">
+          <div key={i} className="border-b border-[color:color-mix(in_srgb,var(--pc-text)_14%,transparent)] last:border-b-0 pb-3 last:pb-0">
             <div className="flex items-start gap-2">
-              <HelpCircle className="w-4 h-4 text-text-muted mt-0.5 shrink-0" />
+              <HelpCircle className="w-4 h-4 text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)] mt-0.5 shrink-0" />
               <div>
-                <p className="text-sm font-medium text-text">{item.question}</p>
-                <p className="text-sm text-text-muted mt-1">{item.answer}</p>
+                <p className="text-sm font-medium text-[color:var(--pc-text)]">{item.question}</p>
+                <p className="text-sm text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)] mt-1">{item.answer}</p>
               </div>
             </div>
           </div>
@@ -657,11 +673,11 @@ function FaqSection({ data, title }: { data: { items: { question: string; answer
 
 function WhyLearnSection({ data }: { data: { heading: string; points: string[] } }) {
   return (
-    <section className="bg-surface rounded-xl border border-border p-6">
-      <h2 className="text-xl font-bold text-text mb-4">{data.heading}</h2>
+    <section className="bg-[color:color-mix(in_srgb,var(--pc-bg)_88%,white)] rounded-xl border border-[color:color-mix(in_srgb,var(--pc-text)_14%,transparent)] p-6">
+      <h2 className="text-xl font-bold text-[color:var(--pc-text)] mb-4">{data.heading}</h2>
       <ul className="space-y-2">
         {data.points.map((point, i) => (
-          <li key={i} className="flex items-start gap-2 text-sm text-text-muted">
+          <li key={i} className="flex items-start gap-2 text-sm text-[color:color-mix(in_srgb,var(--pc-text)_60%,transparent)]">
             <GraduationCap className="w-4 h-4 mt-0.5 shrink-0" />
             <span>{point}</span>
           </li>
@@ -673,7 +689,7 @@ function WhyLearnSection({ data }: { data: { heading: string; points: string[] }
 
 function CustomHtmlSection({ data }: { data: { html: string; css: string; height?: number } }) {
   return (
-    <section className="bg-surface rounded-xl border border-border p-6">
+    <section className={CARD_BG}>
       <CustomHtmlSandbox
         html={sanitizeCustomHtml(data.html)}
         css={sanitizeCss(data.css)}
@@ -681,6 +697,209 @@ function CustomHtmlSection({ data }: { data: { html: string; css: string; height
         origin={SITE_ORIGIN}
       />
     </section>
+  );
+}
+
+function SectionHeading({ title, icon: Icon }: { title: string; icon?: typeof Star }) {
+  return (
+    <h2 className="text-xl font-bold mb-4 text-[color:var(--pc-text)] flex items-center gap-2">
+      {Icon && <Icon className="w-5 h-5" style={{ color: "var(--pc-accent)" }} />}
+      {title}
+    </h2>
+  );
+}
+
+function WorkshopsSection({ data, title }: { data: { items: { title: string; description?: string; link?: string }[] }; title: string }) {
+  if (data.items.length === 0) return null;
+  return (
+    <section className={CARD_BG}>
+      <SectionHeading title={title} icon={Presentation} />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {data.items.map((item, i) => (
+          <div key={i} className={`${INNER_BG} p-4`}>
+            <h3 className="text-sm font-semibold mb-1 text-[color:var(--pc-text)]">{item.title}</h3>
+            {item.description && <p className={`text-sm leading-relaxed ${MUTED}`}>{item.description}</p>}
+            {item.link && (
+              <a
+                href={sanitizeCtaUrl(item.link)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 mt-3 text-sm font-medium text-[color:var(--pc-primary)] hover:underline"
+              >
+                <ExternalLink className="w-3.5 h-3.5" /> Learn more
+              </a>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ExperienceSection({ data, title }: { data: { items: { title: string; organization?: string; period?: string; description?: string }[] }; title: string }) {
+  if (data.items.length === 0) return null;
+  return (
+    <section className={CARD_BG}>
+      <SectionHeading title={title} icon={Briefcase} />
+      <div className="space-y-5">
+        {data.items.map((item, i) => (
+          <div key={i} className="flex gap-3">
+            <div className="mt-1.5 w-2 h-2 shrink-0 rounded-full" style={{ backgroundColor: "var(--pc-secondary)" }} />
+            <div>
+              <p className="text-sm font-semibold text-[color:var(--pc-text)]">{item.title}</p>
+              <p className={`text-xs ${MUTED}`}>
+                {[item.organization, item.period].filter(Boolean).join(" · ")}
+              </p>
+              {item.description && <p className={`text-sm leading-relaxed mt-1 ${MUTED}`}>{item.description}</p>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function EducationSection({ data, title }: { data: { items: { degree: string; school?: string; period?: string; description?: string }[] }; title: string }) {
+  if (data.items.length === 0) return null;
+  return (
+    <section className={CARD_BG}>
+      <SectionHeading title={title} icon={GraduationCap} />
+      <div className="space-y-5">
+        {data.items.map((item, i) => (
+          <div key={i} className="flex gap-3">
+            <div className="mt-1.5 w-2 h-2 shrink-0 rounded-full" style={{ backgroundColor: "var(--pc-accent)" }} />
+            <div>
+              <p className="text-sm font-semibold text-[color:var(--pc-text)]">{item.degree}</p>
+              <p className={`text-xs ${MUTED}`}>
+                {[item.school, item.period].filter(Boolean).join(" · ")}
+              </p>
+              {item.description && <p className={`text-sm leading-relaxed mt-1 ${MUTED}`}>{item.description}</p>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function SkillsSection({ data, title }: { data: { items: { name: string; level: number }[] }; title: string }) {
+  if (data.items.length === 0) return null;
+  return (
+    <section className={CARD_BG}>
+      <SectionHeading title={title} icon={BarChart2} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        {data.items.map((item, i) => (
+          <div key={i}>
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-sm font-medium text-[color:var(--pc-text)]">{item.name}</span>
+              <span className={`text-xs ${MUTED}`}>{Math.max(0, Math.min(100, item.level))}%</span>
+            </div>
+            <div className={`h-2 rounded-full overflow-hidden ${INNER_BG}`} style={{ backgroundColor: "color-mix(in srgb, var(--pc-text) 10%, transparent)" }}>
+              <div
+                className="h-full rounded-full transition-all"
+                style={{ width: `${Math.max(0, Math.min(100, item.level))}%`, backgroundColor: "var(--pc-secondary)" }}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function FeaturedSection({ data, title }: { data: { items: { title: string; description?: string; url?: string }[] }; title: string }) {
+  if (data.items.length === 0) return null;
+  return (
+    <section className={CARD_BG}>
+      <SectionHeading title={title} icon={Sparkles} />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {data.items.map((item, i) => (
+          <a key={i} href={sanitizeCtaUrl(item.url)} target="_blank" rel="noopener noreferrer" className={`${INNER_BG} p-4 block transition-transform hover:-translate-y-0.5`}>
+            <h3 className="text-sm font-semibold mb-1 text-[color:var(--pc-primary)]">{item.title}</h3>
+            {item.description && <p className={`text-sm leading-relaxed ${MUTED}`}>{item.description}</p>}
+          </a>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function CtaSection({ data }: { data: { heading?: string; text?: string; label?: string; url?: string } }) {
+  const heading = data.heading?.trim();
+  if (!heading && !data.text?.trim()) return null;
+  const href =
+    data.url?.trim() && /^(https?:\/\/|mailto:|tel:)/i.test(data.url.trim())
+      ? data.url.trim()
+      : null;
+  return (
+    <section className={`${CARD_BG} text-center`}>
+      <h2 className="text-xl font-bold text-[color:var(--pc-text)]">{heading}</h2>
+      {data.text?.trim() && <p className={`text-sm mt-2 ${MUTED}`}>{data.text}</p>}
+      {href && data.label?.trim() && (
+        <a
+          href={href}
+          className="inline-flex items-center gap-2 mt-4 px-5 py-2.5 rounded-xl font-semibold text-sm"
+          style={{ backgroundColor: "var(--pc-primary)", color: "#ffffff" }}
+        >
+          {data.label}
+          <ExternalLink className="w-4 h-4" />
+        </a>
+      )}
+    </section>
+  );
+}
+
+function CustomTextSection({ data }: { data: { text: string } }) {
+  if (!data.text?.trim()) return null;
+  return (
+    <section className={CARD_BG}>
+      <p className={`text-sm leading-relaxed whitespace-pre-line ${MUTED}`}>{data.text}</p>
+    </section>
+  );
+}
+
+function CustomMediaSection({ data }: { data: { mediaUrl: string; caption?: string } }) {
+  const url = data.mediaUrl?.trim();
+  if (!url) return null;
+  const isVideo = /\.(mp4|webm|mov|m4v|ogv)(\?|$)/i.test(url);
+  const media = isVideo ? (
+    <video src={url} controls className="w-full rounded-lg max-h-[480px] object-contain bg-black/5" />
+  ) : (
+    <img src={url} alt={data.caption ?? ""} className="w-full rounded-lg max-h-[480px] object-contain" />
+  );
+  return (
+    <section className={CARD_BG}>
+      {media}
+      {data.caption?.trim() && <p className={`text-xs mt-2 text-center ${MUTED}`}>{data.caption}</p>}
+    </section>
+  );
+}
+
+function ProfileNavbar({ navbar, sections }: { navbar: ProfileNavbar; sections: ProfileSection[] }) {
+  if (!navbar.enabled) return null;
+  const visibleIds = new Set(sections.filter((s) => s.visible).map((s) => s.id));
+  let items = navbar.items.filter((it) => visibleIds.has(it.sectionId));
+  if (items.length === 0) {
+    items = sections
+      .filter((s) => s.visible)
+      .slice(0, 6)
+      .map((s) => ({ id: s.id, label: s.title, sectionId: s.id }));
+  }
+  if (items.length === 0) return null;
+  return (
+    <nav className="sticky top-0 z-40 backdrop-blur bg-[color:color-mix(in_srgb,var(--pc-bg)_92%,white)] border-b border-[color:color-mix(in_srgb,var(--pc-text)_10%,transparent)]">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-1 overflow-x-auto py-2">
+        {items.map((item) => (
+          <a
+            key={item.id}
+            href={`#section-${item.sectionId}`}
+            className="px-3 py-1.5 text-sm whitespace-nowrap rounded-lg text-[color:var(--pc-text)] hover:bg-[color:color-mix(in_srgb,var(--pc-text)_8%,transparent)]"
+          >
+            {item.label}
+          </a>
+        ))}
+      </div>
+    </nav>
   );
 }
 
@@ -692,6 +911,7 @@ export function ProfileRenderer({
   courses,
   sections,
   theme,
+  navbar,
 }: ProfileRendererProps) {
   const visibleSections = sections.filter((s) => s.visible);
 
@@ -711,50 +931,88 @@ export function ProfileRenderer({
     bio: (section) => <BioSection profile={profile} title={section.title} layout={section.layout} />,
     courses: (section) => <CoursesSection courses={courses} user={user} title={section.title} />,
     social: (section) => <SocialSection profile={profile} title={section.title} />,
+    testimonials: (section) => (
+      <TestimonialsSection
+        data={section.data as { items: { quote: string; author: string; role?: string }[] }}
+        title={section.title}
+        layout={section.layout}
+      />
+    ),
+    faq: (section) => (
+      <FaqSection data={section.data as { items: { question: string; answer: string }[] }} title={section.title} />
+    ),
+    why_learn: (section) => <WhyLearnSection data={section.data as { heading: string; points: string[] }} />,
+    custom_html: (section) => <CustomHtmlSection data={section.data as { html: string; css: string; height?: number }} />,
+    workshops: (section) => (
+      <WorkshopsSection
+        data={section.data as { items: { title: string; description?: string; link?: string }[] }}
+        title={section.title}
+      />
+    ),
+    experience: (section) => (
+      <ExperienceSection
+        data={section.data as { items: { title: string; organization?: string; period?: string; description?: string }[] }}
+        title={section.title}
+      />
+    ),
+    education: (section) => (
+      <EducationSection
+        data={section.data as { items: { degree: string; school?: string; period?: string; description?: string }[] }}
+        title={section.title}
+      />
+    ),
+    skills: (section) => (
+      <SkillsSection data={section.data as { items: { name: string; level: number }[] }} title={section.title} />
+    ),
+    featured: (section) => (
+      <FeaturedSection
+        data={section.data as { items: { title: string; description?: string; url?: string }[] }}
+        title={section.title}
+      />
+    ),
+    cta: (section) => (
+      <CtaSection data={section.data as { heading?: string; text?: string; label?: string; url?: string }} />
+    ),
+    custom_text: (section) => <CustomTextSection data={section.data as { text: string }} />,
+    custom_media: (section) => (
+      <CustomMediaSection data={section.data as { mediaUrl: string; caption?: string }} />
+    ),
   };
 
   return (
-    <div className="min-h-screen bg-surface-alt" style={{ fontFamily: `var(--font-${theme.fontFamily.toLowerCase().replace(/\s+/g, "-")}), system-ui, sans-serif` }}>
+    <div
+      className="min-h-screen"
+      style={
+        {
+          backgroundColor: theme.backgroundColor,
+          color: theme.textColor,
+          fontFamily: `var(--font-${theme.fontFamily.toLowerCase().replace(/\s+/g, "-")}), system-ui, sans-serif`,
+          "--pc-primary": theme.primaryColor,
+          "--pc-secondary": theme.secondaryColor,
+          "--pc-accent": theme.accentColor,
+          "--pc-bg": theme.backgroundColor,
+          "--pc-text": theme.textColor,
+        } as React.CSSProperties
+      }
+    >
+      <ProfileNavbar navbar={navbar} sections={visibleSections} />
       {visibleSections.map((section) => {
-        if (section.type === "hero") {
-          return <div key={section.id}>{sectionMap.hero(section)}</div>;
-        }
-        if (section.type === "testimonials" && section.data && "items" in section.data) {
-          return (
-            <div key={section.id} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-              <TestimonialsSection data={section.data as { items: { quote: string; author: string; role?: string }[] }} title={section.title} layout={section.layout} />
-            </div>
-          );
-        }
-        if (section.type === "faq" && section.data && "items" in section.data) {
-          return (
-            <div key={section.id} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-              <FaqSection data={section.data as { items: { question: string; answer: string }[] }} title={section.title} />
-            </div>
-          );
-        }
-        if (section.type === "why_learn" && section.data && "heading" in section.data) {
-          return (
-            <div key={section.id} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-              <WhyLearnSection data={section.data as { heading: string; points: string[] }} />
-            </div>
-          );
-        }
-        if (section.type === "custom_html" && section.data && "html" in section.data) {
-          return (
-            <div key={section.id} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-              <CustomHtmlSection data={section.data as { html: string; css: string; height?: number }} />
-            </div>
-          );
-        }
-        if (sectionMap[section.type]) {
-          return (
-            <div key={section.id} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-              {sectionMap[section.type](section)}
-            </div>
-          );
-        }
-        return null;
+        const renderer = sectionMap[section.type];
+        if (!renderer) return null;
+        const content = renderer(section);
+        return section.type === "hero" ? (
+          <div key={section.id} id={`section-${section.id}`} className="scroll-mt-20">
+            {content}
+          </div>
+        ) : (
+          <div
+            key={section.id}
+            id={`section-${section.id}`}
+            className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 scroll-mt-20"
+          >
+            {content}
+          </div>
+        );
       })}
     </div>
   );

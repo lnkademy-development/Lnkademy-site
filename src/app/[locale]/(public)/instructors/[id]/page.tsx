@@ -9,8 +9,10 @@ import { ProfileRenderer } from "@/components/instructor/profile-renderer";
 import {
   DEFAULT_SECTIONS,
   DEFAULT_PROFILE_THEME,
+  DEFAULT_NAVBAR,
   type ProfileSection,
   type ProfileTheme,
+  type ProfileNavbar,
 } from "@/lib/validations/profile-layout";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
@@ -64,9 +66,21 @@ export default async function InstructorProfilePage(props: InstructorPageProps) 
     headers: await headers(),
   });
 
-  const layoutConfig = data.themeConfig as { sections?: ProfileSection[]; theme?: ProfileTheme } | null;
+  const layoutConfig = data.themeConfig as {
+    sections?: ProfileSection[];
+    theme?: Partial<ProfileTheme>;
+    navbar?: Partial<ProfileNavbar>;
+  } | null;
   const sections = layoutConfig?.sections ?? DEFAULT_SECTIONS;
-  const theme = layoutConfig?.theme ?? DEFAULT_PROFILE_THEME;
+  const theme = (layoutConfig?.theme ? { ...DEFAULT_PROFILE_THEME, ...layoutConfig.theme } : DEFAULT_PROFILE_THEME) as ProfileTheme;
+  const navbar =
+    layoutConfig?.navbar
+      ? {
+          ...DEFAULT_NAVBAR,
+          ...layoutConfig.navbar,
+          items: Array.isArray(layoutConfig.navbar.items) ? layoutConfig.navbar.items : [],
+        }
+      : DEFAULT_NAVBAR;
 
   return (
     <>
@@ -105,6 +119,7 @@ export default async function InstructorProfilePage(props: InstructorPageProps) 
         courses={data.courses}
         sections={sections}
         theme={theme}
+        navbar={navbar}
       />
 
       {/* Profile actions (owner only) */}

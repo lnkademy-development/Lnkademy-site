@@ -10,10 +10,12 @@ import { createAuditLog } from "@/lib/services/audit";
 import {
   saveProfileLayoutSchema,
   DEFAULT_PROFILE_THEME,
+  DEFAULT_NAVBAR,
   DEFAULT_SECTIONS,
   sanitizeCtaUrl,
   type ProfileSection,
   type ProfileTheme,
+  type ProfileNavbar,
   type HeroData,
 } from "@/lib/validations/profile-layout";
 import {
@@ -26,6 +28,7 @@ export interface ProfileLayoutConfig {
   userId: string;
   sections: ProfileSection[];
   theme: ProfileTheme;
+  navbar: ProfileNavbar;
 }
 
 async function requireInstructorSession() {
@@ -39,7 +42,12 @@ async function requireInstructorSession() {
 
 function parseLayoutConfig(raw: unknown, userId?: string): ProfileLayoutConfig {
   if (!raw || typeof raw !== "object") {
-    return { userId: userId ?? "", sections: DEFAULT_SECTIONS, theme: DEFAULT_PROFILE_THEME };
+    return {
+      userId: userId ?? "",
+      sections: DEFAULT_SECTIONS,
+      theme: DEFAULT_PROFILE_THEME,
+      navbar: DEFAULT_NAVBAR,
+    };
   }
   const obj = raw as Record<string, unknown>;
   const sections = Array.isArray(obj.sections)
@@ -49,7 +57,17 @@ function parseLayoutConfig(raw: unknown, userId?: string): ProfileLayoutConfig {
     obj.theme && typeof obj.theme === "object"
       ? { ...DEFAULT_PROFILE_THEME, ...(obj.theme as Partial<ProfileTheme>) }
       : DEFAULT_PROFILE_THEME;
-  return { userId: userId ?? "", sections, theme };
+  const navbar =
+    obj.navbar && typeof obj.navbar === "object"
+      ? {
+          ...DEFAULT_NAVBAR,
+          ...(obj.navbar as Partial<ProfileNavbar>),
+          items: Array.isArray((obj.navbar as Partial<ProfileNavbar>).items)
+            ? ((obj.navbar as Partial<ProfileNavbar>).items as ProfileNavbar["items"])
+            : [],
+        }
+      : DEFAULT_NAVBAR;
+  return { userId: userId ?? "", sections, theme, navbar };
 }
 
 export async function getMyProfileLayout(): Promise<ProfileLayoutConfig> {
@@ -115,6 +133,86 @@ function sanitizeSection(s: ProfileSection): ProfileSection {
               height: d.height ?? CUSTOM_HTML_DEFAULT_HEIGHT,
             };
           }
+          if (s.type === "workshops") {
+            const d = s.data as { items: { title: string; description?: string; link?: string }[] };
+            return {
+              type: "workshops" as const,
+              items: d.items.map((it) => ({
+                title: stripHtml(it.title),
+                description: it.description ? stripHtml(it.description) : "",
+                link: it.link ? sanitizeCtaUrl(it.link) : "",
+              })),
+            };
+          }
+          if (s.type === "featured") {
+            const d = s.data as { items: { title: string; description?: string; url?: string }[] };
+            return {
+              type: "featured" as const,
+              items: d.items.map((it) => ({
+                title: stripHtml(it.title),
+                description: it.description ? stripHtml(it.description) : "",
+                url: it.url ? sanitizeCtaUrl(it.url) : "",
+              })),
+            };
+          }
+          if (s.type === "experience") {
+            const d = s.data as { items: { title: string; organization?: string; period?: string; description?: string }[] };
+            return {
+              type: "experience" as const,
+              items: d.items.map((it) => ({
+                title: stripHtml(it.title),
+                organization: it.organization ? stripHtml(it.organization) : "",
+                period: it.period ? stripHtml(it.period) : "",
+                description: it.description ? stripHtml(it.description) : "",
+              })),
+            };
+          }
+          if (s.type === "education") {
+            const d = s.data as { items: { degree: string; school?: string; period?: string; description?: string }[] };
+            return {
+              type: "education" as const,
+              items: d.items.map((it) => ({
+                degree: stripHtml(it.degree),
+                school: it.school ? stripHtml(it.school) : "",
+                period: it.period ? stripHtml(it.period) : "",
+                description: it.description ? stripHtml(it.description) : "",
+              })),
+            };
+          }
+          if (s.type === "skills") {
+            const d = s.data as { items: { name: string; level: number }[] };
+            return {
+              type: "skills" as const,
+              items: d.items.map((it) => ({
+                name: stripHtml(it.name),
+                level: Math.min(100, Math.max(0, Math.round(Number(it.level) || 0))),
+              })),
+            };
+          }
+          if (s.type === "cta") {
+            const d = s.data as { heading?: string; text?: string; label?: string; url?: string };
+            return {
+              type: "cta" as const,
+              heading: d.heading ? stripHtml(d.heading) : "",
+              text: d.text ? stripHtml(d.text) : "",
+              label: d.label ? stripHtml(d.label) : "",
+              url: d.url ? sanitizeCtaUrl(d.url) : "",
+            };
+          }
+          if (s.type === "custom_text") {
+            const d = s.data as { text: string };
+            return { type: "custom_text" as const, text: stripHtml(d.text ?? "") };
+          }
+          if (s.type === "custom_media") {
+            const d = s.data as { mediaUrl: string; caption?: string };
+            const mediaUrl = String(d.mediaUrl ?? "").trim().replace(/[<>"']/g, "");
+            return {
+              type: "custom_media" as const,
+              mediaUrl:
+                mediaUrl.startsWith("/api/storage/signed") || /^https?:\/\//i.test(mediaUrl) ? mediaUrl : "",
+              caption: d.caption ? stripHtml(d.caption) : "",
+            };
+          }
           return s.data;
         })()
       : undefined,
@@ -124,10 +222,26 @@ function sanitizeSection(s: ProfileSection): ProfileSection {
 export async function saveProfileLayout(
   sections: ProfileSection[],
   theme: ProfileTheme,
+  navbar: ProfileNavbar,
 ): Promise<ProfileLayoutConfig> {
   const { userId } = await requireInstructorSession();
-  const sanitized = sections.map(sanitizeSection);
-  const parsed = saveProfileLayoutSchema.parse({ sections: sanitized, theme });
+  const sanitizedSections = sections.map(sanitizeSection);
+  const sanitizedNavbar = {
+    enabled: Boolean(navbar.enabled),
+    items: (navbar.items ?? [])
+      .filter((it) => it && typeof it.label === "string" && typeof it.sectionId === "string")
+      .slice(0, 8)
+      .map((it) => ({
+        id: String(it.id || "").slice(0, 64),
+        label: stripHtml(String(it.label)).slice(0, 60),
+        sectionId: String(it.sectionId).slice(0, 128),
+      })),
+  };
+  const parsed = saveProfileLayoutSchema.parse({
+    sections: sanitizedSections,
+    theme,
+    navbar: sanitizedNavbar,
+  });
 
   const existing = await db.instructorProfile.findUnique({
     where: { userId },
@@ -135,7 +249,7 @@ export async function saveProfileLayout(
   });
   if (!existing) throw new Error("NOT_FOUND: Instructor profile not found");
 
-  const config = { sections: parsed.sections, theme: parsed.theme };
+  const config = { sections: parsed.sections, theme: parsed.theme, navbar: parsed.navbar };
 
   await db.instructorProfile.update({
     where: { userId },
@@ -191,7 +305,13 @@ export async function uploadProfileImage(
 
   await db.instructorProfile.update({
     where: { userId },
-    data: { themeConfig: { sections: parsed.sections, theme: parsed.theme } as unknown as Prisma.InputJsonValue },
+    data: {
+      themeConfig: {
+        sections: parsed.sections,
+        theme: parsed.theme,
+        navbar: parsed.navbar,
+      } as unknown as Prisma.InputJsonValue,
+    },
   });
 
   await createAuditLog({

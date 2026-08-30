@@ -1873,3 +1873,29 @@ Disabling only flips `FeatureFlag.enabled`; no related rows are deleted/cleared.
 ### 40.7 Bundled fixes
 - `prisma/seed.ts`: legacy `PlatformSetting` key `require_email_verification` → `signup_verification_enabled` (seed was writing a dead row).
 - Stale Turbopack dev-route cache: nested routes intermittently 404'd (`NEXT_HTTP_ERROR_FALLBACK;404` falling through to the public catch-all `(public)/[...formPath]`). Resolved with `rm -rf .next/dev` + full restart. Dev server must be launched detached: `setsid nohup npm run dev > /tmp/opencode/dev.log 2>&1 < /dev/null & disown` (startup exceeds the 120s shell timeout).
+
+---
+
+## 41. Addendum (2026-09-02) — Profile Customize: error fixes + 3-column builder upgrade
+
+### 41.1 Bug fixes
+- **`Edit: {title}` interpolation** — 4 call sites in `profile-customize/page.tsx` now pass `{ title }` to `tc("editLabel", ...)` (was manual `"Edit: " + section.title`).
+- **Missing i18n keys** — `dashboard.instructor.sectionLabels`/`sectionDescriptions` grew from 9 → 18 entries in `messages/en/common.json` + `messages/ar/common.json`; added `coursesDragHint` and ~44 new editor keys. Verified: both files parse (no duplicate keys) and all 107 `t()`/`tc()` keys used by the page resolve in both locales.
+- **Signed-URL 403 (`GET /api/storage/signed`)** — `authorizeKey` (src/app/api/storage/signed/route.ts) previously fell through unrecognized keys to the admin-only branch. Fix: `profiles/<userId>/banner|logo` and `avatars/<userId>-<ts>.<ext>` namespaces are now intentionally public (used on the public instructor directory, course/diploma pages, `/u/[username]`, and public profiles). All other namespaces retain prior gates: certificates/logos → any authenticated user; support-attachments, resources, etc. → admin only. LIVE matrix: profiles/avatars → 404-not-403; support-attachments w/o session → 403 (unchanged).
+
+### 41.2 Builder upgrade (profile-customize → 3-column editor)
+- **Layout** — Left: Blocks & Sections (drag-order, visibility toggle, delete, add-select with CONTENT_TYPES/CUSTOM_TYPES optgroups, 12-section cap). Center: selected-section Editor + Live Preview (pointer-events-none mirror via `ProfileRenderer`) + Profile Content card (bio/experience/domains/social, `saveProfileInfo`). Right: Properties (primary/secondary/accent/background/text color pickers, font selector, banner style + image upload, logo upload, navbar manager, Save).
+- **Section editors** — `HeroEditor` (headline/tagline/CTA target/label/url/background/layout + banner upload), `ListEditor` (testimonials/faq/why_learn/workshops/experience/education/skills/featured), CTA editor (heading/text/label/url), plain-text editor, media editor (URL + caption), `CustomHtmlEditor` (blank/badges/contact/feature-grid templates + height + refresh preview with sandbox), `CoursesEditor` (drag-reorder persisting via `saveCourseOrder`).
+- **Theme (5 colors)** — `profileThemeSchema` requires `primaryColor`, `secondaryColor`, `accentColor`, `backgroundColor`, `textColor`, `fontFamily`, `bannerStyle` (+ nullable `bannerImageUrl`/`logoUrl`). Renderer maps these onto CSS custom properties at runtime (`--pc-primary`, `--pc-secondary`, `--pc-accent`, `--pc-bg`, `--pc-text`) — every fixed design token in `profile-renderer.tsx` replaced with `color-mix(in_srgb, var(--pc-*), …)` arbitrary values. Legacy backend rows merge with `DEFAULT_PROFILE_THEME` on read → zero migration needed.
+- **Internal navbar** — New `profileNavbarSchema`: `{ enabled: boolean, items: {id,label,sectionId}[≤8] }`; `saveProfileLayoutSchema.superRefine` rejects nav items pointing to non-existent section ids. Renderer emits a sticky top bar linking to `#section-{id}` anchors (sections are wrapped in `scroll-mt-20`), falling back to the first 6 visible sections when the navbar has no items.
+- **18 section types** — hero, stats, badges, bio, testimonials, faq, why_learn, custom_html, courses, workshops, experience, education, skills, featured, cta, custom_text, custom_media, social. Validator cap stays 12 sections/save.
+- **Sanitization (save-time, server action)** — `stripHtml` on all free-text, `sanitizeCtaUrl` (http(s)/mailto/tel only; `javascript:`/`data:` → `#`) on links, skill level clamped to a 0–100 int, custom_media URL stripped of `< > " '` and restricted to `/api/storage/signed` or absolute http(s). Custom HTML/CSS still passed through `sanitizeCustomHtml`/`sanitizeCss` (Prompt 9 sandbox boundary preserved).
+
+### 41.3 Backward compatibility
+- Old `themeConfig` stores only some theme fields → `parseLayoutConfig` + the public `/instructors/[id]` cast merge `DEFAULT_PROFILE_THEME`/`DEFAULT_NAVBAR`; old sections types unchanged. No migration.
+- `saveProfileLayout(sections, theme, navbar)` — only caller is the dashboard page.
+
+### 41.4 Verification (2026-09-02)
+- `npx tsc --noEmit -p tsconfig.json --skipLibCheck` exit 0.
+- i18n audit: 107 distinct keys used by the page; 0 missing in en, 0 missing in ar; no duplicate JSON keys.
+- Signed-URL matrix live on :3000: profiles/ → 404 (not 403), avatars/ → 404 (not 403), support-attachments/ (admin-only) w/o session → 403.
