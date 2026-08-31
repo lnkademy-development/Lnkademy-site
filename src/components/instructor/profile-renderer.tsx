@@ -858,11 +858,40 @@ function CustomTextSection({ data }: { data: { text: string } }) {
   );
 }
 
+function extractYouTubeId(url: string): string | null {
+  if (!url) return null;
+  const patterns = [
+    /(?:youtube\.com\/watch\?.*v=)([a-zA-Z0-9_-]{11})/,
+    /(?:youtu\.be\/)([a-zA-Z0-9_-]{11})/,
+    /(?:youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})/,
+    /(?:youtube\.com\/v\/)([a-zA-Z0-9_-]{11})/,
+    /(?:youtube\.com\/shorts\/)([a-zA-Z0-9_-]{11})/,
+  ];
+  for (const pattern of patterns) {
+    const match = url.match(pattern);
+    if (match) return match[1];
+  }
+  return null;
+}
+
 function CustomMediaSection({ data }: { data: { mediaUrl: string; caption?: string } }) {
   const url = data.mediaUrl?.trim();
   if (!url) return null;
-  const isVideo = /\.(mp4|webm|mov|m4v|ogv)(\?|$)/i.test(url);
-  const media = isVideo ? (
+  const youtubeId = extractYouTubeId(url);
+  const isVideoFile = /\.(mp4|webm|mov|m4v|ogv)(\?|$)/i.test(url);
+  const media = youtubeId ? (
+    <div className="relative w-full aspect-video rounded-lg overflow-hidden bg-black/5">
+      <iframe
+        src={`https://www.youtube-nocookie.com/embed/${youtubeId}`}
+        title={data.caption ?? "Video"}
+        className="absolute inset-0 w-full h-full"
+        frameBorder="0"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+        allowFullScreen
+        loading="lazy"
+      />
+    </div>
+  ) : isVideoFile ? (
     <video src={url} controls className="w-full rounded-lg max-h-[480px] object-contain bg-black/5" />
   ) : (
     <img src={url} alt={data.caption ?? ""} className="w-full rounded-lg max-h-[480px] object-contain" />

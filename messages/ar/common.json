@@ -1244,7 +1244,7 @@
       "customTextHint": "نص عادي فقط، الروابط غير قابلة للنقر هنا.",
       "customMediaUrl": "رابط الوسائط",
       "customMediaCaption": "التسمية التوضيحية (اختياري)",
-      "customMediaHint": "استخدم رابط http(s) أو رابط تخزين LNKADEMY لصورة أو فيديو.",
+      "customMediaHint": "الصق رابط صورة http(s) (مثل .png/.jpg)، أو رابط فيديو مباشر (.mp4/.webm)، أو رابط يوتيوب (مثل youtube.com/watch?v=… أو youtu.be/…)، أو رابط تخزين LNKADEMY.",
       "noItemsYet": "لا توجد عناصر بعد — أضف أول عنصر.",
       "addItem": "إضافة عنصر",
       "save": "حفظ",

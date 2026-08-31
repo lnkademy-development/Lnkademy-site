@@ -1246,7 +1246,7 @@
       "customTextHint": "Plain text only. Links are not clickable here.",
       "customMediaUrl": "Media URL",
       "customMediaCaption": "Caption (optional)",
-      "customMediaHint": "Use an http(s) link or a LNKADEMY storage URL to an image or video.",
+      "customMediaHint": "Paste an http(s) image link (e.g. .png/.jpg), a direct video link (.mp4/.webm), a YouTube link (e.g. youtube.com/watch?v=… or youtu.be/…), or a LNKADEMY storage URL.",
       "noItemsYet": "No items yet — add your first one.",
       "addItem": "Add item",
       "save": "Save",
