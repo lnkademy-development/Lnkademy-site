@@ -2,7 +2,33 @@
 
 ---
 
-## 2026-09-02 (Profile Customize — error fixes + builder upgrade)
+## 2026-09-02 (Instructor Dashboard — Decimal serialization fix + collapsible/ranked UI)
+
+### Phase
+Fixed the recurring Next.js RSC runtime warning on `/dashboard/instructor` ("Only plain objects can be passed to Client Components from Server Components. Decimal objects are not supported.") by serializing Prisma `Decimal` values at the correct server boundary using the project's existing `serializeDecimal` util, then improved the dashboard UI: Manage Courses is now a collapsible section, Course Performance is deterministically ranked BEST→WORST, with general spacing/hierarchy/hierarchy polish. No database/schema changes, no business-logic changes, financial values preserved.
+
+### Key Changes
+
+**Serialization fix (mandatory):**
+- Root cause: `getInstructorEarnings()` returned `ledgerEntries: (...) => ({ ...e, amount: Number(e.amount) })` — spreading the **entire** `WalletLedgerEntry`, so `balanceAfter: Decimal` (and reference fields) crossed the server→client Flight boundary and triggered the RSC warning.
+- Fix: In `src/actions/instructor.ts`, `getInstructorEarnings` now shapes `ledgerEntries` to only `{ id, amount: Number, type, description, createdAt }` and `payoutRequests` to only `{ id, amount: Number, status, paymentMethod, createdAt }` (already `Number`-converted), and passes them through `serializeDecimal` (existing helper in `src/lib/utils.ts`) — zero Decimal leakage, and only the fields the UI needs are exposed (also satisfies the security requirement of not over-exposing financial fields).
+- Hardened `getInstructorAnalytics()` and `getInstructorDashboardSummary()` returns with `serializeDecimal` too (idempotent safe; `Date` values pass through unchanged) so no Decimal from any affected action reaches the client.
+- Removed the now-redundant client-side `price`/`totalEarnings` re-conversion in the dashboard page (left a clean direct call).
+- Preserved: `wallet.balance`, `availableForPayout`, `totalEarnings`/`netEarnings`/`grossEarnings`/`commissionTotal`, optimistic pending/approved/completed payout amounts are all still `Number`; the underlying aggregation/calculation logic was NOT touched.
+
+**Dashboard UI (instructor/page.tsx):**
+- **Manage Courses** → collapsible card: collapsed by default, header is a toggle button with icon + course-count badge + chevron (`aria-expanded`); `View All Courses` link stays visible; all existing per-course actions (Manage, Advertise, Create New, status/students/rating/revenue) preserved in the expanded state.
+- **Course Performance** → collapsible (open by default) and now sorted BEST→WORST by a deterministic `rankPerformance` comparator over real data: `liveEnrollmentCount` desc → `averageRating` desc → `reviewCount` desc → `title` asc (final tiebreak). Uses only existing metrics (enrollment as primary demand signal, mirroring the recommendation engine's popularity weighting); renders rank position badges (1..5).
+- Also made Course Performance (`performanceOpen`) and cleaned the section card structure for consistent `rounded-2xl` headers/spacing.
+
+### Verification
+- `npx tsc --noEmit -p tsconfig.json --skipLibCheck` exit 0.
+- Fresh dev-log load of `/dashboard/instructor` + `/dashboard/instructor/earnings`: both HTTP 200, **0** "Decimal objects are not supported" warnings, 0 errors. Prior log confirmed the old `balanceAfter: Decimal` leakage (now gone).
+- Both consumers of `getInstructorEarnings` (dashboard + earnings) verified working with the new return shape.
+
+---
+
+## 2026-08-30 (Instructor Feature Flags — full enforcement + two fixes)
 
 ### Phase
 Fixed the three reported `profile-customize` errors (i18n `Edit: {title}` interpolation, missing `sectionLabels.badges`/`coursesDragHint` keys, and the 403 on `GET /api/storage/signed` for profile logo/banner images), then upgraded the page into a 3-column drag-and-drop profile builder: live preview, 5-color theme (primary/secondary/accent/background/text) + font/banner/logo pickers, internal sticky navbar, 18 section types with per-type data editors, and course drag-reorder — with sanitization, validations, and backward compatibility preserved (old `themeConfig` rows merge with defaults).

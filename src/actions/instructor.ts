@@ -39,6 +39,7 @@ import {
   computeHubTrack,
   getOrCreateHubPolicy,
 } from "@/lib/services/instructor-hub";
+import { serializeDecimal } from "@/lib/utils";
 
 // ─── Session Helpers ───────────────────────────────────
 
@@ -409,13 +410,13 @@ export async function getInstructorAnalytics() {
     };
   });
 
-  return {
+  return serializeDecimal({
     courses: courseAnalytics,
     recentEnrollments,
     totalEarnings: Number(totalEarnings._sum.amount ?? 0),
     totalStudents: enrollmentCounts.reduce((sum, e) => sum + e._count, 0),
     totalCourses: courses.length,
-  };
+  });
 }
 
 // ─── Instructor: Get Earnings ──────────────────────────
@@ -475,6 +476,29 @@ export async function getInstructorEarnings() {
     .filter((pr) => pr.status === "COMPLETED")
     .reduce((sum, pr) => sum + Number(pr.amount), 0);
 
+  // Expose only the fields the dashboard UI needs, and serialize every value
+  // so Prisma Decimal objects (amount, balanceAfter, …) become plain numbers
+  // before crossing the server→client boundary (Next.js Flight/RSC).
+  const clientLedgerEntries = serializeDecimal(
+    ledgerEntries.map((e) => ({
+      id: e.id,
+      amount: Number(e.amount),
+      type: e.type,
+      description: e.description,
+      createdAt: e.createdAt,
+    })),
+  );
+
+  const clientPayoutRequests = serializeDecimal(
+    payoutRequests.map((pr) => ({
+      id: pr.id,
+      amount: Number(pr.amount),
+      status: pr.status,
+      paymentMethod: pr.paymentMethod,
+      createdAt: pr.createdAt,
+    })),
+  );
+
   return {
     balance: Number(wallet.balance),
     netEarnings: totalEarnings,
@@ -486,8 +510,8 @@ export async function getInstructorEarnings() {
     pendingPayoutAmount,
     approvedPayoutAmount,
     completedPayoutAmount,
-    ledgerEntries: ledgerEntries.map((e) => ({ ...e, amount: Number(e.amount) })),
-    payoutRequests: payoutRequests.map((pr) => ({ ...pr, amount: Number(pr.amount) })),
+    ledgerEntries: clientLedgerEntries,
+    payoutRequests: clientPayoutRequests,
   };
 }
 
@@ -729,14 +753,14 @@ export async function getInstructorDashboardSummary() {
     }),
   ]);
 
-  return {
+  return serializeDecimal({
     totalCourses: courses.length,
     publishedCourses: courses.filter((c) => c.status === "PUBLISHED").length,
     totalEnrollments,
     pendingSubmissions,
     recentEnrollments,
     walletBalance: Number(wallet?.balance ?? 0),
-  };
+  });
 }
 
 export interface CourseWithPendingSubmissions {

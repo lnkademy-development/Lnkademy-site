@@ -1,5 +1,18 @@
 # LNKADEMY — TODO.md
-**Last updated:** 2026-08-30 (Instructor Feature Flags full enforcement — see section below)
+**Last updated:** 2026-09-02 (Instructor Dashboard — Decimal serialization fix + collapsible/ranked UI — see section below)
+
+---
+
+## Instructor Dashboard — Decimal serialization fix + collapsible/ranked UI (2026-09-02) — COMPLETE
+
+- [x] **Root cause of RSC warning** — `getInstructorEarnings()` (src/actions/instructor.ts) leaked the whole `WalletLedgerEntry` via `{ ...e, amount: Number(e.amount) }`, so `balanceAfter: Decimal` (+ reference fields) crossed the server→client Flight boundary, producing repeated "Only plain objects can be passed to Client Components… Decimal objects are not supported."
+- [x] **Fix at the correct boundary** — `getInstructorEarnings` now shapes `ledgerEntries` to `{ id, amount:Number, type, description, createdAt }` and `payoutRequests` to `{ id, amount:Number, status, paymentMethod, createdAt }`, passing them through the existing `serializeDecimal` util (`src/lib/utils.ts`). Also hardened `getInstructorAnalytics()` + `getInstructorDashboardSummary()` returns with `serializeDecimal` (idempotent; Dates pass through). Result: 0 Decimal leakage, only UI-needed fields exposed (satisfies security requirement).
+- [x] **Client cleanup** — removed the redundant `price`/`totalEarnings` re-conversion in `/dashboard/instructor` page (server already returns plain numbers).
+- [x] **Financial safety** — no changes to wallet/earnings/ledger calculations, DB schema, or migrations; all monetary values still `Number`-converted identically to before.
+- [x] **Manage Courses collapsible** — collapsed by default; header toggle (icon + count badge + chevron, `aria-expanded`); `View All Courses` stays visible; all actions (Manage, Advertise, Create New, status/students/rating/revenue) preserved in expanded state.
+- [x] **Course Performance ranked BEST→WORST** — deterministic comparator over real data: `liveEnrollmentCount` desc → `averageRating` desc → `reviewCount` desc → `title` asc tiebreak; renders rank badges (1..5).
+- [x] **General UX** — consistent collapsible card structure, `rounded-2xl` header rows, chevron affordances, preserved responsive grid.
+- [x] **Verified** — `tsc --noEmit` 0; fresh dev-log loads of `/dashboard/instructor` + `/dashboard/instructor/earnings` both 200 with **0** "Decimal objects are not supported" and 0 errors; both `getInstructorEarnings` consumers work.
 
 ---
 

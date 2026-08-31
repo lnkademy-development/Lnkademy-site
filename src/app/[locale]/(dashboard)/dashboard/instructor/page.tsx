@@ -18,6 +18,8 @@ import {
   CheckCircle2,
   Megaphone,
   Share2,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { getInstructorDashboardSummary, getInstructorAnalytics, getInstructorEarnings, getMyBadgeStanding, getMyCoursesWithPendingSubmissions, type MyBadgeStanding, type CourseWithPendingSubmissions } from "@/actions/instructor";
 import { formatPrice } from "@/lib/format";
@@ -83,24 +85,15 @@ export default function InstructorDashboardPage() {
   const [earnings, setEarnings] = useState<EarningsData | null>(null);
   const [badgeStanding, setBadgeStanding] = useState<MyBadgeStanding | null>(null);
   const [pendingCourses, setPendingCourses] = useState<CourseWithPendingSubmissions[]>([]);
+  const [coursesOpen, setCoursesOpen] = useState(false);
+  const [performanceOpen, setPerformanceOpen] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     Promise.all([
       getInstructorDashboardSummary().catch(() => null),
-      getInstructorAnalytics()
-        .then((raw) => {
-          const d = raw as Record<string, unknown>;
-          d.totalEarnings = Number(d.totalEarnings);
-          if (d.courses) {
-            (d.courses as Record<string, unknown>[]).forEach((c) => {
-              c.price = c.price != null ? Number(c.price) : null;
-            });
-          }
-          return d as unknown as AnalyticsData;
-        })
-        .catch(() => null),
+      getInstructorAnalytics().catch(() => null),
       getInstructorEarnings().catch(() => null),
       getMyBadgeStanding().catch(() => null),
       getMyCoursesWithPendingSubmissions().catch(() => []),
@@ -143,6 +136,22 @@ export default function InstructorDashboardPage() {
   const published = analytics?.courses.filter((c) => c.status === "PUBLISHED") ?? [];
   const allCourses = analytics?.courses ?? [];
   const pendingPayouts = earnings?.payoutRequests.filter((pr) => pr.status === "PENDING_APPROVAL").length ?? 0;
+
+  // Deterministic performance ranking: BEST → WORST.
+  // Ranks published courses by real metrics using existing data. Primary signal
+  // is live enrollment (student demand, as in the recommendation engine's
+  // popularity signal), then average rating, then review count as secondary
+  // signals, with a final title tiebreak so the ordering is fully deterministic.
+  const rankPerformance = (a: CourseAnalytics, b: CourseAnalytics): number => {
+    const diffStudents = (b.liveEnrollmentCount ?? 0) - (a.liveEnrollmentCount ?? 0);
+    if (diffStudents !== 0) return diffStudents;
+    const diffRating = (b.averageRating ?? 0) - (a.averageRating ?? 0);
+    if (diffRating !== 0) return diffRating;
+    const diffReviews = (b.reviewCount ?? 0) - (a.reviewCount ?? 0);
+    if (diffReviews !== 0) return diffReviews;
+    return a.title.localeCompare(b.title);
+  };
+  const bestPerforming = [...published].sort(rankPerformance);
 
   const statusStyle = (status: string) => {
     switch (status) {
@@ -237,17 +246,34 @@ export default function InstructorDashboardPage() {
       </div>
 
       {/* ─── Manage Courses (per-course control center) ── */}
-      <div className="bg-surface border border-border rounded-2xl p-6">
-        <div className="flex items-center justify-between mb-5">
-          <h2 className="text-lg font-bold text-text flex items-center gap-2">
-            <BookOpen className="w-5 h-5 text-primary" />
+      <div className="bg-surface border border-border rounded-2xl">
+        <div className="flex items-center justify-between gap-3 p-6 pb-4">
+          <button
+            type="button"
+            onClick={() => setCoursesOpen((v) => !v)}
+            className="flex items-center gap-2 text-lg font-bold text-text hover:text-primary transition-colors text-left"
+            aria-expanded={coursesOpen}
+          >
+            <BookOpen className="w-5 h-5 text-primary shrink-0" />
             {t("manageCourses")}
-          </h2>
-          <Link href="/dashboard/instructor/courses" className="text-sm text-primary hover:underline flex items-center gap-1">
+            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-surface-muted text-text-muted">
+              {allCourses.length}
+            </span>
+            {coursesOpen ? (
+              <ChevronUp className="w-4 h-4 text-text-muted" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-text-muted" />
+            )}
+          </button>
+          <Link
+            href="/dashboard/instructor/courses"
+            className="text-sm text-primary hover:underline flex items-center gap-1 shrink-0"
+          >
             {t("viewAllCourses")} <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
-        {allCourses.length === 0 ? (
+        {coursesOpen && (
+        <div className="px-6 pb-6"> {allCourses.length === 0 ? (
           <div className="text-center py-8">
             <BookOpen className="w-12 h-12 text-text-muted mx-auto mb-3" />
             <p className="text-sm text-text-muted">{t("noCoursesCreate")}</p>
@@ -307,6 +333,8 @@ export default function InstructorDashboardPage() {
               </div>
             ))}
           </div>
+        )}
+        </div>
         )}
       </div>
 
@@ -447,23 +475,41 @@ export default function InstructorDashboardPage() {
             <EarningsChart entries={earnings?.ledgerEntries?.filter((e) => e.type === "INSTRUCTOR_EARNING") ?? []} />
           </div>
 
-          {/* Course Performance */}
-          <div className="bg-surface border border-border rounded-2xl p-6">
-            <div className="flex items-center justify-between mb-5">
-              <h2 className="text-lg font-bold text-text">{t("coursePerformance")}</h2>
-              <Link href="/dashboard/instructor/analytics" className="text-sm text-primary hover:underline flex items-center gap-1">
+          {/* Course Performance — ranked BEST → WORST */}
+          <div className="bg-surface border border-border rounded-2xl">
+            <div className="flex items-center justify-between gap-3 p-6 pb-4">
+              <button
+                type="button"
+                onClick={() => setPerformanceOpen((v) => !v)}
+                className="flex items-center gap-2 text-lg font-bold text-text hover:text-primary transition-colors text-left"
+                aria-expanded={performanceOpen}
+              >
+                <BarChart3 className="w-5 h-5 text-primary shrink-0" />
+                {t("coursePerformance")}
+                {performanceOpen ? (
+                  <ChevronUp className="w-4 h-4 text-text-muted" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-text-muted" />
+                )}
+              </button>
+              <Link href="/dashboard/instructor/analytics" className="text-sm text-primary hover:underline flex items-center gap-1 shrink-0">
                 {t("fullAnalytics")} <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             </div>
+            {performanceOpen && (
+            <div className="px-6 pb-6">
             {published.length === 0 ? (
               <div className="text-center py-8">
                 <BarChart3 className="w-12 h-12 text-text-muted mx-auto mb-3" />
                 <p className="text-sm text-text-muted">{t("noPublishedCourses")}</p>
               </div>
             ) : (
-              <div className="space-y-3">
-                {published.slice(0, 5).map((course) => (
-                  <div key={course.id} className="flex items-center gap-4 p-3 rounded-xl bg-surface-alt">
+              <ol className="space-y-3">
+                {bestPerforming.slice(0, 5).map((course, index) => (
+                  <li key={course.id} className="flex items-center gap-4 p-3 rounded-xl bg-surface-alt">
+                    <span className="w-6 h-6 shrink-0 flex items-center justify-center rounded-full bg-primary/10 text-primary text-xs font-bold">
+                      {index + 1}
+                    </span>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-semibold text-text truncate">{course.title}</p>
                       <div className="flex items-center gap-3 mt-1">
@@ -485,9 +531,11 @@ export default function InstructorDashboardPage() {
                         {course.price != null ? formatPrice(course.price) : "Free"}
                       </p>
                     </div>
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ol>
+            )}
+            </div>
             )}
           </div>
         </div>

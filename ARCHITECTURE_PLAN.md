@@ -1899,3 +1899,23 @@ Disabling only flips `FeatureFlag.enabled`; no related rows are deleted/cleared.
 - `npx tsc --noEmit -p tsconfig.json --skipLibCheck` exit 0.
 - i18n audit: 107 distinct keys used by the page; 0 missing in en, 0 missing in ar; no duplicate JSON keys.
 - Signed-URL matrix live on :3000: profiles/ → 404 (not 403), avatars/ → 404 (not 403), support-attachments/ (admin-only) w/o session → 403.
+
+---
+
+## 42. Addendum (2026-09-02) — Instructor Dashboard: Decimal serialization fix + collapsible/ranked UI
+
+### 42.1 Serialization fix (runtime RSC warning)
+- **Symptom:** repeated console warning on `/dashboard/instructor`: *"Only plain objects can be passed to Client Components from Server Components. Decimal objects are not supported."* (object dump showed `balanceAfter: Decimal`).
+- **Root cause:** `getInstructorEarnings()` built `ledgerEntries: ledgerEntries.map((e) => ({ ...e, amount: Number(e.amount) }))` — the spread carried the **entire** `WalletLedgerEntry`, so the `balanceAfter: Decimal` field (and reference/tenant fields) crossed the Next.js Flight server→client boundary.
+- **Fix (correct boundary, existing convention):** in `src/actions/instructor.ts`, `getInstructorEarnings` now projects ledger entries to exactly `{ id, amount: Number(e.amount), type, description, createdAt }` and payout requests to `{ id, amount: Number(pr.amount), status, paymentMethod, createdAt }`, then passes both through the project's existing `serializeDecimal` util (`src/lib/utils.ts`, recursively Number()-converts any Prisma `Decimal`; `Date` passes through untouched). Additionally wrapped the return objects of `getInstructorAnalytics()` and `getInstructorDashboardSummary()` in `serializeDecimal` for defense-in-depth. The client page's redundant `price`/`totalEarnings` re-conversion was removed (server already returns plain numbers).
+- **Preserved:** all financial calculations unchanged (wallet balance, withdrawable, net/gross/commission, payout buckets); all monetary values remain `Number`; no DB/schema/migration changes. Only the *fields exposed to the client* were reduced to what the dashboard UI actually reads (also satisfies the "do not over-expose sensitive financial fields" security requirement).
+
+### 42.2 Dashboard UI (src/app/[locale]/(dashboard)/dashboard/instructor/page.tsx)
+- **Manage Courses** → collapsible card, collapsed by default: header is a toggle `<button>` (icon + live course-count badge + chevron, `aria-expanded`), "View All Courses" link stays visible; all per-course actions (Manage → control center, Advertise, Create New empty-state CTA, status/students/rating/revenue) preserved in the expanded state. Reduces vertical clutter significantly.
+- **Course Performance** → collapsible (open by default) and now deterministically ranked BEST→WORST. Comparator `rankPerformance` uses only existing real metrics: primary `liveEnrollmentCount` desc (demand/popularity, mirroring the recommendation engine's popularity signal), then `averageRating` desc, then `reviewCount` desc, with `title` asc as the final deterministic tiebreak. Renders position badges (1..5) on the top-5 slice. No invented metric; no visual-only reordering.
+
+### 42.3 Verification (2026-09-02)
+- `npx tsc --noEmit -p tsconfig.json --skipLibCheck` exit 0.
+- Fresh dev-log loads of `/dashboard/instructor` and `/dashboard/instructor/earnings`: both HTTP 200, **0** "Decimal objects are not supported", 0 errors; prior log confirmed the old `balanceAfter: Decimal` leak and its absence after the fix.
+- Both consumers of `getInstructorEarnings` (dashboard + earnings pages) verified against the new return shape.
+- No DB/schema/migration changes; authorization (`requireInstructorSession`) untouched.
