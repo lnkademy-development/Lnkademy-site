@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
 import {
   HelpCircle,
   Loader2,
@@ -167,7 +167,7 @@ function HelpContentDisplay({
 
 export default function HelpPage() {
   const t = useTranslations();
-  const locale = t("locale") === "ar" ? "ar" : "en";
+  const locale = useLocale();
   const [roles, setRoles] = useState<HelpRoleKey[]>([]);
   const [defaultRole, setDefaultRole] = useState<HelpRoleKey>("student");
   const [activeRole, setActiveRole] = useState<HelpRoleKey>("student");

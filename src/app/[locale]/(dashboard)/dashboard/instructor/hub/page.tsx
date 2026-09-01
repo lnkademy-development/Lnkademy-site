@@ -5,19 +5,20 @@ import Link from "next/link";
 import {
   Compass,
   Loader2,
-  GraduationCap,
   BookOpen,
   Layers,
   CheckCircle2,
   AlertCircle,
   Puzzle,
   Library,
-  Lock,
   Clock,
   Eye,
   Sparkles,
+  Star,
+  MapPin,
 } from "lucide-react";
 import { getInstructorHubLanding } from "@/actions/learning-center";
+import { isRecordingPlacesEnabled } from "@/actions/recording-places";
 import { useTranslations } from "next-intl";
 
 interface HubLanding {
@@ -40,7 +41,9 @@ interface HubLanding {
     thumbnailUrl: string | null;
     track: string;
     status: string;
-    availability: "available" | "comingSoon" | "locked";
+    isCore: boolean;
+    sortOrder: number;
+    availability: "available" | "comingSoon";
     previewable: boolean;
     moduleCount: number;
     lessonCount: number;
@@ -56,12 +59,16 @@ export default function InstructorHubPage() {
   const [data, setData] = useState<HubLanding | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [recordingPlacesEnabled, setRecordingPlacesEnabled] = useState(false);
 
   useEffect(() => {
     getInstructorHubLanding()
       .then((d) => setData(d as HubLanding))
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
+    isRecordingPlacesEnabled()
+      .then(setRecordingPlacesEnabled)
+      .catch(() => {});
   }, []);
 
   if (loading) {
@@ -103,7 +110,6 @@ export default function InstructorHubPage() {
 
   const available = data.programs.filter((p) => p.availability === "available");
   const comingSoon = data.programs.filter((p) => p.availability === "comingSoon");
-  const locked = data.programs.filter((p) => p.availability === "locked");
 
   return (
     <div className="p-6 max-w-5xl mx-auto">
@@ -165,7 +171,7 @@ export default function InstructorHubPage() {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
-        {available.map((p) => {
+        {available.map((p, idx) => {
           const pct =
             p.requiredLessons === 0
               ? 0
@@ -177,9 +183,27 @@ export default function InstructorHubPage() {
               className="bg-surface border border-border rounded-lg p-6 hover:border-primary/50 hover:shadow-sm transition-all"
             >
               <div className="flex items-start gap-3 mb-3">
-                <GraduationCap className="w-8 h-8 text-primary shrink-0" />
-                <div>
-                  <h3 className="font-semibold text-text">{p.title}</h3>
+                <div className="flex flex-col items-center justify-center w-9 h-9 rounded-full bg-primary/10 text-primary font-bold shrink-0">
+                  <span className="text-sm leading-none">{idx + 1}</span>
+                  {p.completed && (
+                    <CheckCircle2 className="w-3 h-3 mt-0.5 text-green-600" />
+                  )}
+                </div>
+                <div className="flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="font-semibold text-text">{p.title}</h3>
+                    {p.isCore ? (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary">
+                        <Star className="w-3 h-3" />
+                        {t("tagCore")}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-accent/10 text-accent">
+                        <Sparkles className="w-3 h-3" />
+                        {t("tagAdditional")}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-sm text-text-muted line-clamp-2">{p.description}</p>
                 </div>
               </div>
@@ -226,7 +250,20 @@ export default function InstructorHubPage() {
                 <div className="flex items-start gap-3 mb-3">
                   <Clock className="w-8 h-8 text-text-muted shrink-0" />
                   <div>
-                    <h3 className="font-semibold text-text">{p.title}</h3>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-semibold text-text">{p.title}</h3>
+                      {p.isCore ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary">
+                          <Star className="w-3 h-3" />
+                          {t("tagCore")}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-accent/10 text-accent">
+                          <Sparkles className="w-3 h-3" />
+                          {t("tagAdditional")}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-sm text-text-muted line-clamp-2">{p.description}</p>
                   </div>
                 </div>
@@ -251,30 +288,7 @@ export default function InstructorHubPage() {
         </>
       )}
 
-      {locked.length > 0 && (
-        <>
-          <h2 className="text-lg font-semibold text-text mb-4">{t("lockedTitle")}</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
-            {locked.map((p) => (
-              <div
-                key={p.id}
-                className="bg-surface-muted border border-border rounded-lg p-6 opacity-80"
-              >
-                <div className="flex items-start gap-3 mb-2">
-                  <Lock className="w-6 h-6 text-text-muted shrink-0" />
-                  <div>
-                    <h3 className="font-semibold text-text">{p.title}</h3>
-                    <p className="text-sm text-text-muted line-clamp-2">{p.description}</p>
-                  </div>
-                </div>
-                <p className="text-xs text-text-muted">{t("lockedHint")}</p>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         <Link
           href="/dashboard/instructor/hub/services"
           className="bg-surface-muted rounded-lg p-6 hover:bg-surface border border-transparent hover:border-hot/40 transition-colors group"
@@ -295,6 +309,18 @@ export default function InstructorHubPage() {
           </h3>
           <p className="text-sm text-text-muted">{t("resourceLibraryDesc")}</p>
         </Link>
+        {recordingPlacesEnabled && (
+          <Link
+            href="/dashboard/instructor/hub/nearby-places"
+            className="bg-surface-muted rounded-lg p-6 hover:bg-surface border border-transparent hover:border-warning/40 transition-colors group"
+          >
+            <MapPin className="w-6 h-6 text-warning mb-2" />
+            <h3 className="font-semibold text-text mb-1 group-hover:text-warning transition-colors">
+              {t("nearbyPlacesTitle")}
+            </h3>
+            <p className="text-sm text-text-muted">{t("nearbyPlacesDesc")}</p>
+          </Link>
+        )}
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import type { HubProgressState, InstructorHubTrack, LearningLesson } from "@prisma/client";
+import { db } from "@/lib/db";
 
 export const BEGINNER_PROGRAM_SLUG = "instructor-success-basics";
 
@@ -22,12 +23,26 @@ export interface HubLessonProgressView {
 export interface HubProgramShape {
   slug: string;
   track: InstructorHubTrack;
+  isCore?: boolean;
   modules: {
     title: string;
     isExemptSkippable: boolean;
     lessons: Pick<LearningLesson, "id" | "title" | "type" | "isRequired">[];
   }[];
 }
+
+export type HubAvailability = "available" | "comingSoon";
+
+/**
+ * Hub programs are now ALWAYS open to every instructor. There is no "locked"
+ * state — a program is either available (PUBLISHED) or coming soon
+ * (DRAFT / ARCHIVED, i.e. disabled by an admin).
+ */
+export function programAvailability(status: LearningProgramStatusLike): HubAvailability {
+  return status === "PUBLISHED" ? "available" : "comingSoon";
+}
+
+type LearningProgramStatusLike = "DRAFT" | "PUBLISHED" | "ARCHIVED";
 
 /** True when this user's track exempts them from a module's lessons. */
 export function isExemptSkippedForUser(
@@ -107,4 +122,63 @@ export function summarizeProgramCompletion(
     skippedLessons,
     completed: requiredLessons > 0 && requiredLessons === completedLessons + skippedLessons,
   };
+}
+
+/**
+ * Count, per instructor, how many ADDITIONAL (non-core) hub programs they have
+ * fully completed. Completing additional programs earns a bonus that boosts an
+ * instructor's standing/visibility (in addition to the core roadmap).
+ */
+export async function getAdditionalProgramBonusMap(
+  instructorIds: string[],
+): Promise<Map<string, number>> {
+  const map = new Map<string, number>(instructorIds.map((id) => [id, 0]));
+  if (instructorIds.length === 0) return map;
+
+  const [programs, progressRows] = await Promise.all([
+    db.learningProgram.findMany({
+      where: { status: "PUBLISHED", isCore: false },
+      select: {
+        id: true,
+        modules: {
+          select: { lessons: { where: { isRequired: true }, select: { id: true } } },
+        },
+      },
+    }),
+    db.instructorHubProgress.findMany({
+      where: { userId: { in: instructorIds }, state: { in: ["COMPLETED", "SKIPPED"] } },
+      select: { userId: true, lessonId: true },
+    }),
+  ]);
+
+  const requiredByProgram = new Map<string, Set<string>>();
+  for (const p of programs) {
+    requiredByProgram.set(
+      p.id,
+      new Set(p.modules.flatMap((m) => m.lessons.map((l) => l.id))),
+    );
+  }
+
+  const doneByUser = new Map<string, Set<string>>();
+  for (const r of progressRows) {
+    if (!doneByUser.has(r.userId)) doneByUser.set(r.userId, new Set());
+    doneByUser.get(r.userId)!.add(r.lessonId);
+  }
+
+  for (const [programId, required] of requiredByProgram) {
+    if (required.size === 0) continue;
+    for (const instructorId of instructorIds) {
+      const done = doneByUser.get(instructorId) ?? new Set();
+      let complete = true;
+      for (const lessonId of required) {
+        if (!done.has(lessonId)) {
+          complete = false;
+          break;
+        }
+      }
+      if (complete) map.set(instructorId, (map.get(instructorId) ?? 0) + 1);
+    }
+  }
+
+  return map;
 }

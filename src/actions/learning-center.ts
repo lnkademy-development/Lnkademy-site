@@ -9,6 +9,7 @@ import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { getNumberSetting } from "@/lib/services/settings";
 import {
   computeUnlockedTracks,
+  programAvailability,
   summarizeProgramCompletion,
   isExemptSkippedForUser,
   isLessonDone,
@@ -104,7 +105,7 @@ async function syncExemptSkips(
   }
 }
 
-/** A lesson may only be acted on when the instructor's track unlocks its program. */
+/** A lesson may only be acted on when its program is published (or admin preview). */
 async function requireLessonAccess(
   lessonId: string,
   userTrack: InstructorHubTrack,
@@ -129,40 +130,11 @@ async function requireLessonAccess(
     throw new Error("FORBIDDEN: This lesson is exempted for your track");
   }
 
-  const progressMap = await getProgressMap(userId, lesson.module.program.id);
-  const program = await db.learningProgram.findUnique({
-    where: { id: lesson.module.program.id },
-    select: {
-      slug: true,
-      track: true,
-      status: true,
-      modules: {
-        select: {
-          title: true,
-          isExemptSkippable: true,
-          lessons: { select: { id: true, title: true, type: true, isRequired: true } },
-        },
-      },
-    },
-  });
-  if (!program) throw new Error("NOT_FOUND: Program not found");
-
-  const shape: HubProgramShape = {
-    slug: program.slug,
-    track: program.track,
-    modules: program.modules,
-  };
-  const completion = summarizeProgramCompletion(shape, userTrack, progressMap);
-  const unlocked = computeUnlockedTracks(userTrack, { [shape.slug]: completion.completed }).includes(
-    shape.track,
-  );
-
   const adminPreview =
-    program.status !== "PUBLISHED" &&
+    lesson.module.program.status !== "PUBLISHED" &&
     (await canViewUnpublished(userId));
 
-  if (!unlocked && !adminPreview) throw new Error("FORBIDDEN: Program is not unlocked for you");
-  if (program.status !== "PUBLISHED" && !adminPreview) {
+  if (lesson.module.program.status !== "PUBLISHED" && !adminPreview) {
     throw new Error("FORBIDDEN: Program is not published yet");
   }
 
@@ -201,6 +173,7 @@ export async function getInstructorHubLanding() {
     db.instructorHubPolicy.findUnique({ where: { id: "singleton" } }),
     db.learningProgram.findMany({
       orderBy: { sortOrder: "asc" },
+      where: { track: { not: "EXEMPT" } },
       select: {
         id: true,
         slug: true,
@@ -209,6 +182,8 @@ export async function getInstructorHubLanding() {
         thumbnailUrl: true,
         track: true,
         status: true,
+        isCore: true,
+        sortOrder: true,
         modules: {
           orderBy: { sortOrder: "asc" },
           select: {
@@ -239,6 +214,7 @@ export async function getInstructorHubLanding() {
     const shape: HubProgramShape = {
       slug: p.slug,
       track: p.track,
+      isCore: p.isCore,
       modules: p.modules,
     };
     summaries[p.slug] = summarizeProgramCompletion(shape, profile.hubTrack, progressMap);
@@ -247,19 +223,11 @@ export async function getInstructorHubLanding() {
 
   const unlockedTracks = computeUnlockedTracks(profile.hubTrack, completionBySlug);
   const isUnlocked = (track: string) => (unlockedTracks as string[]).includes(track);
-
-  // Base rank determines what is shown vs omitted vs teased as the next step.
-  const baseRank: Record<string, number> = { BEGINNER: 0, ADVANCED: 1, EXEMPT: 2 };
-  const userRank = baseRank[profile.hubTrack];
+  void isUnlocked;
 
   const programViews = programs.map((p) => {
     const s = summaries[p.slug];
-    let availability: "available" | "comingSoon" | "locked" = "locked";
-    if (isUnlocked(p.track)) {
-      availability = p.status === "PUBLISHED" ? "available" : "comingSoon";
-    } else if (p.track === "ADVANCED" && profile.hubTrack === "BEGINNER") {
-      availability = "locked";
-    }
+    const availability = programAvailability(p.status);
     const previewable = isAdmin && availability === "comingSoon";
     return {
       id: p.id,
@@ -269,6 +237,8 @@ export async function getInstructorHubLanding() {
       thumbnailUrl: p.thumbnailUrl,
       track: p.track,
       status: p.status,
+      isCore: p.isCore,
+      sortOrder: p.sortOrder,
       availability,
       previewable,
       moduleCount: p.modules.length,
@@ -310,6 +280,7 @@ export async function getLearningProgram(slug: string) {
       thumbnailUrl: true,
       track: true,
       status: true,
+      isCore: true,
       modules: {
         orderBy: { sortOrder: "asc" },
         select: {
@@ -340,16 +311,12 @@ export async function getLearningProgram(slug: string) {
   const shape: HubProgramShape = {
     slug: program.slug,
     track: program.track,
+    isCore: program.isCore,
     modules: program.modules,
   };
   const summary = summarizeProgramCompletion(shape, track, progressMap);
-  const unlockedTracks = computeUnlockedTracks(track, { [program.slug]: summary.completed });
-  const unlocked = (unlockedTracks as string[]).includes(program.track);
   const isAdmin = can(user, "instructor.hub.manage");
 
-  if (!unlocked && !isAdmin) {
-    return { accessible: false as const, reason: "LOCKED" as const };
-  }
   if (program.status !== "PUBLISHED" && !isAdmin) {
     return { accessible: false as const, reason: "COMING_SOON" as const };
   }
@@ -407,6 +374,7 @@ export async function getLearningProgram(slug: string) {
       thumbnailUrl: program.thumbnailUrl,
       track: program.track,
       status: program.status,
+      isCore: program.isCore,
       moduleCount: program.modules.length,
       lessonCount: allLessons.length,
       completedLessons,
@@ -593,6 +561,7 @@ export async function getAdminHubPrograms() {
 
   return db.learningProgram.findMany({
     orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+    where: { track: { not: "EXEMPT" } },
     select: {
       id: true,
       slug: true,
@@ -600,6 +569,7 @@ export async function getAdminHubPrograms() {
       description: true,
       track: true,
       status: true,
+      isCore: true,
       sortOrder: true,
       updatedAt: true,
       _count: {
@@ -626,6 +596,7 @@ export async function createLearningProgram(input: LearningProgramUpsertInput) {
         description: parsed.description,
         track: parsed.track,
         status: parsed.status,
+        isCore: parsed.isCore,
         thumbnailUrl: normalizeUrl(parsed.thumbnailUrl),
         sortOrder: parsed.sortOrder,
       },
@@ -636,7 +607,7 @@ export async function createLearningProgram(input: LearningProgramUpsertInput) {
       action: "hub.program.create",
       targetType: "LearningProgram",
       targetId: program.id,
-      details: { slug: parsed.slug, title: parsed.title, track: parsed.track },
+      details: { slug: parsed.slug, title: parsed.title, track: parsed.track, isCore: parsed.isCore },
     });
 
     return program;
@@ -659,6 +630,7 @@ export async function updateLearningProgram(id: string, input: LearningProgramUp
       description: parsed.description,
       track: parsed.track,
       status: parsed.status,
+      isCore: parsed.isCore,
       thumbnailUrl: normalizeUrl(parsed.thumbnailUrl),
       sortOrder: parsed.sortOrder,
     },
@@ -723,6 +695,7 @@ export async function getLearningProgramForEdit(id: string) {
       thumbnailUrl: true,
       track: true,
       status: true,
+      isCore: true,
       sortOrder: true,
       modules: {
         orderBy: { sortOrder: "asc" },

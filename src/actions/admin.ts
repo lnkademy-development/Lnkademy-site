@@ -52,6 +52,8 @@ export async function getAdminDashboardStats() {
     pendingPromoPurchases,
     pendingInstructorApps,
     totalWalletBalance,
+    pendingServiceRequests,
+    pendingProviderApplications,
   ] = await Promise.all([
     db.user.count(),
     db.course.count(),
@@ -62,6 +64,10 @@ export async function getAdminDashboardStats() {
     db.promoCodePurchase.count({ where: { status: "PENDING_APPROVAL" } }),
     db.roleApplication.count({ where: { status: { in: ["APPLIED", "PENDING_REVIEW"] }, targetRole: "INSTRUCTOR" } }),
     db.wallet.aggregate({ _sum: { balance: true } }),
+    db.serviceRequest.count({
+      where: { status: { in: ["REQUESTED", "UNDER_REVIEW", "SENT_TO_PARTNER"] } },
+    }),
+    db.providerApplication.count({ where: { status: "PENDING" } }),
   ]);
 
   return {
@@ -74,6 +80,8 @@ export async function getAdminDashboardStats() {
     pendingPromoPurchases,
     pendingInstructorApps,
     totalWalletBalance: Number(totalWalletBalance._sum.balance ?? 0),
+    pendingServiceRequests,
+    pendingProviderApplications,
   };
 }
 

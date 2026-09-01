@@ -16,7 +16,8 @@ export type JourneyMilestoneKind =
   | "serviceRequested"
   | "serviceCompleted"
   | "reviewReceived"
-  | "studentCertified";
+  | "studentCertified"
+  | "hubAdditionalBonus";
 
 export interface JourneyMilestone {
   id: string;
@@ -32,6 +33,7 @@ export interface InstructorJourney {
   summary: {
     badges: number;
     programsCompleted: number;
+    hubAdditionalCompleted: number;
     coursesPublished: number;
     serviceRequests: number;
     reviewsReceived: number;
@@ -121,10 +123,12 @@ export async function getInstructorJourney(userId: string): Promise<InstructorJo
 
   // ── Hub program / lesson milestones ───────────────────
   const programCatalog = await db.learningProgram.findMany({
+    where: { track: { not: "EXEMPT" } },
     select: {
       id: true,
       slug: true,
       title: true,
+      isCore: true,
       modules: {
         where: { isExemptSkippable: false },
         select: {
@@ -171,6 +175,7 @@ export async function getInstructorJourney(userId: string): Promise<InstructorJo
   }
 
   const catalogById = new Map(programCatalog.map((p) => [p.id, p]));
+  const additionalCompleted = new Set<string>();
   for (const [programId, doneAt] of doneByProgram) {
     const required = programRequiredCount.get(programId) ?? 0;
     if (required <= 0) continue;
@@ -185,6 +190,19 @@ export async function getInstructorJourney(userId: string): Promise<InstructorJo
       href: `/dashboard/instructor/hub/learning/${program.slug}`,
     });
     completedByProgram.set(programId, 1);
+
+    // Finishing an ADDITIONAL (non-core) program earns a visibility/bonus nod.
+    if (!program.isCore) {
+      additionalCompleted.add(programId);
+      milestones.push({
+        id: `hubAdditional:${programId}`,
+        kind: "hubAdditionalBonus",
+        title: `Additional program bonus: ${program.title}`,
+        description: "Completing an additional program boosts your standing and visibility.",
+        date: iso(doneAt),
+        href: `/dashboard/instructor/hub/learning/${program.slug}`,
+      });
+    }
   }
 
   // ── Published courses ─────────────────────────────────
@@ -273,6 +291,7 @@ export async function getInstructorJourney(userId: string): Promise<InstructorJo
     summary: {
       badges: badgeAwards.length,
       programsCompleted: completedByProgram.size,
+      hubAdditionalCompleted: additionalCompleted.size,
       coursesPublished: courseRows.filter((c) => c.status === "PUBLISHED").length,
       serviceRequests: serviceRows.length,
       reviewsReceived: reviewRows.length,

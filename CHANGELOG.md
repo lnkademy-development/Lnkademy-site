@@ -2,6 +2,225 @@
 
 ---
 
+## 2026-09-01 (Instructor Hub architectural rework — always-open programs, core/additional roadmap, ML standing bonus)
+
+### Phase
+Third wave (this session): replaced the track-based "lock/unlock" content model with an **always-open** programs model — every instructor can access every published Hub program. Added a **core vs. additional** tag on programs (core = the required roadmap; additional = optional but rewarding) and a roadmap-style numbered ordering. Completing **additional** programs now grants a visibility/standing bonus. No more `Locked` category on the instructor Hub.
+
+### Key Changes
+
+**Schema (`prisma/schema.prisma`, applied via direct SQL on :5433 + `prisma generate` + `format`):**
+- `LearningProgram.isCore Boolean @default(true)` — marks a program as part of the core roadmap vs. an additional (optional) program. Existing programs default to core.
+
+**Unlock engine rewritten (`src/lib/services/learning-center.ts` + `src/actions/learning-center.ts`):**
+- New `programAvailability(status)` helper → `"available"` (PUBLISHED) or `"comingSoon"` (DRAFT/ARCHIVED). **No `locked` state.**
+- `getInstructorHubLanding`: every program resolves `availability` = available | comingSoon (coming soon = admin-disabled). Removed `TRACK_RANK`/`userRank` gating. `programs` now include `isCore` + `sortOrder`.
+- `getLearningProgram`: access granted to any instructor with a track; only non-published programs are gated to admin preview (returns `COMING_SOON`). Removed `LOCKED` result.
+- `requireLessonAccess`: only enforces the exempt-skip rule + PUBLISHED check (admin can preview unpublished). Removed the track-unlock check.
+
+**Roadmap + tags:**
+- Instructor Hub landing (`instructor/hub/page.tsx`): available programs shown as a **numbered roadmap** (step = sortOrder position) with `Core` / `Additional` tag badges (Star / Sparkles). **Removed the Locked section**; Coming Soon retained (now = admin-disabled program) with tags.
+
+**Bonus / weighting (completing additional programs → more "appearing"/visibility + more weight):**
+- `getAdditionalProgramBonusMap` (learning-center service): counts completed additional (`!isCore`) published programs per instructor.
+- `getInstructorStandingScoreMap` (`src/lib/services/badges.ts`): adds a bonus (0.05/program, cap 0.2) on top of badge-based standing, scaling the `standingWeight` influence in `src/lib/services/recommendation.ts` visibility.
+- `instructor-journey.ts`: added `hubAdditionalBonus` milestone + `summary.hubAdditionalCompleted`.
+
+**Admin panels (`admin/instructor-hub-programs/{page,new,[id]}`):**
+- Core / Additional tag selector on new + edit; tag badge on the list; `sortOrder` relabeled "Roadmap step" with hint; status labels updated to the always-open model.
+
+**Dashboard quick cards (`src/actions/hub-overview.ts`):**
+- `nextProgram` (dashboard card) now only considers **available + started** programs; disabled (coming-soon) programs get **no** dashboard card.
+
+**i18n (en/ar, balanced):** `instructorHub.tagCore/tagAdditional`; `instructorHubAdmin.fieldTag/fieldTagHint/tagCore/tagAdditional/fieldSortOrderHint` + updated `publishHint/lock/lockHint/status_*` texts to the always-open model.
+
+### Verification
+- `npx tsc --noEmit` exit 0. `CI=1 npx next build` GREEN (Compiled successfully, exit 0).
+- `messages/en|ar/common.json` parsed clean.
+
+---
+
+## 2026-09-01 (Instructor Hub rework — Group 2 message thread + Group 4 provider applications)
+
+### Phase
+Second wave (this session): a bidirectional admin↔instructor message thread on service requests (with a simplified Review → Send to provider → Done admin workflow), plus the full service-provider application flow: a new `ProviderApplication` model, a public logged-in apply page, and an admin review/approve page that auto-creates a MANUAL marketplace partner + offers.
+
+### Key Changes
+
+**Schema (`prisma/schema.prisma`, applied via direct SQL on :5433 + `prisma generate`):**
+- `ServiceRequestMessage` model + `ServiceRequestMessageSender` enum (`INSTRUCTOR`/`ADMIN`); `ServiceRequest.messages`, `User.serviceRequestMessages` relations. (Added this wave's earlier group.)
+- `ProviderApplication` model + `ProviderApplicationStatus` enum (`PENDING`/`APPROVED`/`REJECTED`); fields for company/contact/website/bio/categories/services/portfolio/notes plus `reviewedBy`/`reviewNote`/`partnerId`; `User.providerApplications` + `User.reviewedProviderApplications` relations. Table + enum + indexes + FKs applied via direct SQL.
+
+**Message thread (`src/actions/hub-service-form.ts`):**
+- `requireRequestThreadAccess` (admin via `instructor.hub.manage` OR the owning instructor), `ServiceRequestMessageView`, `listServiceRequestMessages`, `sendServiceRequestMessage` (audits `hub.service.request.message.send`).
+
+**Instructor requests page (`instructor/hub/requests/page.tsx`):** collapsible thread (loads messages on toggle), mine/instructor vs. team bubbles, composer via `sendServiceRequestMessage` + reload.
+
+**Admin service-requests (`admin/service-requests/page.tsx`) — rewritten:** removed legacy route/poll/deep-link/handoff/admin-note UI (and its structural nesting bug); filtered queue + expanded row with admin message thread + simplified workflow (Review `REQUESTED`→`UNDER_REVIEW`, Send to provider `SENT_TO_PARTNER`, Mark done `COMPLETED`) + generic status transition + note + change-log timeline.
+
+**Provider application (`src/actions/provider-application.ts`, new):**
+- `applyAsProvider` (logged-in via new `provider.apply` permission; blocks duplicate pending/approved), `getMyProviderApplication`, `listProviderApplications`, `reviewProviderApplication` (admin `instructor.hub.manage`; approve auto-creates a MANUAL `PartnerProfile` + matches requested service names to catalog `PartnerServiceOffer`s; audits `hub.provider.apply/approve/reject`; notifies the applicant).
+
+**Pages/UI:**
+- `(public)/apply/provider/page.tsx`: logged-in apply form (company/contact/email/phone/website/bio/categories/services/portfolio/notes) with pending/approved/success/error states.
+- `admin/provider-applications/page.tsx`: review list with approve (optional partner-name override) / reject (reason) and per-application details.
+- Footer `applyProvider` link; admin nav entry `provider-applications`.
+
+**Permissions (`src/lib/permissions.ts`):** added `provider.apply` (STUDENT baseline → any logged-in user) + admin nav entry.
+
+**i18n (en/ar, balanced):** `partnerAdmin.requests.*` thread keys (`threadTitle/threadLoading/threadEmpty/threadPlaceholder/threadSend/threadYou/threadInstructor`, `sendToProvider`, `markDone`); `applyProvider.*`; `dashboard.admin.providerApps.*`; footer `applyProvider`.
+
+### Verification
+- `npx tsc --noEmit` exit 0 (multiple passes). `CI=1 npx next build` GREEN (routes `/apply/provider`, `/dashboard/admin/provider-applications` compiled).
+- `messages/en|ar/common.json` parsed clean.
+- Dev server restarted on :3000; `/en/apply/provider` 200 with translated form; `/en/dashboard/admin/provider-applications` renders (auth banner without admin cookie); no errors in dev log.
+
+---
+
+## 2026-09-01 (Instructor Hub rework — Group 1 + admin cleanups)
+
+### Phase
+Completed the first wave of the marketplace/admin pivot: EGP-only pricing, removal of the optional message box, mandatory request forms, marketplace filters/sorting, assistant one-click → preselected navigation, deletion of the integration-test tool, always-required service questions, provider logos surfaced on the marketplace, and a "more details" popup for every service/partner.
+
+### Key Changes
+
+**Marketplace (`instructor/hub/services/page.tsx` + `src/actions/hub-service-form.ts`):**
+- EGP-only pricing: removed the `$`/`pricingInfo` free-text pill; shows "from {price} EGP" (min of partner offer cost / catalog cost) or "Pricing on request" when unset.
+- Removed the optional message textarea (and the `message` free-form input); `ServiceWithFormFields` now carries `createdAt` for sorting.
+- Mandatory request form: request blocked (client + server) until the admin has configured at least one form field (`NO_FORM_CONFIGURED`); required fields enforced client-side (`required` attr + disabled submit + hint) and server-side (existing `FIELD_REQUIRED`).
+- New filters bar: provider, min rating (4+, 4.5+), max price (EGP), and sort (top rated / newest / price low→high / price high→low), all client-side over the loaded list (search stays server-side).
+- Provider logo (`logoUrl`) shown on each provider card; partner view also carries `bio`, `portfolio`, `websiteUrl`, `averageTurnaroundDays`, `slaText` for the details popup.
+- **More details popup** on every service: service description/delivery/rating + partner tabs with logo, bio, categories, price, delivery, SLA, turnaround, website, and portfolio items.
+
+**Hub assistant (`src/actions/hub-assistant.ts` + `src/components/hub/hub-assistant.tsx`):**
+- One-click "request" action card now **navigates to the services page preselected** (`/dashboard/instructor/hub/services?type={serviceTypeId}`) instead of creating a request directly; removed the now-unused `requestService` callback + `requestHubService` import from the component.
+
+**Admin partner services (`admin/partner-services/page.tsx`):**
+- **Deleted the integration-test tool**: removed the test button, result banner, `testPartnerIntegration`/`IntegrationTestResult` usage, and `TestTube2` icon.
+- **Forced MANUAL mode**: removed the API/DEEP_LINK mode selector and API endpoint/secret fields; `formToInput` always sends `integrationMode: "MANUAL"` (mode shown read-only).
+
+**Admin service types (`admin/service-types/page.tsx`):**
+- **Service questions are always required**: `saveServiceTypeFormFields` persists `required: true` for every field; the editor shows a disabled "Required (always)" checkbox.
+
+**i18n (en/ar, balanced):** added `instructorHub.services.*` keys (`pricingOnRequest`, `noFormConfigured`, `requiredFieldsHint`, `filters.*`, `moreDetails`, `partnerRating/Price/Delivery/Sla/Website`, `portfolio`).
+
+### Verification
+- `npx tsc --noEmit` exit 0 (multiple passes). `CI=1 npx next build` GREEN.
+- `messages/en|ar/common.json` parsed clean.
+- Dev server restarted on :3000; `/en/dashboard/instructor/hub/services` returns 200 (locale-redirect 307 → 200); admin/partner-services + service-types compile (build-time route population + live POST 200s in dev log); no errors in dev log.
+
+---
+
+## 2026-08-31 (Instructor Hub rework — Item 7: Admin Partner Services → MANUAL management)
+
+### Phase
+Per the locked design (reuse existing ServiceType/PartnerServiceOffer model; keep partners as admin-managed offline entities with no PARTNER role; schema + admin UI + marketplace reads, defer partner self-serve login), reworked the admin side so partners can be given **per-partner, per-service MANUAL management**: real services (from the catalog), real per-partner EGP pricing, richer partner profiles (bio/keywords/portfolio), and ratings surfaced in admin. The instructor marketplace reads the same live data with per-partner pricing.
+
+### Key Changes
+
+**Schema (additive, data preserved, applied via direct SQL — same anti-reset strategy as Tranche 2):**
+- `PartnerServiceOffer` += `cost Decimal?`, `description String?`, `deliveryNote String?` — per-partner/service customization that overrides the shared `ServiceType` default when set.
+- `PartnerProfile` += `bio String?`, `keywords String[]`, `portfolio Json?`.
+- `prisma generate` + `prisma format`; columns verified live.
+
+**Validations (`src/lib/validations/partner-services.ts`):**
+- `partnerProfileSchema` += `bio`, `keywords` (array, max 50), `portfolio` (array of {title,url?,description?}, max 20).
+- New `partnerOfferSchema` (partnerId + offers[{serviceTypeId, isActive, sortOrder, cost?, description?, deliveryNote?}], max 200).
+
+**Admin actions (`src/actions/partner-services.ts`):**
+- `AdminPartnerView` += `bio`, `keywords`, `portfolio`, overall `rating {average,count}`; `offers[].cost/description/deliveryNote/requestCount`. `listPartners` computes real usage + ratings (no fake data) and sorts each partner's offers by sortOrder.
+- New `getPartnerOffersForEdit(partnerId)` — returns every ServiceType with whether the partner offers it + per-offer customizations + request counts (for the editor modal).
+- New `savePartnerOffers(partnerId, input)` — upserts/updates `PartnerServiceOffer` rows for that partner with cost/description/deliveryNote/sortOrder/isActive; audits `hub.partner.offers.update`. Server-side admin authz + `partnerOfferSchema` validation.
+- `createPartner`/`updatePartner` now persist bio/keywords/portfolio (flow through the existing normalize spread).
+
+**Instructor marketplace (`src/actions/hub-service-form.ts` + `hub/services/page.tsx`):**
+- `ServiceWithFormFields.partners[]` += `price` (offer.cost ?? service.cost) and `deliveryNote`; offers query selects the new columns.
+- `requestHubServiceWithFields` now resolves the specific partner offer; validates partner + offer both active (`OFFER_NOT_AVAILABLE`); charges the **offer-specific cost** (offer.cost ?? service.cost) instead of only the global catalog cost — never trusts the client for the price.
+- Services page shows per-partner price on each provider card, a service-level "from {price} EGP" badge, and per-partner balance/payment ("Request & Pay {cost} EGP", insufficient-balance message uses the selected partner's price).
+
+**Admin UI (`admin/partner-services/page.tsx`):**
+- Profile create/edit form += bio, keywords (CSV), portfolio (Title | URL | Description per line).
+- New per-partner **Services editor** modal (`getPartnerOffersForEdit`/`savePartnerOffers`): checkbox per catalog service, per-offer EGP price/description/deliveryNote, request count per service; offers toggle respected by the marketplace.
+- Partner cards show overall star rating, offer chips with per-partner price, and keywords.
+
+**i18n (en/ar, balanced):** added `partnerAdmin.fieldBio/fieldBioHint/fieldKeywords/fieldPortfolio/ratingLabel/manageServices/offersEditorTitle/offer*` keys; `instructorHub.services.fromPrice/requestAndPay/insufficientBalance`.
+
+### Verification
+- `npx tsc --noEmit` exit 0 (multiple passes). `CI=1 npx next build` GREEN.
+- Direct DDL applied to dev DB (`localhost:5433`); columns present; `prisma generate`/`format` run.
+- Live DB smoke (app Prisma client): offer upsert with `cost:250` + read-back; marketplace query resolves `ProCut Studio → Video Editing = 250` (per-offer) vs null elsewhere; `getPartnerOffersForEdit` rows correct (ProCut ON for Audio Enhancement + Video Editing); `AdminPartnerView` fields populated.
+- Dev server restarted on :3000 with regenerated client; `/en/dashboard/admin/partner-services` and `/en/dashboard/instructor/hub/services` return 200, no errors in dev log.
+
+### Remaining scope
+Items 2 (hub layout polish), 5 (full request workflow instructor reply + admin dispatch), 6 (hub-assistant intents), 9 (admin/service-requests payment workflow — never charge on message, reuse wallet), 10 (authz hardening sweep), 11 (en/ar localization audit), 12 (scope/testing updates). Tracked in TODO.
+
+---
+
+## 2026-08-31 (Instructor Hub rework — Tranche 2: real ratings + usage sorting)
+
+### Phase
+Implemented the "real data" foundations for the services marketplace (item 3) and resource library (item 4): added a `ServiceRating` model + a `ResourceLibraryItem.viewCount` column (single additive Prisma schema change, applied via direct SQL on the dev DB `lnkademy` at `localhost:5433` because `prisma migrate dev` detected unrelated pre-existing schema/DB drift and would have required a destructive reset — no data touched), wired real per-provider and per-service ratings, search/filter, and usage-based ranking.
+
+### Key Changes
+
+**Schema (additive, data preserved):**
+- `prisma/schema.prisma`: new `ServiceRating` model (partner + serviceType + user unique per offer, optional `serviceRequestId`, `rating Int`, `comment`, `createdAt`) with back-relations on `PartnerProfile`, `ServiceType`, `ServiceRequest`, `User`; `ResourceLibraryItem.viewCount Int @default(0)`.
+- Applied to dev DB via direct DDL (ALTER TABLE + CREATE TABLE + indexes) to avoid the `migrate reset` that `prisma migrate dev` insisted on due to unrelated drift (SupportRequest/UserWarning/User.banReason existed in schema but not in migrations). Verified live: `viewCount` present, `ServiceRating` queryable.
+
+**Service marketplace (`src/actions/hub-service-form.ts`):**
+- `getHubServicesWithFormFields(search?)` now accepts a server-side search term over service name/description/pricing and provider name; computes real ratings via `groupBy` over `ServiceRating` (partner + service averages/counts) and per-offer request history; ranks a service's providers by real rating (rated first) → average → request history → name (no fake data).
+- New `submitServiceRating(serviceRequestId, rating, comment?)` — server-side authz: validates ownership + delivered state (COMPLETED/CLOSED), targets the request's OWN partner+service (never client-supplied IDs), `upsert`s the per-(partner,serviceType,user) rating, and audits `hub.service.rated`.
+
+**Services UI (`hub/services/page.tsx`):** search bar + results/clear; service rating badge and per-provider rating + category on each selectable provider card. New i18n keys `services.searchPlaceholder/search/resultsFor/noRatings/clear` (en+ar).
+
+**Requests UI (`hub/requests/page.tsx` + `getMyServiceRequests`):** `MyServiceRequestView` gained `myRating`; delivered requests (COMPLETED/CLOSED) show a Rate button / existing rating, opening a 5-star + optional comment modal backed by `submitServiceRating`. New i18n `requests.rated/rateService/rateTitle/rateCommentPlaceholder/submitRating` (en+ar).
+
+**Resource library (`src/actions/resource-library.ts` + `hub/resources/page.tsx`):** `getResourceLibrary` now sorts by real usage `downloadCount desc → viewCount desc → createdAt desc`; new `trackResourceView(itemId)` (rate-limited) increments `viewCount` once per item per client session; resources page shows `{views} · {downloads}` and calls `trackResourceView` for newly shown items. New i18n `resources.views` (en+ar).
+
+### Verification
+- `npx tsc --noEmit` exit 0 (multiple times).
+- `CI=1 npx next build` GREEN.
+- i18n en/ar balanced (pre-existing 3-key drift `course.coInstructors`/`diploma.startLearning` vs `dashboard.admin.studentAnalytics.instructor` is unrelated/unmodified).
+- Restarted dev :3000 (new process PID) so it loads the regenerated Prisma client; `/hub/services` + `/hub/resources` both HTTP 200, no errors in dev log; served HTML contains the new search bar, "Results for", resources "views" label.
+- Live DB smoke test (tsx via app Prisma client): `viewCount` column present; resources return sorted by usage; `ServiceRating` groupBy works (0 rows — no ratings yet); active services with partners return.
+
+### Remaining scope
+Still outstanding from the 12-part plan (tracked in TODO): (2) hub layout polish beyond the new card, (5) full request workflow Requested→…→Completed with instructor reply + admin service dispatch, (6) hub-assistant admin intents on real data, (7) Admin Partner Services re-architecture to MANUAL management, (9) admin/service-requests payment workflow (never charge on message), (10) strict server-side authz hardening, (11) full en/ar localization audit.
+
+---
+
+## 2026-08-31 (Instructor Hub rework — Phase 0: bugs + quick wins)
+
+### Phase
+First tranche of the Instructor Hub rework. Fixed the `INSUFFICIENT_PATH` translation bug (message at `partnerAdmin.requests` resolving to an object instead of a string), removed the "Exempt Path — Tools & Networks" learning program from the Instructor + Admin hub dashboards (data/config preserved), and added a "Nearby Recording Places" card to the instructor hub landing. No database writes — read-only query filters plus UI/i18n changes.
+
+### Key Changes
+
+**i18n `INSUFFICIENT_PATH` fix:**
+- Root cause: `partnerAdmin.requests`, `partnerAdmin.serviceTypes`, and `partnerAdmin.recordingPlaces` are **objects** in `messages/{en,ar}/common.json`, but two admin pages called `t("requests")` on the *base* `partnerAdmin` namespace. `t()` on an object key throws `INSUFFICIENT_PATH` (`Message at partnerAdmin.requests resolved to object, but only strings are supported.`).
+- Affected + fixed: `dashboard/admin/partner-services/page.tsx:254` and `dashboard/admin/service-types/page.tsx:304-305` were rendering `{count} {t("requests")}`.
+- Fix: added a scalar `partnerAdmin.requestsLabel` ("requests" / "طلبات") in both languages and updated both call sites to `t("requestsLabel")`. Audited all `t("...")` calls on the base `partnerAdmin` namespace — the only other remaining object-key call (`admin/instructor-hub/page.tsx:255`) resolves on `hubOverviewAdmin.requests` which IS a scalar string, so it's safe.
+
+**Exempt Path removal (data preserved):**
+- The "Exempt Path — Tools & Networks" learning program (`track: EXEMPT`) is no longer listed on the instructor hub landing or the admin program-management dashboard. Because it must NOT be deleted, this is implemented as read-only `where: { track: { not: "EXEMPT" } }` filters (no schema/seed/data changes) in:
+  - `src/actions/learning-center.ts` — `getInstructorHubLanding` (instructor hub landing programs) and `getAdminHubPrograms` (admin management list).
+  - `src/lib/services/hub-stats.ts` — `getHubStats` program count (`groupBy status`) and `getProgramCompletionStats`.
+  - `src/actions/hub-stats.ts` — `rawCounts.programs` count.
+  - `src/lib/services/instructor-journey.ts` — `programCatalog` (journey milestones) so the hidden program never surfaces in the instructor timeline.
+- Result: exactly the two programs remain side-by-side — Foundations (`instructor-success-basics`, BEGINNER) and Advanced (`advanced-teaching-mastery`, ADVANCED) — both still DRAFT/disabled (content not ready). Unlock semantics unchanged: Advanced instructors see Foundations available; Foundations→Advanced stays locked until the beginner program is completed. Verified against live DB: 2 non-EXEMPT programs (both DRAFT); EXEMPT program absent from the current dev DB (and any resurrected EXEMPT row stays filtered).
+
+**Nearby Recording Places card:**
+- `dashboard/instructor/hub/page.tsx` (landing) now renders a third hub card — "Nearby Recording Places" (`nav`/`instructorHub.nearbyPlacesTitle` + `nearbyPlacesDesc`, en + ar) linking to `/dashboard/instructor/hub/nearby-places`, gated by the `recordingPlacesEnabled` state derived from the existing `isRecordingPlacesEnabled()` action (flag `recording_places`). Grid upgraded to `md:grid-cols-2 xl:grid-cols-3`. The nearby-places route, sidebar nav entry, admin page, and actions already existed and are wired.
+
+### Verification
+- `npx tsc --noEmit` exit 0.
+- `CI=1 npx next build` GREEN (all routes incl. `/dashboard/instructor/hub`, partner-services, service-types listed).
+- i18n parity: EN/AR key counts balanced (no new drift — pre-existing 1-key imbalance on `course.coInstructors`/`diploma.startLearning` vs `dashboard.admin.studentAnalytics.instructor` is unrelated to this change).
+- Live dev :3000 instructor hub landing returns HTTP 200, renders the new "Nearby Recording Places" card, no Exempt Path strings.
+- Live DB read-only check: Foundations + Advanced only (both DRAFT); no data written.
+
+---
+
 ## 2026-09-02 (Instructor Dashboard — Decimal serialization fix + collapsible/ranked UI)
 
 ### Phase

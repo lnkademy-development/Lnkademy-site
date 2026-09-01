@@ -230,7 +230,7 @@ export default function AdminServiceTypesPage() {
           fieldType: f.fieldType,
           placeholder: f.placeholder || null,
           options: f.options,
-          required: f.required,
+          required: true,
           sortOrder: i,
         }))
       );
@@ -302,7 +302,7 @@ export default function AdminServiceTypesPage() {
                 )}
                 <p className="text-xs text-text-muted mt-1.5">
                   {s.partners.map((p) => p.name).join(", ") || "—"} · {s.requestCount}{" "}
-                  {t("requests")}
+                  {t("requestsLabel")}
                 </p>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -564,13 +564,8 @@ export default function AdminServiceTypesPage() {
                     />
                   )}
                   <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={field.required}
-                      onChange={(e) => updateField(field.tempId, { required: e.target.checked })}
-                      className="rounded border-border"
-                    />
-                    <span className="text-xs text-text">Required</span>
+                    <input type="checkbox" checked disabled className="rounded border-border" />
+                    <span className="text-xs text-text">Required (always)</span>
                   </label>
                 </div>
               ))}

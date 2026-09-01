@@ -269,6 +269,11 @@ enum PartnerHandoffStatus {
   FAILED
 }
 
+enum ServiceRequestMessageSender {
+  INSTRUCTOR
+  ADMIN
+}
+
 enum ResourceLibraryItemType {
   DOCUMENT
   VIDEO
@@ -367,25 +372,25 @@ enum AnalyticsRequestStatus {
 // ─── CORE IDENTITY ──────────────────────────────────────
 
 model User {
-  id            String   @id @default(cuid())
-  email         String   @unique
+  id            String    @id @default(cuid())
+  email         String    @unique
   name          String
-  emailVerified Boolean  @default(false)
+  emailVerified Boolean   @default(false)
   image         String?
-  username      String   @unique
+  username      String    @unique
   avatarUrl     String?
-  locale        String   @default("en")
-  isSystem      Boolean  @default(false)
+  locale        String    @default("en")
+  isSystem      Boolean   @default(false)
   deletedAt     DateTime?
   bannedAt      DateTime?
   banReason     String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
-   warnings                     UserWarning[]
-   warningsIssued               UserWarning[]           @relation("WarningIssuer")
-   transcriptsUploaded          CourseTranscript[]      @relation("TranscriptUploader")
-   aiEntitlements               CourseAiEntitlement[]
+  warnings            UserWarning[]
+  warningsIssued      UserWarning[]         @relation("WarningIssuer")
+  transcriptsUploaded CourseTranscript[]    @relation("TranscriptUploader")
+  aiEntitlements      CourseAiEntitlement[]
 
   sessions                     Session[]
   accounts                     Account[]
@@ -458,6 +463,7 @@ model User {
   serviceRequests              ServiceRequest[]          @relation("ServiceRequestUser")
   serviceRequestChanges        ServiceRequestChangeLog[] @relation("ServiceRequestChanger")
   serviceRequestHandled        ServiceRequest[]          @relation("ServiceRequestHandler")
+  serviceRatings               ServiceRating[]
   hubPolicyUpdates             InstructorHubPolicy[]     @relation("HubPolicyUpdater")
   courseNotes                  CourseNote[]
   paymentMethodsUpdated        PaymentMethodConfig[]
@@ -465,13 +471,16 @@ model User {
   blogArticlesUpdated          BlogArticle[]             @relation("BlogUpdater")
   serviceRequestNotes          ServiceRequestAdminNote[] @relation("ServiceRequestNoteAuthor")
   recordingPlaceContacts       RecordingPlaceContact[]   @relation("RecordingPlaceContactUser")
-  recordingPlaceFeedback       RecordingPlaceFeedback[]   @relation("RecordingPlaceFeedbackUser")
-  analyticsRequests            AnalyticsRequest[]         @relation("AnalyticsRequestInstructor")
-  analyticsAccess              AnalyticsAccess[]          @relation("AnalyticsAccessUser")
-  analyticsAccessGranted       AnalyticsAccess[]          @relation("AnalyticsAccessGrantor")
-  supportRequests              SupportRequest[]           @relation("SupportRequestUser")
-  coInstructorCourses          CourseInstructor[]         @relation("CoInstructorCourses")
-  coInstructorDiplomas         DiplomaInstructor[]        @relation("CoInstructorDiplomas")
+  recordingPlaceFeedback       RecordingPlaceFeedback[]  @relation("RecordingPlaceFeedbackUser")
+  analyticsRequests            AnalyticsRequest[]        @relation("AnalyticsRequestInstructor")
+  analyticsAccess              AnalyticsAccess[]         @relation("AnalyticsAccessUser")
+  analyticsAccessGranted       AnalyticsAccess[]         @relation("AnalyticsAccessGrantor")
+  supportRequests              SupportRequest[]          @relation("SupportRequestUser")
+  coInstructorCourses          CourseInstructor[]        @relation("CoInstructorCourses")
+  coInstructorDiplomas         DiplomaInstructor[]       @relation("CoInstructorDiplomas")
+  serviceRequestMessages       ServiceRequestMessage[]   @relation("ServiceRequestMessageAuthor")
+  providerApplications         ProviderApplication[]     @relation("ProviderApplicationApplicant")
+  reviewedProviderApplications ProviderApplication[]     @relation("ProviderApplicationReviewer")
 }
 
 model Session {
@@ -574,64 +583,64 @@ model Category {
 }
 
 model Course {
-  id                               String         @id @default(cuid())
-  slug                             String         @unique
-  title                            String
-  description                      String
-  categoryId                       String
-  category                         Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  instructorId                     String
-  instructor                       User           @relation("InstructorCourses", fields: [instructorId], references: [id], onDelete: Restrict)
-  price                            Decimal?       @db.Decimal(10, 2)
-  level                            CourseLevel    @default(BEGINNER)
-  language                         CourseLanguage @default(EN)
-  thumbnailUrl                     String?
-  previewVideoUrl                  String?
-  status                           CourseStatus   @default(DRAFT)
-  publishedAt                      DateTime?
-  isFeatured                       Boolean        @default(false)
-  aiAssistantEnabled               Boolean        @default(false)
-  communityEnabled                 Boolean        @default(true)
-  enrolledCount                    Int            @default(0)
-  averageRating                    Float          @default(0)
-  learningOutcomes                 String[]       @default([])
-  prerequisites                    String         @default("")
-  targetAudience                   String         @default("")
-  estimatedHours                   Int?
-  certificateAvailable             Boolean        @default(true)
-  certificateIncludeInstructorLogo Boolean        @default(false)
-  certificateIncludeOrganizationLogo Boolean      @default(false)
-  certificateLogoKey               String?
-  tags                             String[]       @default([])
-  faqs                             Json?
-  displayOrder                     Float?
-  deletedAt                        DateTime?
-  createdAt                        DateTime @default(now())
-  updatedAt                        DateTime @updatedAt
+  id                                 String         @id @default(cuid())
+  slug                               String         @unique
+  title                              String
+  description                        String
+  categoryId                         String
+  category                           Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  instructorId                       String
+  instructor                         User           @relation("InstructorCourses", fields: [instructorId], references: [id], onDelete: Restrict)
+  price                              Decimal?       @db.Decimal(10, 2)
+  level                              CourseLevel    @default(BEGINNER)
+  language                           CourseLanguage @default(EN)
+  thumbnailUrl                       String?
+  previewVideoUrl                    String?
+  status                             CourseStatus   @default(DRAFT)
+  publishedAt                        DateTime?
+  isFeatured                         Boolean        @default(false)
+  aiAssistantEnabled                 Boolean        @default(false)
+  communityEnabled                   Boolean        @default(true)
+  enrolledCount                      Int            @default(0)
+  averageRating                      Float          @default(0)
+  learningOutcomes                   String[]       @default([])
+  prerequisites                      String         @default("")
+  targetAudience                     String         @default("")
+  estimatedHours                     Int?
+  certificateAvailable               Boolean        @default(true)
+  certificateIncludeInstructorLogo   Boolean        @default(false)
+  certificateIncludeOrganizationLogo Boolean        @default(false)
+  certificateLogoKey                 String?
+  tags                               String[]       @default([])
+  faqs                               Json?
+  displayOrder                       Float?
+  deletedAt                          DateTime?
+  createdAt                          DateTime       @default(now())
+  updatedAt                          DateTime       @updatedAt
 
-  modules              Module[]
-  enrollments          Enrollment[]
-  reviews              CourseReview[]
-  discussions          DiscussionChannel[]
-  submissions          ProjectSubmission[]
-  promoCodes           PromoCode[]
-  sponsoredPlacements  SponsoredPlacement[]
-  certificates         Certificate[]
-  rubricCriteria       RubricCriterion[]
-  peerReviewConfig     PeerReviewConfig?
-  recommendationScores RecommendationScore[]
-  promoPurchases       PromoCodePurchase[]
-  learningGoals        LearningGoal[]
-  advertisingPurchases AdvertisingPurchase[]
-  studyReminders       StudyReminder[]
-  courseNotes          CourseNote[]
-   diplomaCourses       DiplomaCourse[]
-   analyticsAccessEntries AnalyticsAccess[]
-   transcripts          CourseTranscript[]
-   aiEntitlements       CourseAiEntitlement[]
-   coInstructors        CourseInstructor[]
+  modules                Module[]
+  enrollments            Enrollment[]
+  reviews                CourseReview[]
+  discussions            DiscussionChannel[]
+  submissions            ProjectSubmission[]
+  promoCodes             PromoCode[]
+  sponsoredPlacements    SponsoredPlacement[]
+  certificates           Certificate[]
+  rubricCriteria         RubricCriterion[]
+  peerReviewConfig       PeerReviewConfig?
+  recommendationScores   RecommendationScore[]
+  promoPurchases         PromoCodePurchase[]
+  learningGoals          LearningGoal[]
+  advertisingPurchases   AdvertisingPurchase[]
+  studyReminders         StudyReminder[]
+  courseNotes            CourseNote[]
+  diplomaCourses         DiplomaCourse[]
+  analyticsAccessEntries AnalyticsAccess[]
+  transcripts            CourseTranscript[]
+  aiEntitlements         CourseAiEntitlement[]
+  coInstructors          CourseInstructor[]
 
-   @@index([slug])
+  @@index([slug])
   @@index([instructorId])
   @@index([categoryId])
   @@index([status])
@@ -641,14 +650,14 @@ model Course {
 // ─── CO-INSTRUCTORS (many-to-many) ─────────────────────
 
 model CourseInstructor {
-  id        String  @id @default(cuid())
-  courseId   String
-  course     Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  userId     String
-  user       User    @relation("CoInstructorCourses", fields: [userId], references: [id], onDelete: Cascade)
-  role       String  @default("co") // "lead" | "co"
-  sortOrder  Int     @default(0)
-  createdAt  DateTime @default(now())
+  id        String   @id @default(cuid())
+  courseId  String
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation("CoInstructorCourses", fields: [userId], references: [id], onDelete: Cascade)
+  role      String   @default("co") // "lead" | "co"
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
 
   @@unique([courseId, userId])
   @@index([courseId])
@@ -656,14 +665,14 @@ model CourseInstructor {
 }
 
 model DiplomaInstructor {
-  id         String   @id @default(cuid())
-  diplomaId  String
-  diploma    Diploma  @relation(fields: [diplomaId], references: [id], onDelete: Cascade)
-  userId     String
-  user       User     @relation("CoInstructorDiplomas", fields: [userId], references: [id], onDelete: Cascade)
-  role       String   @default("co") // "lead" | "co"
-  sortOrder  Int      @default(0)
-  createdAt  DateTime @default(now())
+  id        String   @id @default(cuid())
+  diplomaId String
+  diploma   Diploma  @relation(fields: [diplomaId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation("CoInstructorDiplomas", fields: [userId], references: [id], onDelete: Cascade)
+  role      String   @default("co") // "lead" | "co"
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
 
   @@unique([diplomaId, userId])
   @@index([diplomaId])
@@ -673,28 +682,28 @@ model DiplomaInstructor {
 // ─── DIPLOMAS ───────────────────────────────────────────
 
 model Diploma {
-  id                               String               @id @default(cuid())
-  slug                             String               @unique
-  title                            String
-  description                      String
-  coverImageUrl                    String?
-  instructorId                     String
-  instructor                       User                 @relation("InstructorDiplomas", fields: [instructorId], references: [id], onDelete: Restrict)
-  price                            Decimal?             @db.Decimal(10, 2)
-  pricingPolicy                    DiplomaPricingPolicy @default(BUNDLE_OR_SEPARATE)
-  status                           DiplomaStatus        @default(DRAFT)
-  publishedAt                      DateTime?
-  certificateAvailable             Boolean              @default(true)
-  certificateIncludeInstructorLogo Boolean              @default(false)
-  certificateIncludeOrganizationLogo Boolean            @default(false)
-  certificateLogoKey               String?
-  displayOrder                     Float?
-  createdAt                        DateTime             @default(now())
-  updatedAt                        DateTime             @updatedAt
+  id                                 String               @id @default(cuid())
+  slug                               String               @unique
+  title                              String
+  description                        String
+  coverImageUrl                      String?
+  instructorId                       String
+  instructor                         User                 @relation("InstructorDiplomas", fields: [instructorId], references: [id], onDelete: Restrict)
+  price                              Decimal?             @db.Decimal(10, 2)
+  pricingPolicy                      DiplomaPricingPolicy @default(BUNDLE_OR_SEPARATE)
+  status                             DiplomaStatus        @default(DRAFT)
+  publishedAt                        DateTime?
+  certificateAvailable               Boolean              @default(true)
+  certificateIncludeInstructorLogo   Boolean              @default(false)
+  certificateIncludeOrganizationLogo Boolean              @default(false)
+  certificateLogoKey                 String?
+  displayOrder                       Float?
+  createdAt                          DateTime             @default(now())
+  updatedAt                          DateTime             @updatedAt
 
-  courses      DiplomaCourse[]
-  enrollments  Enrollment[]         @relation("DiplomaEnrollments")
-  certificates DiplomaCertificate[]
+  courses       DiplomaCourse[]
+  enrollments   Enrollment[]         @relation("DiplomaEnrollments")
+  certificates  DiplomaCertificate[]
   coInstructors DiplomaInstructor[]
 
   @@index([slug])
@@ -880,16 +889,16 @@ model PayoutRequest {
 }
 
 model PaymentMethodConfig {
-  code            String    @id
+  code            String   @id
   label           String
   transferNumber  String
   instructions    String?
-  isActive        Boolean   @default(true)
-  sortOrder       Int       @default(0)
+  isActive        Boolean  @default(true)
+  sortOrder       Int      @default(0)
   updatedByUserId String?
-  updatedBy       User?     @relation(fields: [updatedByUserId], references: [id], onDelete: SetNull)
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  updatedBy       User?    @relation(fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   @@index([isActive, sortOrder])
 }
@@ -1202,13 +1211,13 @@ model PeerReviewAssignment {
 // ─── COMMUNITY / DISCUSSION ─────────────────────────────
 
 model DiscussionChannel {
-  id        String    @id @default(cuid())
+  id        String   @id @default(cuid())
   courseId  String
-  course    Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
   name      String
   lessonId  String?
-  lesson    Lesson?   @relation(fields: [lessonId], references: [id], onDelete: SetNull)
-  createdAt DateTime  @default(now())
+  lesson    Lesson?  @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
 
   messages DiscussionMessage[]
 
@@ -1740,41 +1749,41 @@ model FeatureFlag {
 // ─── ANALYTICS REQUESTS ──────────────────────────────────
 
 model AnalyticsRequest {
-  id                String                  @id @default(cuid())
-  instructorId      String
-  instructor        User                    @relation("AnalyticsRequestInstructor", fields: [instructorId], references: [id], onDelete: Cascade)
-  courseIds         Json                    // [{ id, title, type: "COURSE"|"DIPLOMA" }]
-  message           String
-  totalPrice        Decimal                 @db.Decimal(10, 2)
-  currency          String                  @default("EGP")
-  walletDebitEntryId String?    @unique
-  walletDebitEntry  WalletLedgerEntry?      @relation(fields: [walletDebitEntryId], references: [id], onDelete: SetNull)
-  status            AnalyticsRequestStatus  @default(PENDING)
-  reportFileUrl     String?
-  reportFileName    String?
-  reviewedByUserId  String?
-  deliveredAt       DateTime?
-  createdAt         DateTime                @default(now())
-  updatedAt         DateTime                @updatedAt
+  id                 String                 @id @default(cuid())
+  instructorId       String
+  instructor         User                   @relation("AnalyticsRequestInstructor", fields: [instructorId], references: [id], onDelete: Cascade)
+  courseIds          Json // [{ id, title, type: "COURSE"|"DIPLOMA" }]
+  message            String
+  totalPrice         Decimal                @db.Decimal(10, 2)
+  currency           String                 @default("EGP")
+  walletDebitEntryId String?                @unique
+  walletDebitEntry   WalletLedgerEntry?     @relation(fields: [walletDebitEntryId], references: [id], onDelete: SetNull)
+  status             AnalyticsRequestStatus @default(PENDING)
+  reportFileUrl      String?
+  reportFileName     String?
+  reviewedByUserId   String?
+  deliveredAt        DateTime?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
 
-  accessGrants      AnalyticsAccess[]
+  accessGrants AnalyticsAccess[]
 
   @@index([instructorId])
   @@index([status])
 }
 
 model AnalyticsAccess {
-  id                 String           @id @default(cuid())
+  id                 String            @id @default(cuid())
   instructorId       String
-  instructor         User             @relation("AnalyticsAccessUser", fields: [instructorId], references: [id], onDelete: Cascade)
+  instructor         User              @relation("AnalyticsAccessUser", fields: [instructorId], references: [id], onDelete: Cascade)
   courseId           String
-  course             Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  source             String           @default("REQUEST") // "REQUEST" | "ADMIN_GRANT"
+  course             Course            @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  source             String            @default("REQUEST") // "REQUEST" | "ADMIN_GRANT"
   grantedByUserId    String?
-  grantedBy          User?            @relation("AnalyticsAccessGrantor", fields: [grantedByUserId], references: [id], onDelete: SetNull)
+  grantedBy          User?             @relation("AnalyticsAccessGrantor", fields: [grantedByUserId], references: [id], onDelete: SetNull)
   analyticsRequestId String?
   analyticsRequest   AnalyticsRequest? @relation(fields: [analyticsRequestId], references: [id], onDelete: SetNull)
-  createdAt          DateTime         @default(now())
+  createdAt          DateTime          @default(now())
 
   @@unique([instructorId, courseId])
   @@index([instructorId])
@@ -2009,6 +2018,7 @@ model LearningProgram {
   description  String
   track        InstructorHubTrack
   status       LearningProgramStatus @default(DRAFT)
+  isCore       Boolean               @default(true)
   thumbnailUrl String?
   sortOrder    Int                   @default(0)
   createdAt    DateTime              @default(now())
@@ -2099,15 +2109,15 @@ model HubAssistantIntentRule {
 // ─── ORGANIZATIONS (Partner Accreditation) ─────────────
 
 model Organization {
-  id          String  @id @default(cuid())
+  id          String   @id @default(cuid())
   name        String
-  slug        String  @unique
+  slug        String   @unique
   description String?
   logoUrl     String?
   logoKey     String?
   websiteUrl  String?
-  isActive    Boolean @default(true)
-  sortOrder   Int     @default(0)
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -2123,6 +2133,9 @@ model PartnerProfile {
   id                    String                 @id @default(cuid())
   name                  String
   description           String?
+  bio                   String?
+  keywords              String[]               @default([])
+  portfolio             Json?
   logoKey               String?
   logoUrl               String?
   websiteUrl            String?
@@ -2141,6 +2154,7 @@ model PartnerProfile {
 
   offers          PartnerServiceOffer[]
   serviceRequests ServiceRequest[]
+  ratings         ServiceRating[]
 
   @@index([isActive])
 }
@@ -2158,6 +2172,7 @@ model ServiceType {
   offers          PartnerServiceOffer[]
   serviceRequests ServiceRequest[]
   formFields      ServiceTypeFormField[]
+  ratings         ServiceRating[]
 
   @@index([isActive])
 }
@@ -2168,6 +2183,12 @@ model PartnerServiceOffer {
   partner       PartnerProfile @relation(fields: [partnerId], references: [id], onDelete: Cascade)
   serviceTypeId String
   serviceType   ServiceType    @relation(fields: [serviceTypeId], references: [id], onDelete: Cascade)
+  // Per-partner, per-service customization: overrides the ServiceType defaults
+  // when set. Kept on the offer so each partner can price/describe a service its
+  // own way while reusing the shared catalog (ServiceType).
+  cost          Decimal?       @db.Decimal(10, 2)
+  description   String?
+  deliveryNote  String?
   isActive      Boolean        @default(true)
   sortOrder     Int            @default(0)
   createdAt     DateTime       @default(now())
@@ -2176,6 +2197,26 @@ model PartnerServiceOffer {
   @@unique([partnerId, serviceTypeId])
   @@index([serviceTypeId])
   @@index([isActive])
+}
+
+model ServiceRating {
+  id               String          @id @default(cuid())
+  partnerId        String
+  partner          PartnerProfile  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  serviceTypeId    String
+  serviceType      ServiceType     @relation(fields: [serviceTypeId], references: [id], onDelete: Cascade)
+  userId           String
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  serviceRequestId String?         @unique
+  serviceRequest   ServiceRequest? @relation(fields: [serviceRequestId], references: [id], onDelete: SetNull)
+  rating           Int
+  comment          String?
+  createdAt        DateTime        @default(now())
+
+  @@unique([partnerId, serviceTypeId, userId])
+  @@index([partnerId])
+  @@index([serviceTypeId])
+  @@index([userId])
 }
 
 model ServiceRequest {
@@ -2207,6 +2248,8 @@ model ServiceRequest {
   changeLog   ServiceRequestChangeLog[]
   fieldValues ServiceRequestFieldValue[]
   adminNotes  ServiceRequestAdminNote[]
+  messages    ServiceRequestMessage[]
+  ratings     ServiceRating[]
 
   @@index([userId])
   @@index([partnerId])
@@ -2254,6 +2297,7 @@ model ResourceLibraryItem {
   tags          String[]                 @default([])
   isActive      Boolean                  @default(true)
   downloadCount Int                      @default(0)
+  viewCount     Int                      @default(0)
   createdAt     DateTime                 @default(now())
   updatedAt     DateTime                 @updatedAt
 
@@ -2279,18 +2323,18 @@ model ResourceProgramLink {
 // ─── SERVICE REQUEST FORM FIELDS ────────────────────────
 
 model ServiceTypeFormField {
-  id            String      @id @default(cuid())
+  id            String               @id @default(cuid())
   serviceTypeId String
-  serviceType   ServiceType @relation(fields: [serviceTypeId], references: [id], onDelete: Cascade)
+  serviceType   ServiceType          @relation(fields: [serviceTypeId], references: [id], onDelete: Cascade)
   label         String
   fieldKey      String
   fieldType     ServiceFormFieldType @default(TEXT)
   placeholder   String?
   options       String[]
-  required      Boolean     @default(false)
-  sortOrder     Int         @default(0)
-  isActive      Boolean     @default(true)
-  createdAt     DateTime    @default(now())
+  required      Boolean              @default(false)
+  sortOrder     Int                  @default(0)
+  isActive      Boolean              @default(true)
+  createdAt     DateTime             @default(now())
 
   fieldValues ServiceRequestFieldValue[]
 
@@ -2308,13 +2352,13 @@ enum ServiceFormFieldType {
 }
 
 model ServiceRequestFieldValue {
-  id              String              @id @default(cuid())
+  id               String               @id @default(cuid())
   serviceRequestId String
-  serviceRequest  ServiceRequest      @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
-  formFieldId     String
-  formField       ServiceTypeFormField @relation(fields: [formFieldId], references: [id], onDelete: Restrict)
-  value           String
-  createdAt       DateTime            @default(now())
+  serviceRequest   ServiceRequest       @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  formFieldId      String
+  formField        ServiceTypeFormField @relation(fields: [formFieldId], references: [id], onDelete: Restrict)
+  value            String
+  createdAt        DateTime             @default(now())
 
   @@unique([serviceRequestId, formFieldId])
   @@index([serviceRequestId])
@@ -2322,35 +2366,85 @@ model ServiceRequestFieldValue {
 }
 
 model ServiceRequestAdminNote {
-  id              String        @id @default(cuid())
+  id               String         @id @default(cuid())
   serviceRequestId String
-  serviceRequest  ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
-  note            String
-  authorId        String?
-  author          User?         @relation("ServiceRequestNoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
-  createdAt       DateTime      @default(now())
+  serviceRequest   ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  note             String
+  authorId         String?
+  author           User?          @relation("ServiceRequestNoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt        DateTime       @default(now())
 
   @@index([serviceRequestId])
+}
+
+// Bidirectional admin ↔ instructor message thread per service request.
+model ServiceRequestMessage {
+  id               String                      @id @default(cuid())
+  serviceRequestId String
+  serviceRequest   ServiceRequest              @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  senderRole       ServiceRequestMessageSender
+  body             String
+  authorId         String?
+  author           User?                       @relation("ServiceRequestMessageAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt        DateTime                    @default(now())
+
+  @@index([serviceRequestId])
+}
+
+enum ProviderApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// Service-provider applications submitted by logged-in users. On approval the
+// admin creates a MANUAL PartnerProfile (no self-service), plus offers.
+model ProviderApplication {
+  id               String                    @id @default(cuid())
+  userId           String
+  user             User                      @relation("ProviderApplicationApplicant", fields: [userId], references: [id], onDelete: Cascade)
+  status           ProviderApplicationStatus @default(PENDING)
+  companyName      String
+  contactName      String?
+  contactEmail     String?
+  phone            String?
+  websiteUrl       String?
+  bio              String?
+  categories       String[]                  @default([])
+  serviceTypes     String[]                  @default([])
+  portfolioUrl     String?
+  notes            String?
+  reviewedByUserId String?
+  reviewedBy       User?                     @relation("ProviderApplicationReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  reviewNote       String?
+  partnerId        String?
+  createdAt        DateTime                  @default(now())
+  reviewedAt       DateTime?
+  updatedAt        DateTime                  @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
 }
 
 // ─── RECORDING PLACES ───────────────────────────────────
 
 model RecordingPlace {
-  id              String   @id @default(cuid())
-  name            String
-  address         String
-  phone           String?
-  whatsapp        String?
-  email           String?
-  latitude        Float?
-  longitude       Float?
-  facilities      String?
+  id               String   @id @default(cuid())
+  name             String
+  address          String
+  phone            String?
+  whatsapp         String?
+  email            String?
+  latitude         Float?
+  longitude        Float?
+  facilities       String?
   partnershipOffer String?
-  discountPercent Decimal? @db.Decimal(5, 2)
-  isActive        Boolean  @default(true)
-  sortOrder       Int      @default(0)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  discountPercent  Decimal? @db.Decimal(5, 2)
+  isActive         Boolean  @default(true)
+  sortOrder        Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   contacts RecordingPlaceContact[]
   feedback RecordingPlaceFeedback[]
@@ -2360,12 +2454,12 @@ model RecordingPlace {
 }
 
 model RecordingPlaceContact {
-  id              String        @id @default(cuid())
+  id               String         @id @default(cuid())
   recordingPlaceId String
-  recordingPlace  RecordingPlace @relation(fields: [recordingPlaceId], references: [id], onDelete: Cascade)
-  userId          String
-  user            User           @relation("RecordingPlaceContactUser", fields: [userId], references: [id], onDelete: Cascade)
-  createdAt       DateTime       @default(now())
+  recordingPlace   RecordingPlace @relation(fields: [recordingPlaceId], references: [id], onDelete: Cascade)
+  userId           String
+  user             User           @relation("RecordingPlaceContactUser", fields: [userId], references: [id], onDelete: Cascade)
+  createdAt        DateTime       @default(now())
 
   @@unique([recordingPlaceId, userId])
   @@index([recordingPlaceId])
@@ -2373,14 +2467,14 @@ model RecordingPlaceContact {
 }
 
 model RecordingPlaceFeedback {
-  id              String        @id @default(cuid())
+  id               String         @id @default(cuid())
   recordingPlaceId String
-  recordingPlace  RecordingPlace @relation(fields: [recordingPlaceId], references: [id], onDelete: Cascade)
-  userId          String
-  user            User           @relation("RecordingPlaceFeedbackUser", fields: [userId], references: [id], onDelete: Cascade)
-  rating          Int
-  comment         String?
-  createdAt       DateTime       @default(now())
+  recordingPlace   RecordingPlace @relation(fields: [recordingPlaceId], references: [id], onDelete: Cascade)
+  userId           String
+  user             User           @relation("RecordingPlaceFeedbackUser", fields: [userId], references: [id], onDelete: Cascade)
+  rating           Int
+  comment          String?
+  createdAt        DateTime       @default(now())
 
   @@unique([recordingPlaceId, userId])
   @@index([recordingPlaceId])
@@ -2398,8 +2492,8 @@ model SiteAnnouncement {
   startsAt        DateTime
   endsAt          DateTime
   audienceType    String   @default("all_users") // all_users | role | specific_users
-  audienceRoles   Json?                          // ["STUDENT","INSTRUCTOR"] when audienceType = role
-  audienceUserIds Json?                          // ["cuid1","cuid2"] when audienceType = specific_users
+  audienceRoles   Json? // ["STUDENT","INSTRUCTOR"] when audienceType = role
+  audienceUserIds Json? // ["cuid1","cuid2"] when audienceType = specific_users
   enabled         Boolean  @default(true)
   createdByUserId String
   createdBy       User     @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
@@ -2419,19 +2513,19 @@ enum SupportRequestStatus {
 }
 
 model SupportRequest {
-  id              String                @id @default(cuid())
-  userId          String?
-  user            User?                 @relation("SupportRequestUser", fields: [userId], references: [id], onDelete: SetNull)
-  category        String                // "payment" | "course_content" | "technical_bug" | "account" | "other"
-  description     String
-  attachmentUrl   String?
-  attachmentName  String?
-  pageContext     String?               // URL the user was on when they submitted
-  status          SupportRequestStatus  @default(OPEN)
-  adminNotes      String?
-  resolvedById    String?
-  createdAt       DateTime              @default(now())
-  updatedAt       DateTime              @updatedAt
+  id             String               @id @default(cuid())
+  userId         String?
+  user           User?                @relation("SupportRequestUser", fields: [userId], references: [id], onDelete: SetNull)
+  category       String // "payment" | "course_content" | "technical_bug" | "account" | "other"
+  description    String
+  attachmentUrl  String?
+  attachmentName String?
+  pageContext    String? // URL the user was on when they submitted
+  status         SupportRequestStatus @default(OPEN)
+  adminNotes     String?
+  resolvedById   String?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
 
   @@index([status])
   @@index([category])
@@ -2442,13 +2536,13 @@ model SupportRequest {
 // ─── USER WARNINGS (admin moderation) ────────────────────
 
 model UserWarning {
-  id          String   @id @default(cuid())
-  userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  message     String
-  issuedById  String?
-  issuedBy    User?    @relation("WarningIssuer", fields: [issuedById], references: [id], onDelete: SetNull)
-  createdAt   DateTime @default(now())
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message    String
+  issuedById String?
+  issuedBy   User?    @relation("WarningIssuer", fields: [issuedById], references: [id], onDelete: SetNull)
+  createdAt  DateTime @default(now())
 
   @@index([userId])
 }
@@ -2456,33 +2550,33 @@ model UserWarning {
 // ─── COURSE AI ASSISTANT ────────────────────────────────
 
 model CourseTranscript {
-  id                String                      @id @default(cuid())
-  courseId           String
-  course            Course                      @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  language          CourseLanguage              @default(EN)
-  transcript        String                      @default("")
-  segments          Json?                       // [{ start: float, end: float, text: string }]
-  processingStatus  TranscriptProcessingStatus  @default(NOT_STARTED)
-  source            TranscriptSource            @default(MANUAL)
-  uploadedById      String?
-  uploadedBy        User?                       @relation("TranscriptUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
-  createdAt         DateTime                    @default(now())
-  updatedAt         DateTime                    @updatedAt
+  id               String                     @id @default(cuid())
+  courseId         String
+  course           Course                     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  language         CourseLanguage             @default(EN)
+  transcript       String                     @default("")
+  segments         Json? // [{ start: float, end: float, text: string }]
+  processingStatus TranscriptProcessingStatus @default(NOT_STARTED)
+  source           TranscriptSource           @default(MANUAL)
+  uploadedById     String?
+  uploadedBy       User?                      @relation("TranscriptUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
 
   @@unique([courseId, language])
   @@index([courseId])
 }
 
 model CourseAiEntitlement {
-  id            String    @id @default(cuid())
+  id            String   @id @default(cuid())
   userId        String
-  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  courseId       String
-  course        Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  purchasedAt   DateTime  @default(now())
-  pricePaid     Decimal?  @db.Decimal(10, 2)
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId      String
+  course        Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  purchasedAt   DateTime @default(now())
+  pricePaid     Decimal? @db.Decimal(10, 2)
   ledgerEntryId String?
-  createdAt     DateTime  @default(now())
+  createdAt     DateTime @default(now())
 
   @@unique([userId, courseId])
   @@index([userId])
@@ -2490,15 +2584,15 @@ model CourseAiEntitlement {
 }
 
 model AiPricingRule {
-  id            String    @id @default(cuid())
-  minHours      Int       // minimum course estimatedHours for this tier
-  maxHours      Int?      // null = no upper bound (infinity tier)
-  price         Decimal   @db.Decimal(10, 2)
-  label         String    // e.g. "Basic AI", "Advanced AI"
-  isActive      Boolean   @default(true)
-  sortOrder     Int       @default(0)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id        String   @id @default(cuid())
+  minHours  Int // minimum course estimatedHours for this tier
+  maxHours  Int? // null = no upper bound (infinity tier)
+  price     Decimal  @db.Decimal(10, 2)
+  label     String // e.g. "Basic AI", "Advanced AI"
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([isActive])
   @@index([minHours])

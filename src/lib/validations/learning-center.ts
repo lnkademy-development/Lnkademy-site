@@ -6,6 +6,7 @@ export const learningProgramUpsertSchema = z.object({
   description: z.string().min(1).max(2000),
   track: z.enum(["BEGINNER", "ADVANCED", "EXEMPT"]),
   status: z.enum(["DRAFT", "PUBLISHED", "ARCHIVED"]),
+  isCore: z.boolean().default(true),
   thumbnailUrl: z.string().url().optional().or(z.literal("")),
   sortOrder: z.number().int().min(0),
 });

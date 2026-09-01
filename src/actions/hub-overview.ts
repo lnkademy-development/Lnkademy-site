@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { hasRole, getUserWithRoles } from "@/lib/authorization";
 import {
-  computeUnlockedTracks,
+  programAvailability,
   summarizeProgramCompletion,
   isLessonDone,
   type HubLessonProgressView,
@@ -37,7 +37,7 @@ export interface InstructorHubSnapshot {
     requiredLessons: number;
     skippedLessons: number;
     completed: boolean;
-    availability: "available" | "comingSoon" | "locked";
+    availability: "available" | "comingSoon";
     nextLessonTitle: string | null;
   } | null;
   activeRequests: {
@@ -91,6 +91,7 @@ export async function getInstructorHubSnapshot(): Promise<InstructorHubSnapshot>
         title: true,
         track: true,
         status: true,
+        isCore: true,
         modules: {
           orderBy: { sortOrder: "asc" },
           select: {
@@ -106,7 +107,7 @@ export async function getInstructorHubSnapshot(): Promise<InstructorHubSnapshot>
     }),
     db.instructorHubProgress.findMany({
       where: { userId },
-      select: { lessonId: true, state: true, watchedDurationSec: true },
+      select: { lessonId: true, programId: true, state: true, watchedDurationSec: true },
     }),
     db.serviceRequest.findMany({
       where: {
@@ -144,55 +145,54 @@ export async function getInstructorHubSnapshot(): Promise<InstructorHubSnapshot>
     });
   }
 
-  const completionBySlug: Record<string, boolean> = {};
   const summaries = new Map<string, ReturnType<typeof summarizeProgramCompletion>>();
   for (const p of programs) {
     const s = summarizeProgramCompletion(
-      { slug: p.slug, track: p.track, modules: p.modules },
+      { slug: p.slug, track: p.track, isCore: p.isCore, modules: p.modules },
       profile.hubTrack,
       progressMap,
     );
     summaries.set(p.slug, s);
-    completionBySlug[p.slug] = s.completed;
   }
 
-  const unlocked = computeUnlockedTracks(profile.hubTrack, completionBySlug);
-  const isUnlocked = (track: string) => unlocked.includes(track as InstructorHubTrack);
+  // A program counts as "started" once the instructor has any progress row.
+  const startedProgramIds = new Set(
+    progressRows.filter((r) => r.programId).map((r) => r.programId),
+  );
 
   type ProgramShape = (typeof programs)[number];
   const views: {
+    id: string;
     slug: string;
     title: string;
     track: InstructorHubTrack;
-    availability: "available" | "comingSoon" | "locked";
+    isCore: boolean;
+    availability: "available" | "comingSoon";
     summary: ReturnType<typeof summarizeProgramCompletion>;
     modules: ProgramShape["modules"];
   }[] = programs.map((p) => ({
+    id: p.id,
     slug: p.slug,
     title: p.title,
     track: p.track,
-    availability: isUnlocked(p.track)
-      ? p.status === "PUBLISHED"
-        ? "available"
-        : "comingSoon"
-      : "locked",
+    isCore: p.isCore,
+    availability: programAvailability(p.status),
     summary: summaries.get(p.slug)!,
     modules: p.modules,
   }));
 
-  // Most relevant next milestone: prefer an in-progress (not completed)
-  // available program, own track first, then highest completion ratio.
+  // Dashboard quick cards only relate to available programs the instructor has
+  // started. Disabled (coming soon / non-published) programs never get a card.
   const available = views.filter((v) => v.availability === "available");
-  const candidates = (available.length > 0 ? available : views).filter(
-    (v) => v.summary.requiredLessons > 0,
+  const candidates = available.filter(
+    (v) => v.summary.requiredLessons > 0 && startedProgramIds.has(v.id),
   );
   const score = (v: (typeof views)[number]) => {
-    const isOwnTrack = v.track === profile.hubTrack ? 0 : 1;
     const pct = v.summary.requiredLessons === 0 ? 0 : v.summary.completedLessons / v.summary.requiredLessons;
-    return isOwnTrack * 100 - pct * (v.summary.completed ? 0 : 1);
+    return v.isCore ? pct : pct - 0.01;
   };
   const next = [...candidates]
-    .sort((a, b) => score(a) - score(b))
+    .sort((a, b) => score(b) - score(a))
     .find((v) => !v.summary.completed) ?? [...candidates].sort((a, b) => score(a) - score(b))[0];
 
   let nextProgram: InstructorHubSnapshot["nextProgram"] = null;

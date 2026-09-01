@@ -64,7 +64,7 @@ export async function getHubOverviewStats(): Promise<HubOverviewStats> {
     turnaroundRows,
   ] = await Promise.all([
     db.instructorProfile.groupBy({ by: ["hubTrack"], _count: { _all: true } }),
-    db.learningProgram.groupBy({ by: ["status"], _count: { _all: true } }),
+    db.learningProgram.groupBy({ by: ["status"], where: { track: { not: "EXEMPT" } }, _count: { _all: true } }),
     db.resourceLibraryItem.count({ where: { isActive: true } }),
     db.partnerProfile.groupBy({ by: ["isActive"], _count: { _all: true } }),
     db.serviceType.count({ where: { isActive: true } }),
@@ -172,6 +172,7 @@ export async function getAvgTurnaround(): Promise<TurnaroundStat> {
 export async function getProgramCompletionStats(): Promise<ProgramCompletionStat[]> {
   const programs = await db.learningProgram.findMany({
     orderBy: [{ sortOrder: "asc" }, { slug: "asc" }],
+    where: { track: { not: "EXEMPT" } },
     select: {
       id: true,
       slug: true,

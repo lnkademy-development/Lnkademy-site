@@ -66,7 +66,7 @@ export async function getHubStats(): Promise<HubStatsPayload> {
       getServiceUsageCorrelation(),
       (async () => {
         const [programs, resources, partners, serviceTypes, serviceRequests] = await Promise.all([
-          db.learningProgram.count(),
+          db.learningProgram.count({ where: { track: { not: "EXEMPT" } } }),
           db.resourceLibraryItem.count(),
           db.partnerProfile.count(),
           db.serviceType.count(),

@@ -19,10 +19,7 @@ import {
   AlertCircle,
   CheckCircle2,
 } from "lucide-react";
-import {
-  chatHubAssistant,
-  requestHubService,
-} from "@/actions/hub-assistant";
+import { chatHubAssistant } from "@/actions/hub-assistant";
 import type { HubAssistantAction } from "@/lib/services/hub-assistant";
 
 // ─── Types ──────────────────────────────────────────────
@@ -148,28 +145,6 @@ export function HubAssistant({ variant = "floating", defaultOpen = false }: HubA
     [send, input],
   );
 
-  const requestService = useCallback(
-    async (action: Extract<HubAssistantAction, { kind: "service" }>) => {
-      const result = await requestHubService(action.serviceTypeId, action.partnerId);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `assistant-${Date.now()}`,
-          role: "assistant",
-          messageKey: result.ok
-            ? "instructorHub.assistant.serviceRequested"
-            : "instructorHub.assistant.serviceRequestFailed",
-          params: result.ok
-            ? {
-                requestNumber: result.requestNumber,
-              }
-            : undefined,
-        },
-      ]);
-    },
-    [],
-  );
-
   // ─── FAB (floating only) ──────────────────────────────
 
   if (variant === "floating" && !isOpen) {
@@ -257,7 +232,6 @@ export function HubAssistant({ variant = "floating", defaultOpen = false }: HubA
                         key={`${msg.id}-action-${i}`}
                         action={action}
                         t={t}
-                        onRequestService={requestService}
                       />
                     ))}
                   </div>
@@ -345,13 +319,9 @@ export function HubAssistant({ variant = "floating", defaultOpen = false }: HubA
 interface ActionCardProps {
   action: HubAssistantAction;
   t: ReturnType<typeof useTranslations>;
-  onRequestService: (action: Extract<HubAssistantAction, { kind: "service" }>) => Promise<void>;
 }
 
-function ActionCard({ action, t, onRequestService }: ActionCardProps) {
-  const [requesting, setRequesting] = useState(false);
-  const [requested, setRequested] = useState(false);
-
+function ActionCard({ action, t }: ActionCardProps) {
   if (action.kind === "program") {
     return (
       <Link
@@ -402,16 +372,9 @@ function ActionCard({ action, t, onRequestService }: ActionCardProps) {
 
   if (action.kind === "service") {
     return (
-      <button
-        onClick={() => {
-          setRequesting(true);
-          void onRequestService(action).finally(() => {
-            setRequesting(false);
-            setRequested(true);
-          });
-        }}
-        disabled={requesting || requested}
-        className="w-full flex items-center gap-3 p-3 bg-surface border border-border rounded-xl hover:border-hot/40 hover:bg-surface-muted transition-colors text-start disabled:opacity-60"
+      <Link
+        href={`/dashboard/instructor/hub/services?type=${encodeURIComponent(action.serviceTypeId)}`}
+        className="w-full flex items-center gap-3 p-3 bg-surface border border-border rounded-xl hover:border-hot/40 hover:bg-surface-muted transition-colors text-start"
       >
         <div className="w-9 h-9 rounded-lg bg-hot/10 flex items-center justify-center shrink-0">
           <Wrench className="w-[18px] h-[18px] text-hot" />
@@ -423,15 +386,9 @@ function ActionCard({ action, t, onRequestService }: ActionCardProps) {
           </p>
         </div>
         <span className="text-xs font-medium text-hot shrink-0">
-          {requesting ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : requested ? (
-            t("assistant.requested")
-          ) : (
-            t("assistant.requestService")
-          )}
+          {t("assistant.requestService")}
         </span>
-      </button>
+      </Link>
     );
   }
 

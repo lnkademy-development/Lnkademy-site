@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import {
   getResourceLibrary,
+  trackResourceView,
   type InstructorResourceView,
   type ResourceCategoryView,
 } from "@/actions/resource-library";
@@ -46,12 +47,21 @@ export default function HubResourcesPage() {
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const highlightedRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const viewedRef = useRef<Set<string>>(new Set());
 
-  const load = useCallback((slug: string | null, q: string) => {
+  const load = useCallback((slug: string | null, q: string, trackViews = false) => {
     getResourceLibrary(slug ?? undefined, q || undefined)
       .then((data) => {
         setCategories(data.categories);
         setItems(data.items);
+        if (trackViews) {
+          for (const item of data.items) {
+            if (!viewedRef.current.has(item.id)) {
+              viewedRef.current.add(item.id);
+              void trackResourceView(item.id).catch(() => {});
+            }
+          }
+        }
       })
       .catch((e) => setError(String(e)));
   }, []);
@@ -59,7 +69,7 @@ export default function HubResourcesPage() {
   useEffect(() => {
     const itemId = new URLSearchParams(window.location.search).get("item");
     if (itemId) setHighlighted(itemId);
-    load(null, "");
+    load(null, "", true);
   }, [load]);
 
   useEffect(() => {
@@ -219,7 +229,8 @@ export default function HubResourcesPage() {
                   )}
                   <div className="flex items-center justify-between mt-4">
                     <span className="text-[11px] text-text-muted">
-                      {item.downloadCount} {t("resources.downloads")}
+                      {item.viewCount} {t("resources.views")} · {item.downloadCount}{" "}
+                      {t("resources.downloads")}
                     </span>
                     {(item.fileUrl || item.externalUrl) && (
                       <a

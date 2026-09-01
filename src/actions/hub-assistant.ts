@@ -280,6 +280,7 @@ export interface MyServiceRequestView {
   updatedAt: Date;
   expectedDeliveryAt: Date | null;
   changeLog: MyServiceRequestLogEntry[];
+  myRating: number | null;
 }
 
 export async function getMyServiceRequests(): Promise<MyServiceRequestView[]> {
@@ -296,7 +297,9 @@ export async function getMyServiceRequests(): Promise<MyServiceRequestView[]> {
       message: true,
       createdAt: true,
       updatedAt: true,
+      partnerId: true,
       partner: { select: { name: true, averageTurnaroundDays: true, slaText: true } },
+      serviceTypeId: true,
       serviceType: { select: { name: true } },
       changeLog: {
         orderBy: { createdAt: "asc" },
@@ -311,6 +314,18 @@ export async function getMyServiceRequests(): Promise<MyServiceRequestView[]> {
       },
     },
   });
+
+  let myRatingByOffer = new Map<string, number>();
+  if (rows.length > 0) {
+    const myRatings = await db.serviceRating.findMany({
+      where: { userId },
+      select: { partnerId: true, serviceTypeId: true, rating: true },
+    });
+    for (const r of myRatings) {
+      myRatingByOffer.set(`${r.partnerId}:${r.serviceTypeId}`, r.rating);
+    }
+  }
+
   return rows.map((r) => ({
     id: r.id,
     requestNumber: r.id.slice(0, 8).toUpperCase(),
@@ -335,6 +350,7 @@ export async function getMyServiceRequests(): Promise<MyServiceRequestView[]> {
       changedByName: c.changedBy?.name ?? null,
       createdAt: c.createdAt,
     })),
+    myRating: myRatingByOffer.get(`${r.partnerId}:${r.serviceTypeId}`) ?? null,
   }));
 }
 

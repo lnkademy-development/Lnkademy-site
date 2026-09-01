@@ -43,6 +43,7 @@ export type Action =
   | "instructor.apply"
   | "instructor.application.review"
   | "instructor.hub.manage"
+  | "provider.apply"
   | "instructor.analytics.view"
   | "instructor.earnings.view"
   | "instructor.assistant.appoint"
@@ -196,6 +197,7 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
   "instructor.apply": { roles: ["STUDENT"] },
   "instructor.application.review": { roles: ["ADMIN", "SUPER_ADMIN"] },
   "instructor.hub.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "provider.apply": { roles: ["STUDENT"] },
   "instructor.analytics.view": { roles: ["INSTRUCTOR"] },
   "instructor.earnings.view": { roles: ["INSTRUCTOR"] },
   "instructor.assistant.appoint": { roles: ["INSTRUCTOR"], requireScope: "COURSE" },
@@ -313,6 +315,7 @@ export const ADMIN_PAGES: AdminPage[] = [
   { href: "/dashboard/admin/hub-assistant", label: "Hub Assistant Rules", actions: ["instructor.hub.manage"] },
   { href: "/dashboard/admin/instructor-hub-programs", label: "Instructor Hub Programs", actions: ["instructor.hub.manage"] },
   { href: "/dashboard/admin/partner-services", label: "Partner Services", actions: ["instructor.hub.manage"] },
+  { href: "/dashboard/admin/provider-applications", label: "Provider Applications", actions: ["instructor.hub.manage"] },
   { href: "/dashboard/admin/service-types", label: "Service Types", actions: ["instructor.hub.manage"] },
   { href: "/dashboard/admin/service-requests", label: "Service Requests", actions: ["instructor.hub.manage"] },
   { href: "/dashboard/admin/resource-library", label: "Resource Library", actions: ["instructor.hub.manage"] },

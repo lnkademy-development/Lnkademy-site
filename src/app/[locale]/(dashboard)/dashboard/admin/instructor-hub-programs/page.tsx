@@ -29,6 +29,7 @@ interface AdminProgram {
   description: string;
   track: string;
   status: string;
+  isCore: boolean;
   sortOrder: number;
   updatedAt: Date;
   _count: { modules: number };
@@ -156,6 +157,13 @@ export default function AdminHubProgramsPage() {
                     </span>
                     <span className={`px-2 py-0.5 text-xs rounded border font-medium ${TRACK_COLORS[p.track] ?? ""}`}>
                       {t(`track_${p.track}`)}
+                    </span>
+                    <span className={`px-2 py-0.5 text-xs rounded border font-medium ${
+                      p.isCore
+                        ? "bg-primary/10 text-primary border-primary/20"
+                        : "bg-accent/10 text-accent border-accent/20"
+                    }`}>
+                      {p.isCore ? t("tagCore") : t("tagAdditional")}
                     </span>
                   </div>
                   <p className="text-xs text-text-muted">

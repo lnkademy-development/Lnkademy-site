@@ -53,6 +53,7 @@ export async function Footer() {
         links: [
           { label: t("forInstructors"), href: "/for-instructors", external: false },
           { label: t("applyInstructor"), href: "/apply/instructor", external: false },
+          { label: t("applyProvider"), href: "/apply/provider", external: false },
         ],
       },
       {

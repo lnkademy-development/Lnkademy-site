@@ -22,6 +22,7 @@ import {
   partnerLogoUploadSchema,
   requestStatusTransitionSchema,
   markHandledSchema,
+  partnerOfferSchema,
 } from "@/lib/validations/partner-services";
 import type {
   PartnerIntegrationMode,
@@ -48,6 +49,9 @@ export interface AdminPartnerView {
   id: string;
   name: string;
   description: string | null;
+  bio: string | null;
+  keywords: string[];
+  portfolio: Array<{ title: string; url?: string; description?: string }> | null;
   logoUrl: string | null;
   websiteUrl: string | null;
   contactName: string | null;
@@ -62,14 +66,29 @@ export interface AdminPartnerView {
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
-  offers: { id: string; serviceTypeId: string; name: string; isActive: boolean }[];
+  offers: {
+    id: string;
+    serviceTypeId: string;
+    name: string;
+    cost: number | null;
+    description: string | null;
+    deliveryNote: string | null;
+    isActive: boolean;
+    sortOrder: number;
+    requestCount: number;
+    rating: { average: number | null; count: number };
+  }[];
   requestCount: number;
+  rating: { average: number | null; count: number };
 }
 
 function toAdminPartnerView(p: {
   id: string;
   name: string;
   description: string | null;
+  bio: string | null;
+  keywords: string[];
+  portfolio: unknown;
   logoUrl: string | null;
   websiteUrl: string | null;
   contactName: string | null;
@@ -84,13 +103,32 @@ function toAdminPartnerView(p: {
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
-  offers: { id: string; isActive: boolean; serviceType: { id: string; name: string } }[];
+  offers: {
+    id: string;
+    cost: unknown;
+    description: string | null;
+    deliveryNote: string | null;
+    isActive: boolean;
+    sortOrder: number;
+    serviceType: { id: string; name: string };
+  }[];
   _count: { serviceRequests: number };
+  ratings: { rating: number }[];
+  offerUsage: Record<string, number>;
 }): AdminPartnerView {
+  const ratingCount = p.ratings.length;
+  const ratingAvg = ratingCount
+    ? p.ratings.reduce((s, r) => s + r.rating, 0) / ratingCount
+    : null;
   return {
     id: p.id,
     name: p.name,
     description: p.description,
+    bio: p.bio,
+    keywords: p.keywords,
+    portfolio: Array.isArray(p.portfolio)
+      ? (p.portfolio as Array<{ title: string; url?: string; description?: string }>)
+      : null,
     logoUrl: p.logoUrl,
     websiteUrl: p.websiteUrl,
     contactName: p.contactName,
@@ -105,8 +143,20 @@ function toAdminPartnerView(p: {
     isActive: p.isActive,
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
-    offers: p.offers.map((o) => ({ id: o.id, serviceTypeId: o.serviceType.id, name: o.serviceType.name, isActive: o.isActive })),
+    offers: p.offers.map((o) => ({
+      id: o.id,
+      serviceTypeId: o.serviceType.id,
+      name: o.serviceType.name,
+      cost: o.cost != null ? Number(o.cost) : null,
+      description: o.description,
+      deliveryNote: o.deliveryNote,
+      isActive: o.isActive,
+      sortOrder: o.sortOrder,
+      requestCount: p.offerUsage[o.serviceType.id] ?? 0,
+      rating: { average: null, count: 0 },
+    })),
     requestCount: p._count.serviceRequests,
+    rating: { average: ratingAvg ? Number(ratingAvg.toFixed(2)) : null, count: ratingCount },
   };
 }
 
@@ -119,6 +169,9 @@ export async function listPartners(): Promise<AdminPartnerView[]> {
       id: true,
       name: true,
       description: true,
+      bio: true,
+      keywords: true,
+      portfolio: true,
       logoUrl: true,
       websiteUrl: true,
       contactName: true,
@@ -133,11 +186,39 @@ export async function listPartners(): Promise<AdminPartnerView[]> {
       isActive: true,
       createdAt: true,
       updatedAt: true,
-      offers: { select: { id: true, isActive: true, serviceType: { select: { id: true, name: true } } } },
+      offers: {
+        orderBy: { sortOrder: "asc" },
+        select: {
+          id: true,
+          cost: true,
+          description: true,
+          deliveryNote: true,
+          isActive: true,
+          sortOrder: true,
+          serviceType: { select: { id: true, name: true, isActive: true } },
+        },
+      },
+      ratings: { select: { rating: true } },
       _count: { select: { serviceRequests: true } },
     },
   });
-  return partners.map(toAdminPartnerView);
+
+  const serviceRequestAggs = await db.serviceRequest.groupBy({
+    by: ["partnerId", "serviceTypeId"],
+    _count: { _all: true },
+  });
+  const offerUsage = new Map<string, number>();
+  for (const r of serviceRequestAggs) {
+    offerUsage.set(`${r.partnerId}:${r.serviceTypeId}`, r._count._all);
+  }
+  const perPartnerUsage = new Map<string, Record<string, number>>();
+  for (const agg of serviceRequestAggs) {
+    const map = perPartnerUsage.get(agg.partnerId) ?? {};
+    map[agg.serviceTypeId] = agg._count._all;
+    perPartnerUsage.set(agg.partnerId, map);
+  }
+
+  return partners.map((p) => toAdminPartnerView({ ...p, offerUsage: perPartnerUsage.get(p.id) ?? {} }));
 }
 
 function normalizePartnerInput(input: unknown) {
@@ -446,6 +527,128 @@ export async function deleteServiceType(id: string): Promise<{ ok: true } | { ok
     return { ok: true };
   } catch (error) {
     console.error("[partner-services] delete service type failed:", error);
+    return { ok: false, error: error instanceof Error ? error.message : "INTERNAL_ERROR" };
+  }
+}
+
+// ─── Per-Partner Offers (MANUAL management of live services) ──
+
+export interface PartnerOfferEditRow {
+  serviceTypeId: string;
+  serviceTypeName: string;
+  serviceTypeActive: boolean;
+  offerId: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  cost: number | null;
+  description: string | null;
+  deliveryNote: string | null;
+  requestCount: number;
+}
+
+export interface PartnerOfferEditResponse {
+  partner: { id: string; name: string };
+  offers: PartnerOfferEditRow[];
+}
+
+export async function getPartnerOffersForEdit(
+  partnerId: string,
+): Promise<PartnerOfferEditResponse> {
+  const { userId } = await requireAdminHubSession();
+  await checkRateLimit(`hubAdmin:${userId}`, RATE_LIMITS.ADMIN_ACTION);
+
+  const partner = await db.partnerProfile.findUnique({
+    where: { id: partnerId },
+    select: { id: true, name: true },
+  });
+  if (!partner) throw new Error("NOT_FOUND: Partner not found");
+
+  const [serviceTypes, offers, usage] = await Promise.all([
+    db.serviceType.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, isActive: true } }),
+    db.partnerServiceOffer.findMany({
+      where: { partnerId },
+      select: { id: true, serviceTypeId: true, isActive: true, sortOrder: true, cost: true, description: true, deliveryNote: true },
+    }),
+    db.serviceRequest.groupBy({
+      by: ["serviceTypeId"],
+      where: { partnerId },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const offerMap = new Map(offers.map((o) => [o.serviceTypeId, o]));
+  const usageMap = new Map(usage.map((u) => [u.serviceTypeId, u._count._all]));
+
+  return {
+    partner,
+    offers: serviceTypes.map((st) => {
+      const o = offerMap.get(st.id);
+      return {
+        serviceTypeId: st.id,
+        serviceTypeName: st.name,
+        serviceTypeActive: st.isActive,
+        offerId: o?.id ?? null,
+        isActive: o?.isActive ?? false,
+        sortOrder: o?.sortOrder ?? 0,
+        cost: o?.cost != null ? Number(o.cost) : null,
+        description: o?.description ?? null,
+        deliveryNote: o?.deliveryNote ?? null,
+        requestCount: usageMap.get(st.id) ?? 0,
+      };
+    }),
+  };
+}
+
+export async function savePartnerOffers(
+  partnerId: string,
+  input: unknown,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const { userId } = await requireAdminHubSession();
+    await checkRateLimit(`hubAdmin:${userId}`, RATE_LIMITS.ADMIN_ACTION);
+
+    const parsed = partnerOfferSchema.parse({ partnerId, offers: input });
+    const partner = await db.partnerProfile.findUnique({
+      where: { id: partnerId },
+      select: { id: true },
+    });
+    if (!partner) return { ok: false, error: "NOT_FOUND" };
+
+    const existing = await db.partnerServiceOffer.findMany({
+      where: { partnerId },
+      select: { id: true, serviceTypeId: true },
+    });
+    const existingMap = new Map(existing.map((o) => [o.serviceTypeId, o]));
+
+    for (const off of parsed.offers) {
+      const prev = existingMap.get(off.serviceTypeId);
+      const data = {
+        isActive: off.isActive,
+        sortOrder: off.sortOrder,
+        cost: off.cost ?? null,
+        description: off.description || null,
+        deliveryNote: off.deliveryNote || null,
+      };
+      if (prev) {
+        await db.partnerServiceOffer.update({ where: { id: prev.id }, data });
+      } else if (off.isActive) {
+        await db.partnerServiceOffer.create({
+          data: { partnerId, serviceTypeId: off.serviceTypeId, ...data },
+        });
+      }
+    }
+
+    await createAuditLog({
+      actorUserId: userId,
+      action: "hub.partner.offers.update",
+      targetType: "PartnerProfile",
+      targetId: partnerId,
+      details: { offerCount: parsed.offers.filter((o) => o.isActive).length },
+    });
+
+    return { ok: true };
+  } catch (error) {
+    console.error("[partner-services] save offers failed:", error);
     return { ok: false, error: error instanceof Error ? error.message : "INTERNAL_ERROR" };
   }
 }

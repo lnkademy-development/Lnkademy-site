@@ -6,12 +6,10 @@ import {
   AlertCircle,
   ChevronDown,
   ChevronRight,
-  Activity,
   CheckCircle2,
   History,
   Send,
-  Copy,
-  Check,
+  MessageSquare,
   ShieldCheck,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -19,15 +17,13 @@ import {
   getServiceRequestQueue,
   reviewServiceRequest,
   advanceServiceRequestStatus,
-  routeServiceRequestToPartnerAction,
-  markServiceRequestHandled,
-  pollServiceRequestStatus,
   type ServiceRequestAdminView,
   type ServiceRequestQueueFilters,
 } from "@/actions/partner-services";
 import {
-  addServiceRequestNote,
-  getServiceRequestNotes,
+  listServiceRequestMessages,
+  sendServiceRequestMessage,
+  type ServiceRequestMessageView,
 } from "@/actions/hub-service-form";
 import { getAllowedTransitions } from "@/lib/services/service-request-state";
 import type { ServiceRequestStatus } from "@prisma/client";
@@ -47,12 +43,10 @@ export default function AdminServiceRequestsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [transitionTarget, setTransitionTarget] = useState<Record<string, string>>({});
   const [transitionNote, setTransitionNote] = useState<Record<string, string>>({});
-  const [handledNote, setHandledNote] = useState<Record<string, string>>({});
-  const [routeResult, setRouteResult] = useState<Record<string, string>>({});
-  const [copied, setCopied] = useState<string | null>(null);
-  const [adminNotes, setAdminNotes] = useState<Record<string, Array<{ id: string; note: string; authorName: string | null; createdAt: Date }>>>({});
-  const [noteText, setNoteText] = useState<Record<string, string>>({});
-  const [noteLoading, setNoteLoading] = useState<string | null>(null);
+  const [threads, setThreads] = useState<Record<string, ServiceRequestMessageView[]>>({});
+  const [threadText, setThreadText] = useState<Record<string, string>>({});
+  const [threadBusy, setThreadBusy] = useState<string | null>(null);
+  const [threadLoading, setThreadLoading] = useState<string | null>(null);
 
   const load = useCallback((filters: ServiceRequestQueueFilters) => {
     getServiceRequestQueue(filters)
@@ -93,20 +87,12 @@ export default function AdminServiceRequestsPage() {
     });
   }, [requests, filterStatus, filterPartner, filterService]);
 
-  const toggle = (id: string) => {
-    const willOpen = !expanded[id];
-    setExpanded((e) => ({ ...e, [id]: !e[id] }));
-    if (willOpen && !adminNotes[id]) {
-      loadNotes(id);
-    }
-  };
-
   const run = async (id: string, fn: () => Promise<unknown>) => {
     setBusy(id);
     setError(null);
     try {
-      const res = (await fn()) as { ok: boolean; error?: string; deepLink?: string | null };
-      if (res && !res.ok) setError(res.error ?? "FAILED");
+      const res = (await fn()) as { ok?: boolean; error?: string };
+      if (res && res.ok === false) setError(res.error ?? "FAILED");
     } catch (e) {
       setError(String(e));
     } finally {
@@ -114,34 +100,38 @@ export default function AdminServiceRequestsPage() {
     }
   };
 
-  const copyText = async (id: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(id);
-      setTimeout(() => setCopied(null), 1500);
-    } catch {
-      // clipboard unavailable
+  const reloadCurrent = () =>
+    load({ status: filterStatus, partnerId: filterPartner, serviceTypeId: filterService });
+
+  const toggle = (id: string) => {
+    const willOpen = !expanded[id];
+    setExpanded((e) => ({ ...e, [id]: !e[id] }));
+    if (willOpen && !threads[id]) {
+      setThreadLoading(id);
+      listServiceRequestMessages(id)
+        .then((msgs) => setThreads((s) => ({ ...s, [id]: msgs })))
+        .catch((e) => setError(String(e)))
+        .finally(() => setThreadLoading(null));
     }
   };
 
-  const loadNotes = async (requestId: string) => {
-    try {
-      const notes = await getServiceRequestNotes(requestId);
-      setAdminNotes((prev) => ({ ...prev, [requestId]: notes }));
-    } catch {}
+  const reloadThread = async (id: string) => {
+    const msgs = await listServiceRequestMessages(id);
+    setThreads((s) => ({ ...s, [id]: msgs }));
   };
 
-  const handleAddNote = async (requestId: string) => {
-    const text = noteText[requestId]?.trim();
-    if (!text) return;
-    setNoteLoading(requestId);
-    const result = await addServiceRequestNote(requestId, text);
-    setNoteLoading(null);
-    if (result.ok) {
-      setNoteText((prev) => ({ ...prev, [requestId]: "" }));
-      await loadNotes(requestId);
+  const sendThreadMsg = async (id: string) => {
+    const body = (threadText[id] ?? "").trim();
+    if (!body) return;
+    setThreadBusy(id);
+    setError(null);
+    const res = await sendServiceRequestMessage(id, body);
+    setThreadBusy(null);
+    if (res.ok) {
+      await reloadThread(id);
+      setThreadText((s) => ({ ...s, [id]: "" }));
     } else {
-      setError(result.error);
+      setError(res.error);
     }
   };
 
@@ -212,12 +202,11 @@ export default function AdminServiceRequestsPage() {
         {filtered.map((req) => {
           const isOpen = expanded[req.id];
           const busyThis = busy === req.id;
-          const allowed = getAllowedTransitions(req.status).filter((s) => s !== "SENT_TO_PARTNER");
-          const needsReview = req.status === "REQUESTED";
-          const canRoute = req.status === "UNDER_REVIEW";
-          const isManualPending =
-            req.integrationMode === "MANUAL" && req.handoffStatus === "PENDING" && req.status === "SENT_TO_PARTNER";
-          const canPoll = req.integrationMode === "API" && Boolean(req.externalReferenceId);
+          const allowed = getAllowedTransitions(req.status);
+          const canSend = req.status === "REQUESTED" || req.status === "UNDER_REVIEW";
+          const canDone = ["SENT_TO_PARTNER", "ACCEPTED", "IN_PROGRESS", "WAITING_FOR_CUSTOMER"].includes(
+            req.status,
+          );
           return (
             <div key={req.id} className="bg-surface border border-border rounded-xl">
               <div className="flex items-center gap-3 p-4 cursor-pointer" onClick={() => toggle(req.id)}>
@@ -226,46 +215,8 @@ export default function AdminServiceRequestsPage() {
                     <ChevronDown className="w-4 h-4 text-text-muted" />
                   ) : (
                     <ChevronRight className="w-4 h-4 text-text-muted" />
-                    )}
-                  </div>
-
-                  {/* Admin Notes */}
-                  <div className="pt-3 border-t border-border">
-                    <p className="text-xs font-medium text-text-muted mb-2">Admin Notes</p>
-                    {adminNotes[req.id] && adminNotes[req.id].length > 0 && (
-                      <div className="space-y-2 mb-3">
-                        {adminNotes[req.id].map((n) => (
-                          <div key={n.id} className="bg-surface-muted rounded-lg p-3">
-                            <p className="text-sm text-text">{n.note}</p>
-                            <p className="text-[10px] text-text-muted mt-1">
-                              {n.authorName ?? "Admin"} · {n.createdAt.toLocaleString()}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    <div className="flex items-end gap-2">
-                      <input
-                        value={noteText[req.id] ?? ""}
-                        onChange={(e) => setNoteText((n) => ({ ...n, [req.id]: e.target.value }))}
-                        placeholder="Add a note..."
-                        className="flex-1 px-3 py-2 text-sm bg-surface-alt border border-border rounded-lg outline-none focus:border-primary"
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" && !e.shiftKey) {
-                            e.preventDefault();
-                            void handleAddNote(req.id);
-                          }
-                        }}
-                      />
-                      <button
-                        onClick={() => void handleAddNote(req.id)}
-                        disabled={noteLoading === req.id || !(noteText[req.id]?.trim())}
-                        className="px-3 py-2 text-sm font-medium bg-surface-muted text-text border border-border rounded-lg hover:bg-surface-alt disabled:opacity-50 transition-colors"
-                      >
-                        {noteLoading === req.id ? <Loader2 className="w-4 h-4 animate-spin" /> : "Add"}
-                      </button>
-                    </div>
-                  </div>
+                  )}
+                </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-mono text-xs text-text-muted">{req.requestNumber}</span>
@@ -277,20 +228,12 @@ export default function AdminServiceRequestsPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span
-                    className={`text-xs font-medium rounded-full px-2 py-0.5 ${
-                      req.handoffStatus === "HANDED_OFF"
-                        ? "text-accent bg-accent/10"
-                        : req.handoffStatus === "FAILED"
-                          ? "text-red-500 bg-red-50"
-                          : "text-hot bg-hot/10"
-                    }`}
-                  >
-                    {r(`handoff_${req.handoffStatus}` as never)}
-                  </span>
-                  <span className="text-xs font-medium text-text-muted bg-surface-muted rounded-full px-2 py-0.5">
-                    {r(`mode_${req.integrationMode}` as never)}
-                  </span>
+                  {threads[req.id] && threads[req.id].length > 0 && (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-text-muted bg-surface-muted rounded-full px-2 py-0.5">
+                      <MessageSquare className="w-3 h-3" />
+                      {threads[req.id].length}
+                    </span>
+                  )}
                   <span className="text-xs font-semibold rounded-full px-2 py-0.5 bg-primary/10 text-primary">
                     {r(`status_${req.status}` as never)}
                   </span>
@@ -312,13 +255,6 @@ export default function AdminServiceRequestsPage() {
                       <span className="font-medium text-text">{r("service")}: </span>
                       {req.serviceType?.name ?? "—"}
                     </p>
-                    {req.externalReferenceId && (
-                      <p className="text-text-muted">
-                        <span className="font-medium text-text">{r("externalRef")}: </span>
-                        <span className="font-mono">{req.externalReferenceId}</span>
-                        {req.externalStatus ? ` · ${req.externalStatus}` : ""}
-                      </p>
-                    )}
                     <p className="text-text-muted">
                       <span className="font-medium text-text">{r("expectedDelivery")}: </span>
                       {req.expectedDeliveryAt ? req.expectedDeliveryAt.toLocaleDateString() : "—"}
@@ -336,37 +272,74 @@ export default function AdminServiceRequestsPage() {
                     </p>
                   </div>
 
-                  {req.deepLink && (
-                    <div className="flex items-center gap-2 p-3 bg-surface-muted border border-border rounded-lg">
-                      <span className="text-xs font-medium text-text-muted shrink-0">
-                        {r("deepLinkLabel")}
-                      </span>
-                      <span className="font-mono text-xs text-text truncate">{req.deepLink}</span>
+                  <div>
+                    <p className="flex items-center gap-1.5 text-xs font-medium text-text-muted mb-2">
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      {r("threadTitle")}
+                    </p>
+                    {threadLoading === req.id ? (
+                      <div className="flex items-center gap-2 text-xs text-text-muted py-2">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        {r("threadLoading")}
+                      </div>
+                    ) : (threads[req.id] ?? []).length === 0 ? (
+                      <p className="text-xs text-text-muted py-2">{r("threadEmpty")}</p>
+                    ) : (
+                      <div className="space-y-2 max-h-64 overflow-y-auto mb-3 pr-1">
+                        {(threads[req.id] ?? []).map((m) => {
+                          const mine = m.senderRole === "ADMIN";
+                          return (
+                            <div
+                              key={m.id}
+                              className={`max-w-[85%] rounded-xl px-3 py-2 text-sm ${
+                                mine
+                                  ? "bg-accent/10 border border-accent/20 text-text ml-auto"
+                                  : "bg-hot/10 border border-hot/20 text-text"
+                              }`}
+                            >
+                              <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                              <p className="text-[10px] text-text-muted mt-1">
+                                {mine
+                                  ? r("threadYou")
+                                  : m.authorName ?? r("threadInstructor")}
+                                {" · "}
+                                {new Date(m.createdAt).toLocaleString()}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="flex items-end gap-2">
+                      <textarea
+                        value={threadText[req.id] ?? ""}
+                        onChange={(e) => setThreadText((s) => ({ ...s, [req.id]: e.target.value }))}
+                        rows={2}
+                        placeholder={r("threadPlaceholder")}
+                        className="flex-1 px-3 py-2 text-sm bg-surface-alt border border-border rounded-lg outline-none focus:border-primary resize-none"
+                      />
                       <button
-                        onClick={() => void copyText(req.id, req.deepLink!)}
-                        className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary-light shrink-0 transition-colors"
+                        onClick={() => void sendThreadMsg(req.id)}
+                        disabled={threadBusy === req.id || !(threadText[req.id] ?? "").trim()}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium bg-primary text-white rounded-lg hover:bg-primary-light disabled:opacity-50 transition-colors"
                       >
-                        {copied === req.id ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" />
-                            {r("copied")}
-                          </>
+                        {threadBusy === req.id ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
                         ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" />
-                            {r("copyLink")}
-                          </>
+                          <Send className="w-4 h-4" />
                         )}
+                        {r("threadSend")}
                       </button>
                     </div>
-                  )}
+                  </div>
 
                   <div className="flex flex-wrap items-end gap-3">
-                    {needsReview && (
+                    {req.status === "REQUESTED" && (
                       <button
-                        onClick={() => void run(req.id, () => reviewServiceRequest(req.id).then(() => load({ status: filterStatus, partnerId: filterPartner, serviceTypeId: filterService })))}
+                        onClick={() => void run(req.id, () => reviewServiceRequest(req.id).then(() => reloadCurrent()))}
                         disabled={busyThis}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium bg-primary text-white rounded-lg hover:bg-primary-light disabled:opacity-50 transition-colors"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium bg-surface-muted text-text border border-border rounded-lg hover:bg-surface-alt disabled:opacity-50 transition-colors"
                       >
                         {busyThis && <Loader2 className="w-4 h-4 animate-spin" />}
                         <ShieldCheck className="w-4 h-4" />
@@ -374,16 +347,11 @@ export default function AdminServiceRequestsPage() {
                       </button>
                     )}
 
-                    {canRoute && (
+                    {canSend && (
                       <button
                         onClick={() =>
                           void run(req.id, () =>
-                            routeServiceRequestToPartnerAction(req.id).then((res) => {
-                              if (res.ok && res.deepLink) {
-                                setRouteResult((m) => ({ ...m, [req.id]: res.deepLink! }));
-                              }
-                              return load({ status: filterStatus, partnerId: filterPartner, serviceTypeId: filterService });
-                            }),
+                            advanceServiceRequestStatus(req.id, { status: "SENT_TO_PARTNER" }).then(() => reloadCurrent()),
                           )
                         }
                         disabled={busyThis}
@@ -391,52 +359,23 @@ export default function AdminServiceRequestsPage() {
                       >
                         {busyThis && <Loader2 className="w-4 h-4 animate-spin" />}
                         <Send className="w-4 h-4" />
-                        {r("routeToPartner")}
+                        {r("sendToProvider")}
                       </button>
                     )}
 
-                    {routeResult[req.id] && (
-                      <span className="text-xs text-text-muted flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-accent" />
-                        {r("deepLinkLabel")}
-                        <button
-                          onClick={() => void copyText(`${req.id}-route`, routeResult[req.id]!)}
-                          className="text-primary hover:text-primary-light inline-flex items-center gap-1"
-                        >
-                          {copied === `${req.id}-route` ? r("copied") : r("copyLink")}
-                        </button>
-                      </span>
-                    )}
-
-                    {isManualPending && (
-                      <div className="flex items-end gap-2">
-                        <input
-                          value={handledNote[req.id] ?? ""}
-                          onChange={(e) => setHandledNote((n) => ({ ...n, [req.id]: e.target.value }))}
-                          placeholder={r("markHandledNote")}
-                          className="px-3 py-2 text-sm bg-surface-alt border border-border rounded-lg outline-none focus:border-primary"
-                        />
-                        <button
-                          onClick={() => void run(req.id, () => markServiceRequestHandled(req.id, { note: handledNote[req.id] }).then(() => load({ status: filterStatus, partnerId: filterPartner, serviceTypeId: filterService })))}
-                          disabled={busyThis}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium bg-accent text-white rounded-lg hover:bg-accent/90 disabled:opacity-50 transition-colors"
-                        >
-                          {busyThis && <Loader2 className="w-4 h-4 animate-spin" />}
-                          <CheckCircle2 className="w-4 h-4" />
-                          {r("markHandled")}
-                        </button>
-                      </div>
-                    )}
-
-                    {canPoll && (
+                    {canDone && (
                       <button
-                        onClick={() => void run(req.id, () => pollServiceRequestStatus(req.id).then(() => load({ status: filterStatus, partnerId: filterPartner, serviceTypeId: filterService })))}
+                        onClick={() =>
+                          void run(req.id, () =>
+                            advanceServiceRequestStatus(req.id, { status: "COMPLETED" }).then(() => reloadCurrent()),
+                          )
+                        }
                         disabled={busyThis}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium bg-surface-muted text-text border border-border rounded-lg hover:bg-surface-alt disabled:opacity-50 transition-colors"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium bg-accent text-white rounded-lg hover:bg-accent/90 disabled:opacity-50 transition-colors"
                       >
                         {busyThis && <Loader2 className="w-4 h-4 animate-spin" />}
-                        <Activity className="w-4 h-4" />
-                        {r("pollStatus")}
+                        <CheckCircle2 className="w-4 h-4" />
+                        {r("markDone")}
                       </button>
                     )}
 
@@ -466,7 +405,7 @@ export default function AdminServiceRequestsPage() {
                               advanceServiceRequestStatus(req.id, {
                                 status: transitionTarget[req.id],
                                 note: transitionNote[req.id],
-                              }).then(() => load({ status: filterStatus, partnerId: filterPartner, serviceTypeId: filterService })),
+                              }).then(() => reloadCurrent()),
                             )
                           }
                           disabled={busyThis || !transitionTarget[req.id]}

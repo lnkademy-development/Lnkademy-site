@@ -1919,3 +1919,35 @@ Disabling only flips `FeatureFlag.enabled`; no related rows are deleted/cleared.
 - Fresh dev-log loads of `/dashboard/instructor` and `/dashboard/instructor/earnings`: both HTTP 200, **0** "Decimal objects are not supported", 0 errors; prior log confirmed the old `balanceAfter: Decimal` leak and its absence after the fix.
 - Both consumers of `getInstructorEarnings` (dashboard + earnings pages) verified against the new return shape.
 - No DB/schema/migration changes; authorization (`requireInstructorSession`) untouched.
+
+## 43. Addendum (2026-09-01) — Hub always-open programs + core/additional roadmap
+
+### 43.1 Problem
+The original Learning Center gated programs by instructor track (BEGINNER/ADVANCED/EXEMPT) with a `locked` state, so an instructor could only see programs on their own track and had to "unlock" further tracks. Business now wants the Hub to behave as an **always-open roadmap**: every published program is accessible to every instructor; programs are numbered like a roadmap and tagged **core** (the required path) vs **additional** (optional but rewarding); and there is **no `Locked` category** on the Hub.
+
+### 43.2 Data model (`LearningProgram.isCore`)
+- Added `isCore Boolean @default(true)` — marks a program as part of the core roadmap (`true`) or an additional/optional program (`false`). Applied via direct SQL (`ALTER TABLE "LearningProgram" ADD COLUMN IF NOT EXISTS "isCore" BOOLEAN NOT NULL DEFAULT true`) on :5433 + `prisma format` + `prisma generate`. No Prisma migration file (per project's live-DB SQL workflow).
+
+### 43.3 Availability (no `locked`)
+- New `programAvailability(status)` in `src/lib/services/learning-center.ts` → `"available"` (PUBLISHED) | `"comingSoon"` (DRAFT/ARCHIVED = admin-disabled).
+- `getInstructorHubLanding`: every program resolves to available | comingSoon; `isCore` + `sortOrder` returned; removed the `TRACK_RANK`/`userRank` gating branch. `unlockedTracks` is still returned (used by callers/assistant context) but no longer gates visibility.
+- `getLearningProgram`: any instructor with a track may open any program; only non-PUBLISHED is gated to admin preview (returns `COMING_SOON`); the `LOCKED` result was removed (kept in the player only as harmless dead handling).
+- `requireLessonAccess`: only the exempt-skip rule + PUBLISHED check (admin preview for unpublished) remain; the track-unlock check was removed.
+
+### 43.4 Roadmap + tags (instructor Hub landing)
+- Available programs render as a numbered roadmap (`idx+1` step circle, `sortOrder`-ordered) with `Core` (Star) / `Additional` (Sparkles) badges; the **Locked section was removed**; Coming Soon persists for admin-disabled programs and is also tagged.
+
+### 43.5 Bonus / weighting for completing additional programs
+- `getAdditionalProgramBonusMap(instructorIds)` counts completed `!isCore` published programs per instructor.
+- `getInstructorStandingScoreMap` (`src/lib/services/badges.ts`) adds `0.05 × additionalProgramsCompleted` (cap `0.2`) to the badge-based standing score, which scales the `standingWeight` term in `src/lib/services/recommendation.ts` — i.e. finishing **additional** programs boosts "appearing"/visibility weight.
+- `instructor-journey.ts`: added `hubAdditionalBonus` milestone kind + `summary.hubAdditionalCompleted`.
+
+### 43.6 Admin + dashboard
+- Admin program pages: Core/Additional tag selector (new/edit) + list badge; `sortOrder` relabeled "Roadmap step" (+hint); `status_*`/publish/lock labels updated to the always-open model.
+- Dashboard quick card (`getInstructorHubSnapshot`): `nextProgram` is now chosen only among **available + started** programs; disabled (coming-soon) programs get **no** dashboard card.
+
+### 43.7 i18n (en/ar)
+`instructorHub.tagCore/tagAdditional`; `instructorHubAdmin.fieldTag/fieldTagHint/tagCore/tagAdditional/fieldSortOrderHint` + updated `publishHint/lock/lockHint/status_*`. Both files parse clean.
+
+### 43.8 Verification (2026-09-01)
+`npx tsc --noEmit` exit 0; `CI=1 npx next build` GREEN (Compiled successfully, exit 0); en/ar JSON valid.

@@ -76,6 +76,7 @@ export interface InstructorResourceView {
   itemType: ResourceLibraryItemType;
   tags: string[];
   downloadCount: number;
+  viewCount: number;
   fileUrl: string | null;
   externalUrl: string | null;
 }
@@ -87,6 +88,7 @@ const instructorSelect = {
   itemType: true,
   tags: true,
   downloadCount: true,
+  viewCount: true,
   fileUrl: true,
   externalUrl: true,
   category: { select: { name: true } },
@@ -99,6 +101,7 @@ function toInstructorView(i: {
   itemType: ResourceLibraryItemType;
   tags: string[];
   downloadCount: number;
+  viewCount: number;
   fileUrl: string | null;
   externalUrl: string | null;
   category: { name: string } | null;
@@ -111,6 +114,7 @@ function toInstructorView(i: {
     itemType: i.itemType,
     tags: i.tags,
     downloadCount: i.downloadCount,
+    viewCount: i.viewCount,
     fileUrl: i.fileUrl,
     externalUrl: i.externalUrl,
   };
@@ -161,7 +165,7 @@ export async function getResourceLibrary(
             }
           : {}),
       },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      orderBy: [{ downloadCount: "desc" }, { viewCount: "desc" }, { createdAt: "desc" }, { id: "asc" }],
       select: instructorSelect,
     }),
   ]);
@@ -176,6 +180,20 @@ export async function getResourceLibrary(
     })),
     items: items.map(toInstructorView),
   };
+}
+
+/**
+ * Increment an item's view counter. Fire-and-forget usage signal for the
+ * instructor-facing "sort by real usage" ranking. Rate-limited per user.
+ */
+export async function trackResourceView(itemId: string) {
+  const { userId } = await requireInstructorSession();
+  await checkRateLimit(`resourceView:${userId}`, RATE_LIMITS.ADMIN_ACTION);
+  await db.resourceLibraryItem.update({
+    where: { id: itemId },
+    data: { viewCount: { increment: 1 } },
+  });
+  return { ok: true as const };
 }
 
 // ─── Admin: Categories ───────────────────────────────────

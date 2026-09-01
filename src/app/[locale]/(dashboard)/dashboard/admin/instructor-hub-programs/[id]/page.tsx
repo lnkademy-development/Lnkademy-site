@@ -58,6 +58,7 @@ interface Program {
   thumbnailUrl: string | null;
   track: string;
   status: string;
+  isCore: boolean;
   sortOrder: number;
   modules: Module[];
 }
@@ -130,6 +131,7 @@ export default function EditHubProgramPage() {
         description: program.description,
         track: program.track as "BEGINNER" | "ADVANCED" | "EXEMPT",
         status: program.status as "DRAFT" | "PUBLISHED" | "ARCHIVED",
+        isCore: program.isCore,
         thumbnailUrl: program.thumbnailUrl ?? "",
         sortOrder: program.sortOrder,
       });
@@ -367,7 +369,37 @@ export default function EditHubProgramPage() {
               onChange={(e) => setProgram((p) => p && { ...p, sortOrder: Number(e.target.value) })}
               className={inputCls}
             />
+            <p className="text-xs text-text-muted mt-1">{t("fieldSortOrderHint")}</p>
           </div>
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-text mb-2">{t("fieldTag")}</label>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setProgram((p) => p && { ...p, isCore: true })}
+              className={`flex-1 px-3 py-2 rounded-lg border text-sm font-medium transition-colors ${
+                program.isCore
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-border bg-surface text-text-muted hover:bg-surface-muted"
+              }`}
+            >
+              {t("tagCore")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setProgram((p) => p && { ...p, isCore: false })}
+              className={`flex-1 px-3 py-2 rounded-lg border text-sm font-medium transition-colors ${
+                !program.isCore
+                  ? "border-accent bg-accent/10 text-accent"
+                  : "border-border bg-surface text-text-muted hover:bg-surface-muted"
+              }`}
+            >
+              {t("tagAdditional")}
+            </button>
+          </div>
+          <p className="text-xs text-text-muted mt-1">{t("fieldTagHint")}</p>
         </div>
 
         <div className="flex items-center gap-3 mt-5">

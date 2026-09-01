@@ -24,6 +24,10 @@ export function titleKeyForPoints(points: number): string | null {
 export const DEFAULT_BADGE_WEIGHT = 0.05;
 const MAX_BADGE_WEIGHT = 0.5;
 
+// Visibility bonus for completing additional (non-core) hub programs.
+const HUB_ADDITIONAL_BONUS_PER_PROGRAM = 0.05;
+const HUB_ADDITIONAL_BONUS_CAP = 0.2;
+
 export async function getInstructorBadgeWeight(): Promise<number> {
   const weight = await getNumberSetting("instructor_badge_weight", DEFAULT_BADGE_WEIGHT);
   if (!Number.isFinite(weight)) return DEFAULT_BADGE_WEIGHT;
@@ -223,9 +227,16 @@ export async function getInstructorStandingScoreMap(
     _sum: { points: true },
   });
   const maxPoints = max._sum.points ?? 0;
+  // Instructors who complete ADDITIONAL hub programs earn a visibility bonus
+  // on top of their badge-based standing (more completed additional programs →
+  // more "appearing"/visibility weight).
+  const { getAdditionalProgramBonusMap } = await import("@/lib/services/learning-center");
+  const hubBonus = await getAdditionalProgramBonusMap(instructorIds);
   const map = new Map<string, number>();
   for (const [id, pts] of points) {
-    map.set(id, maxPoints > 0 ? Math.min(1, pts / maxPoints) : 0);
+    const base = maxPoints > 0 ? Math.min(1, pts / maxPoints) : 0;
+    const bonus = Math.min((hubBonus.get(id) ?? 0) * HUB_ADDITIONAL_BONUS_PER_PROGRAM, HUB_ADDITIONAL_BONUS_CAP);
+    map.set(id, Math.min(1, base + bonus));
   }
   return map;
 }

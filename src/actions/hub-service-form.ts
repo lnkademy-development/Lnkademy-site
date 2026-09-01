@@ -35,6 +35,25 @@ async function requireAdminSession() {
 
 // ─── Types ──────────────────────────────────────────────
 
+function normalizePortfolio(
+  portfolio: unknown,
+): Array<{ title: string; url?: string; description?: string }> | null {
+  if (!Array.isArray(portfolio)) return null;
+  const out: Array<{ title: string; url?: string; description?: string }> = [];
+  for (const item of portfolio) {
+    if (typeof item !== "object" || item === null) continue;
+    const o = item as Record<string, unknown>;
+    const title = typeof o.title === "string" ? o.title : "";
+    if (!title) continue;
+    out.push({
+      title,
+      url: typeof o.url === "string" ? o.url : undefined,
+      description: typeof o.description === "string" ? o.description : undefined,
+    });
+  }
+  return out;
+}
+
 export interface FormFieldView {
   id: string;
   label: string;
@@ -53,7 +72,26 @@ export interface ServiceWithFormFields {
   pricingInfo: string | null;
   cost: number | null;
   deliveryNote: string | null;
-  partners: { id: string; name: string }[];
+  createdAt: Date;
+  rating: { average: number | null; count: number };
+  partners: {
+    id: string;
+    name: string;
+    description: string | null;
+    categories: string[];
+    logoUrl: string | null;
+    bio: string | null;
+    websiteUrl: string | null;
+    averageTurnaroundDays: number | null;
+    slaText: string | null;
+    portfolio: Array<{ title: string; url?: string; description?: string }> | null;
+    // Per-partner (offer-level) pricing/delivery customization, overriding the
+    // service's global cost when set.
+    price: number | null;
+    deliveryNote: string | null;
+    rating: { average: number | null; count: number };
+    offersCount: number;
+  }[];
   formFields: FormFieldView[];
 }
 
@@ -257,64 +295,261 @@ export async function getServiceRequestNotes(
   }));
 }
 
-// ─── Instructor: Services with form fields + cost ───────
+// ─── Admin ↔ Instructor: request message thread ─────────
 
-export async function getHubServicesWithFormFields(): Promise<ServiceWithFormFields[]> {
-  const { userId } = await requireInstructorSession();
-  const services = await db.serviceType.findMany({
-    where: {
-      isActive: true,
-      offers: { some: { isActive: true, partner: { isActive: true } } },
-    },
-    orderBy: { name: "asc" },
+export interface ServiceRequestMessageView {
+  id: string;
+  senderRole: "INSTRUCTOR" | "ADMIN";
+  body: string;
+  authorName: string | null;
+  createdAt: Date;
+}
+
+// Grants thread access to an admin OR the owning instructor.
+async function requireRequestThreadAccess(serviceRequestId: string) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+
+  const request = await db.serviceRequest.findUnique({
+    where: { id: serviceRequestId },
+    select: { userId: true },
+  });
+  if (!request) throw new Error("NOT_FOUND");
+
+  const isAdmin = Boolean(can(user, "instructor.hub.manage"));
+  const isOwner = request.userId === session.user.id;
+  if (!isAdmin && !isOwner) throw new Error("FORBIDDEN: No access to this request");
+
+  const senderRole = isAdmin ? "ADMIN" : "INSTRUCTOR";
+  return { userId: session.user.id, user, senderRole } as {
+    userId: string;
+    user: typeof user;
+    senderRole: "ADMIN" | "INSTRUCTOR";
+  };
+}
+
+export async function listServiceRequestMessages(
+  serviceRequestId: string,
+): Promise<ServiceRequestMessageView[]> {
+  const { userId } = await requireRequestThreadAccess(serviceRequestId);
+  await checkRateLimit(`hubMessages:${userId}`, RATE_LIMITS.HUB_ASSISTANT);
+  const messages = await db.serviceRequestMessage.findMany({
+    where: { serviceRequestId },
+    orderBy: { createdAt: "asc" },
     select: {
       id: true,
-      name: true,
-      description: true,
-      pricingInfo: true,
-      cost: true,
-      deliveryNote: true,
-      offers: {
-        where: { isActive: true, partner: { isActive: true } },
-        orderBy: { sortOrder: "asc" },
-        select: { partner: { select: { id: true, name: true } } },
-      },
-      formFields: {
-        where: { isActive: true },
-        orderBy: { sortOrder: "asc" },
-        select: {
-          id: true,
-          label: true,
-          fieldKey: true,
-          fieldType: true,
-          placeholder: true,
-          options: true,
-          required: true,
-          sortOrder: true,
-        },
-      },
+      senderRole: true,
+      body: true,
+      author: { select: { name: true } },
+      createdAt: true,
     },
   });
-
-  return services.map((s) => ({
-    id: s.id,
-    name: s.name,
-    description: s.description,
-    pricingInfo: s.pricingInfo,
-    cost: s.cost ? Number(s.cost) : null,
-    deliveryNote: s.deliveryNote,
-    partners: s.offers.map((o) => o.partner),
-    formFields: s.formFields.map((f) => ({
-      id: f.id,
-      label: f.label,
-      fieldKey: f.fieldKey,
-      fieldType: f.fieldType,
-      placeholder: f.placeholder,
-      options: f.options,
-      required: f.required,
-      sortOrder: f.sortOrder,
-    })),
+  return messages.map((m) => ({
+    id: m.id,
+    senderRole: m.senderRole as "INSTRUCTOR" | "ADMIN",
+    body: m.body,
+    authorName: m.author?.name ?? null,
+    createdAt: m.createdAt,
   }));
+}
+
+export async function sendServiceRequestMessage(
+  serviceRequestId: string,
+  body: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const { userId, senderRole } = await requireRequestThreadAccess(serviceRequestId);
+    await checkRateLimit(`hubMessages:${userId}`, RATE_LIMITS.HUB_ASSISTANT);
+    if (!body.trim()) return { ok: false, error: "NOTE_REQUIRED" };
+
+    await db.serviceRequestMessage.create({
+      data: {
+        serviceRequestId,
+        senderRole,
+        body: body.trim(),
+        authorId: userId,
+      },
+    });
+
+    await createAuditLog({
+      actorUserId: userId,
+      action: "hub.service.request.message.send",
+      targetType: "ServiceRequest",
+      targetId: serviceRequestId,
+      details: { senderRole, preview: body.trim().slice(0, 100) },
+    });
+
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "INTERNAL_ERROR" };
+  }
+}
+
+// ─── Instructor: Services with form fields + cost ───────
+
+export async function getHubServicesWithFormFields(
+  search?: string,
+): Promise<ServiceWithFormFields[]> {
+  const { userId } = await requireInstructorSession();
+  await checkRateLimit(`hubServices:${userId}`, RATE_LIMITS.HUB_ASSISTANT);
+
+  const searchTerm = search?.trim() ?? "";
+  const [services, partnerRatings, serviceRatings, serviceRequests] = await Promise.all([
+    db.serviceType.findMany({
+      where: {
+        isActive: true,
+        offers: { some: { isActive: true, partner: { isActive: true } } },
+        ...(searchTerm
+          ? {
+              OR: [
+                { name: { contains: searchTerm, mode: "insensitive" } },
+                { description: { contains: searchTerm, mode: "insensitive" } },
+                { pricingInfo: { contains: searchTerm, mode: "insensitive" } },
+                {
+                  offers: {
+                    some: {
+                      partner: {
+                        name: { contains: searchTerm, mode: "insensitive" },
+                      },
+                    },
+                  },
+                },
+              ],
+            }
+          : {}),
+      },
+      orderBy: { name: "asc" },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        pricingInfo: true,
+        cost: true,
+        deliveryNote: true,
+        createdAt: true,
+        offers: {
+          where: { isActive: true, partner: { isActive: true } },
+          orderBy: { sortOrder: "asc" },
+          select: {
+            cost: true,
+            deliveryNote: true,
+            description: true,
+            partner: {
+              select: {
+                id: true,
+                name: true,
+                description: true,
+                categoriesServed: true,
+                logoUrl: true,
+                bio: true,
+                portfolio: true,
+                websiteUrl: true,
+                averageTurnaroundDays: true,
+                slaText: true,
+              },
+            },
+          },
+        },
+        formFields: {
+          where: { isActive: true },
+          orderBy: { sortOrder: "asc" },
+          select: {
+            id: true,
+            label: true,
+            fieldKey: true,
+            fieldType: true,
+            placeholder: true,
+            options: true,
+            required: true,
+            sortOrder: true,
+          },
+        },
+      },
+    }),
+    db.serviceRating.groupBy({
+      by: ["partnerId"],
+      _avg: { rating: true },
+      _count: { rating: true },
+    }),
+    db.serviceRating.groupBy({
+      by: ["serviceTypeId"],
+      _avg: { rating: true },
+      _count: { rating: true },
+    }),
+    db.serviceRequest.groupBy({
+      by: ["partnerId", "serviceTypeId"],
+      _count: { _all: true },
+    }),
+  ]);
+
+  const partnerAvg = new Map(partnerRatings.map((r) => [r.partnerId, r]));
+  const serviceAvg = new Map(serviceRatings.map((r) => [r.serviceTypeId, r]));
+  const offerUsage = new Map<string, number>();
+  for (const r of serviceRequests) {
+    offerUsage.set(`${r.partnerId}:${r.serviceTypeId}`, r._count._all);
+  }
+
+  return services.map((s) => {
+    const serviceAgg = serviceAvg.get(s.id);
+    const partners = s.offers.map((o) => {
+      const p = o.partner;
+      const agg = partnerAvg.get(p.id);
+      return {
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        categories: p.categoriesServed,
+        logoUrl: p.logoUrl ?? null,
+        bio: p.bio ?? null,
+        websiteUrl: p.websiteUrl ?? null,
+        averageTurnaroundDays: p.averageTurnaroundDays,
+        slaText: p.slaText ?? null,
+        portfolio: normalizePortfolio(p.portfolio),
+        price: o.cost != null ? Number(o.cost) : s.cost != null ? Number(s.cost) : null,
+        deliveryNote: o.deliveryNote ?? null,
+        rating: {
+          average: agg ? Number(agg._avg.rating?.toFixed(2)) : null,
+          count: agg ? agg._count.rating : 0,
+        },
+        offersCount: offerUsage.get(`${p.id}:${s.id}`) ?? 0,
+      };
+    });
+    // Rank partners for this service: real rating desc, then request history, then name.
+    partners.sort(
+      (a, b) =>
+        (b.rating.count > 0 ? 1 : 0) - (a.rating.count > 0 ? 1 : 0) ||
+        (b.rating.average ?? 0) - (a.rating.average ?? 0) ||
+        b.offersCount - a.offersCount ||
+        a.name.localeCompare(b.name),
+    );
+
+    return {
+      id: s.id,
+      name: s.name,
+      description: s.description,
+      pricingInfo: s.pricingInfo,
+      cost: s.cost ? Number(s.cost) : null,
+      deliveryNote: s.deliveryNote,
+      createdAt: s.createdAt,
+      rating: {
+        average: serviceAgg ? Number(serviceAvg.get(s.id)!._avg.rating?.toFixed(2)) : null,
+        count: serviceAgg ? serviceAvg.get(s.id)!._count.rating : 0,
+      },
+      partners,
+      formFields: s.formFields.map((f) => ({
+        id: f.id,
+        label: f.label,
+        fieldKey: f.fieldKey,
+        fieldType: f.fieldType,
+        placeholder: f.placeholder,
+        options: f.options,
+        required: f.required,
+        sortOrder: f.sortOrder,
+      })),
+    };
+  });
 }
 
 // ─── Instructor: Request with form fields + wallet charge ─
@@ -365,6 +600,33 @@ export async function requestHubServiceWithFields(
       return { ok: false, error: "SERVICE_NOT_FOUND" };
     }
 
+    // Requests can only be placed once the admin has configured at least one form field.
+    if (serviceType.formFields.length === 0) {
+      return { ok: false, error: "NO_FORM_CONFIGURED" };
+    }
+
+    // Resolve the specific partner offer (MANUAL per-partner pricing) and confirm
+    // both the partner and the offer are live. Prefer the offer's own cost when set.
+    const offer = await db.partnerServiceOffer.findUnique({
+      where: {
+        partnerId_serviceTypeId: {
+          partnerId: parsed.partnerId,
+          serviceTypeId: parsed.serviceTypeId,
+        },
+      },
+      select: {
+        isActive: true,
+        cost: true,
+        partner: { select: { isActive: true } },
+      },
+    });
+    if (!offer || !offer.isActive || !offer.partner.isActive) {
+      return { ok: false, error: "OFFER_NOT_AVAILABLE" };
+    }
+
+    // Override form-field descriptions with effective price for messaging below.
+    const cost = offer.cost != null ? Number(offer.cost) : serviceType.cost ? Number(serviceType.cost) : null;
+
     // Validate required fields
     for (const field of serviceType.formFields) {
       if (field.required) {
@@ -374,8 +636,6 @@ export async function requestHubServiceWithFields(
         }
       }
     }
-
-    const cost = serviceType.cost ? Number(serviceType.cost) : null;
 
     // Check wallet balance if cost > 0
     let walletEntryId: string | null = null;
@@ -534,4 +794,84 @@ export async function getServiceRequestFieldValues(
     result[v.formField.fieldKey] = v.value;
   }
   return result;
+}
+
+// ─── Instructor: Rate a completed service ───────────────-
+
+const serviceRatingSchema = z.object({
+  serviceRequestId: z.string().min(1),
+  rating: z.number().int().min(1).max(5),
+  comment: z.string().trim().max(1000).optional(),
+});
+
+export type ServiceRatingResult =
+  | { ok: true; id: string }
+  | { ok: false; error: string };
+
+/**
+ * Instructor rates the partner+service after a request reaches a terminal
+ * "delivered" state (COMPLETED/CLOSED). Server-side authz: the request must
+ * belong to the caller and be in a delivered state. The rating always targets
+ * the request's own partner + service type (never client-supplied IDs), which
+ * also backs real per-provider and per-service average ratings.
+ */
+export async function submitServiceRating(
+  serviceRequestId: string,
+  rating: number,
+  comment?: string,
+): Promise<ServiceRatingResult> {
+  try {
+    const { userId } = await requireInstructorSession();
+    await checkRateLimit(`hubRating:${userId}`, RATE_LIMITS.HUB_ASSISTANT);
+    const parsed = serviceRatingSchema.parse({ serviceRequestId, rating, comment });
+
+    const request = await db.serviceRequest.findUnique({
+      where: { id: parsed.serviceRequestId },
+      select: {
+        id: true,
+        userId: true,
+        partnerId: true,
+        serviceTypeId: true,
+        status: true,
+      },
+    });
+    if (!request || request.userId !== userId) {
+      return { ok: false, error: "NOT_FOUND" };
+    }
+    if (request.status !== "COMPLETED" && request.status !== "CLOSED") {
+      return { ok: false, error: "NOT_DELIVERED" };
+    }
+
+    const record = await db.serviceRating.upsert({
+      where: {
+        partnerId_serviceTypeId_userId: {
+          partnerId: request.partnerId,
+          serviceTypeId: request.serviceTypeId,
+          userId,
+        },
+      },
+      update: { rating: parsed.rating, comment: parsed.comment ?? null },
+      create: {
+        partnerId: request.partnerId,
+        serviceTypeId: request.serviceTypeId,
+        userId,
+        serviceRequestId: request.id,
+        rating: parsed.rating,
+        comment: parsed.comment ?? null,
+      },
+    });
+
+    await createAuditLog({
+      actorUserId: userId,
+      action: "hub.service.rated",
+      targetType: "ServiceRequest",
+      targetId: request.id,
+      details: { rating: parsed.rating },
+    });
+
+    return { ok: true, id: record.id };
+  } catch (e) {
+    if (e instanceof ServiceRequestError) return { ok: false, error: e.message };
+    return { ok: false, error: "ERROR" };
+  }
 }

@@ -17,6 +17,8 @@ import {
   Activity,
   Inbox,
   Tag,
+  Store,
+  MessageSquare,
 } from "lucide-react";
 import { getAdminDashboardStats } from "@/actions/admin";
 import { queryAuditLogs } from "@/actions/audit-viewer";
@@ -39,6 +41,8 @@ interface Stats {
   pendingInstructorApps: number;
   totalWalletBalance: number;
   pendingAnalyticsRequests: number;
+  pendingServiceRequests: number;
+  pendingProviderApplications: number;
 }
 
 interface AuditEntry {
@@ -100,7 +104,11 @@ export default function AdminHomePage() {
     (stats?.pendingReviews ?? 0) +
     (stats?.pendingPromoPurchases ?? 0) +
     (stats?.pendingInstructorApps ?? 0) +
-    (stats?.pendingAnalyticsRequests ?? 0);
+    (stats?.pendingAnalyticsRequests ?? 0) +
+    (stats?.pendingServiceRequests ?? 0) +
+    (stats?.pendingProviderApplications ?? 0);
+
+  const showHub = ready && can("instructor.hub.manage");
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-8">
@@ -224,6 +232,24 @@ export default function AdminHomePage() {
             icon={<TrendingUp className="w-5 h-5" />}
             color="primary"
           />
+          {showHub && (
+            <>
+              <HealthIndicator
+                label="Hub Service Requests"
+                count={stats?.pendingServiceRequests ?? 0}
+                href="/dashboard/admin/service-requests"
+                icon={<MessageSquare className="w-5 h-5" />}
+                color="primary"
+              />
+              <HealthIndicator
+                label="Provider Applications"
+                count={stats?.pendingProviderApplications ?? 0}
+                href="/dashboard/admin/provider-applications"
+                icon={<Store className="w-5 h-5" />}
+                color="warning"
+              />
+            </>
+          )}
         </div>
       </div>
 
@@ -260,6 +286,12 @@ export default function AdminHomePage() {
                 { href: "/dashboard/admin/instructor-applications", label: "Instructor Applications", icon: GraduationCap, count: stats?.pendingInstructorApps ?? 0 },
                 { href: "/dashboard/admin/promo-codes", label: "Promo Package Approvals", icon: Tag, count: stats?.pendingPromoPurchases ?? 0 },
                 { href: "/dashboard/admin/student-analytics", label: "Analytics Requests", icon: TrendingUp, count: stats?.pendingAnalyticsRequests ?? 0 },
+                ...(showHub
+                  ? [
+                      { href: "/dashboard/admin/service-requests", label: "Hub Service Requests", icon: MessageSquare, count: stats?.pendingServiceRequests ?? 0 },
+                      { href: "/dashboard/admin/provider-applications", label: "Provider Applications", icon: Store, count: stats?.pendingProviderApplications ?? 0 },
+                    ]
+                  : []),
               ].map(({ href, label, icon: Icon, count }) => (
                 <Link
                   key={href}
@@ -318,6 +350,34 @@ export default function AdminHomePage() {
                 <span className="text-sm font-medium text-text">Course Management</span>
                 <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
               </Link>
+              {showHub && (
+                <>
+                  <Link
+                    href="/dashboard/admin/service-requests"
+                    className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+                  >
+                    <MessageSquare className="w-5 h-5 text-primary" />
+                    <span className="text-sm font-medium text-text">Hub Service Requests</span>
+                    {stats?.pendingServiceRequests ? (
+                      <span className="text-xs font-semibold text-error">{stats.pendingServiceRequests}</span>
+                    ) : (
+                      <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
+                    )}
+                  </Link>
+                  <Link
+                    href="/dashboard/admin/provider-applications"
+                    className="flex items-center gap-3 p-3 rounded-xl hover:bg-surface-muted transition-colors"
+                  >
+                    <Store className="w-5 h-5 text-primary" />
+                    <span className="text-sm font-medium text-text">Provider Applications</span>
+                    {stats?.pendingProviderApplications ? (
+                      <span className="text-xs font-semibold text-error">{stats.pendingProviderApplications}</span>
+                    ) : (
+                      <ArrowRight className="w-4 h-4 text-text-muted ml-auto" />
+                    )}
+                  </Link>
+                </>
+              )}
               {isSuperAdmin && (
                 <Link
                   href="/dashboard/admin/settings"
