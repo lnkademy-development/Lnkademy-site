@@ -1521,6 +1521,7 @@
       "typePayout": "مدفوعات",
       "typeCourse": "دورات",
       "typeInstructor": "مدربين",
+      "typeAffiliate": "طلبات التسويق بالعمولة",
       "typePromo": "أكواد خصم",
       "typeAdvertising": "الإعلانات",
       "advertisingPlansTitle": "خطط الإعلانات",
@@ -3469,5 +3470,29 @@
     "deleting": "جارٍ الحذف...",
     "deleteConfirmButton": "حذف نهائي",
     "deleteError": "فشل حذف الحساب. يرجى المحاولة مرة أخرى."
+  },
+  "aiChat": {
+    "studentTitle": "المساعد الذكي للدورة",
+    "studentSubtitle": "إجابات مستندة إلى محتوى هذه الدورة",
+    "instructorTitle": "المساعد الذكي للمدرِّسين",
+    "instructorPlatformSubtitle": "إجابات حول سياسات المنصة والمدفوعات",
+    "instructorCourseSubtitle": "المساعدة في بناء وتحسين هذه الدورة",
+    "platformHelp": "مساعدة المنصة",
+    "courseBuilding": "بناء الدورة",
+    "purposeLabel": "الغرض من المساعد",
+    "noCourseContext": "افتح صفحة دورة محددة للحصول على مساعدة في بناء الدورة.",
+    "welcomeStudent": "مرحباً! أنا المساعد الذكي لـ LNKADEMY لهذه الدورة. اسألني عن أي شيء يخص {courseTitle} — دروسه وموضوعاته ومحتواه.",
+    "welcomePlatform": "اسألني عن أي شيء يخص LNKADEMY — المدفوعات والعمولات واعتماد الدورات وسياسات المنصة.",
+    "welcomeCourse": "يمكنني مساعدتك في بناء وتحسين هذه الدورة. اسألني عن النصوص أو المواد أو أي جزء من محتواها.",
+    "open": "فتح المساعد الذكي",
+    "close": "إغلاق المساعد الذكي",
+    "placeholder": "اطرح سؤالاً...",
+    "send": "إرسال الرسالة",
+    "messagesLabel": "المحادثة",
+    "loading": "جارٍ التحميل...",
+    "loadError": "تعذّر تحميل المحادثة.",
+    "retry": "إعادة المحاولة",
+    "sendError": "حدث خطأ ما وقد لا تكون رسالتك قد أُرسلت.",
+    "typing": "المساعد يرد"
   }
 }

@@ -86,6 +86,16 @@ enum TranscriptSource {
   AUTO_EXTRACTED
 }
 
+enum BotType {
+  STUDENT
+  INSTRUCTOR
+}
+
+enum ChatMessageRole {
+  USER
+  ASSISTANT
+}
+
 enum WalletLedgerType {
   TOP_UP
   ENROLLMENT_PURCHASE
@@ -481,6 +491,8 @@ model User {
   serviceRequestMessages       ServiceRequestMessage[]   @relation("ServiceRequestMessageAuthor")
   providerApplications         ProviderApplication[]     @relation("ProviderApplicationApplicant")
   reviewedProviderApplications ProviderApplication[]     @relation("ProviderApplicationReviewer")
+  aiSessions                   ChatSession[]
+  usageCounters                UsageCounter[]
 }
 
 model Session {
@@ -639,6 +651,8 @@ model Course {
   transcripts            CourseTranscript[]
   aiEntitlements         CourseAiEntitlement[]
   coInstructors          CourseInstructor[]
+  aiSessions             ChatSession[]
+  usageCounters          UsageCounter[]
 
   @@index([slug])
   @@index([instructorId])
@@ -763,11 +777,13 @@ model Lesson {
   id               String     @id @default(cuid())
   moduleId         String
   module           Module     @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  title            String
-  type             LessonType @default(VIDEO)
-  content          String?
-  videoUrl         String?
-  videoDurationSec Int?
+  title              String
+  type               LessonType @default(VIDEO)
+  content            String?
+  videoUrl           String?
+  videoDurationSec   Int?
+  bunnyVideoId       String?
+  bunnyUploadStatus  String?
   sortOrder        Int        @default(0)
   isPreview        Boolean    @default(false)
   quiz             Json?
@@ -2608,4 +2624,64 @@ model AiDailyUsage {
 
   @@unique([userId, date])
   @@index([userId])
+}
+
+// ─── AI CHATBOTS (Student / Instructor) ──────────────────
+// Plumbing only: sessions, messages, and usage counters for the two
+// platform chatbots. No chat UI or conversation logic yet.
+
+model ChatSession {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Null for the instructor bot's platform-help conversation (no single course).
+  // Guaranteed at most one null-course session per (user, botType) by the
+  // partial unique index "ChatSession_user_botType_null_course_key" defined in
+  // migration SQL (Postgres allows multiple NULLs in a plain unique index).
+  courseId      String?
+  course        Course?  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  botType       BotType
+  createdAt     DateTime @default(now())
+  lastMessageAt DateTime @default(now())
+
+  messages ChatMessage[]
+
+  @@unique([userId, courseId, botType])
+  @@index([userId, courseId])
+  @@index([courseId])
+  @@index([botType])
+}
+
+model ChatMessage {
+  id        String           @id @default(cuid())
+  sessionId String
+  session   ChatSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role      ChatMessageRole
+  content   String
+  createdAt DateTime         @default(now())
+
+  @@index([sessionId, createdAt])
+}
+
+model UsageCounter {
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Null tracks the instructor bot's platform-help bucket; a real courseId
+  // tracks course-building (or student/legacy) usage. The partial unique
+  // index "UsageCounter_user_botType_date_null_course_key" (migration SQL)
+  // keeps at most one null-course row per (user, botType, date).
+  courseId         String?
+  course           Course?  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  botType          BotType
+  date             DateTime @db.Date
+  dailyMessages    Int      @default(0)
+  lifetimeMessages Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([userId, courseId, botType, date])
+  @@index([userId, courseId, botType])
+  @@index([userId])
+  @@index([courseId])
 }

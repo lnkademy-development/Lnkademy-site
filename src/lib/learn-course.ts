@@ -9,6 +9,10 @@ export interface LearnCourseLesson {
   videoUrl: string | null;
   videoDurationSec: number | null;
   videoTranscript: string | null;
+  bunnyVideoId: string | null;
+  bunnyUploadStatus: string | null;
+  /** Server-built Bunny Stream embed URL (signed when token auth configured). Present only for enrolled/owner users — built in this enrollment-gated loader. */
+  bunnyEmbedUrl: string | null;
   codeExercise: unknown | null;
   assignment: unknown | null;
   isPreview: boolean;
@@ -270,9 +274,10 @@ export async function loadLearnCourse(slug: string): Promise<LearnCourseData> {
               title: true,
               type: true,
               videoUrl: true,
-              content: true,
               videoDurationSec: true,
               videoTranscript: true,
+              bunnyVideoId: true,
+              bunnyUploadStatus: true,
               codeExercise: true,
               assignment: true,
               isPreview: true,
@@ -350,6 +355,8 @@ export async function loadLearnCourse(slug: string): Promise<LearnCourseData> {
         videoUrl: l.videoUrl,
         videoDurationSec: l.videoDurationSec,
         videoTranscript: l.videoTranscript,
+        bunnyVideoId: l.bunnyVideoId,
+        bunnyUploadStatus: l.bunnyUploadStatus,
         codeExercise: l.codeExercise,
         assignment: l.assignment,
         isPreview: l.isPreview,

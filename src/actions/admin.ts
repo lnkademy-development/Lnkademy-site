@@ -259,6 +259,27 @@ export async function grantUserRole(input: UpdateUserRoleInput) {
     }
   }
 
+  // Every INSTRUCTOR account must have an InstructorProfile (enrollment and
+  // instructor-hub code assume it exists). The application-approval flow
+  // creates it; the direct admin grant must too — mirror the AFFILIATE block.
+  if (parsed.role === "INSTRUCTOR") {
+    const existingProfile = await db.instructorProfile.findUnique({
+      where: { userId: parsed.userId },
+    });
+    if (!existingProfile) {
+      await db.instructorProfile.create({
+        data: {
+          userId: parsed.userId,
+          bio: "",
+          experience: null,
+          domains: [],
+          cvUrl: null,
+          socialLinks: {},
+        },
+      });
+    }
+  }
+
   return assignment;
 }
 

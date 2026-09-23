@@ -59,6 +59,21 @@ export async function checkRateLimit(
 }
 
 /**
+ * Probes whether the shared Redis-backed rate limiter is reachable. Callers
+ * that cannot afford a hard block when Redis is down (e.g. AI chat) can ping
+ * this first and fall back to a process-local limiter.
+ */
+export async function isRateLimiterAvailable(): Promise<boolean> {
+  try {
+    await ensureRedisConnected();
+    await redis.ping();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Clears the consumption counter for a rate-limit key, using the same shared
  * connection that serves checkRateLimit. rate-limiter-flexible stores the
  * counter at `rl:<key>:<key>`.

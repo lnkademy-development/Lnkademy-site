@@ -42,6 +42,13 @@ const PLATFORM_SETTINGS = [
     { type: "why_lnkademy", enabled: true, order: 7, config: {} },
     { type: "best_instructors", enabled: true, order: 8, config: {} },
   ]), valueType: "JSON" as const, description: "Default homepage section layout" },
+  { key: "ai_student_daily_limit", value: "30", valueType: "NUMBER" as const, description: "Max student-bot messages per user per course per day" },
+  { key: "ai_student_lifetime_limit", value: "300", valueType: "NUMBER" as const, description: "Max student-bot messages per user per course lifetime" },
+  { key: "ai_instructor_daily_limit", value: "50", valueType: "NUMBER" as const, description: "Max instructor-bot messages per user per course per day" },
+  { key: "ai_instructor_general_daily_limit", value: "30", valueType: "NUMBER" as const, description: "Max instructor-bot messages per user per day across all courses" },
+  { key: "ai_max_input_tokens_per_message", value: "4000", valueType: "NUMBER" as const, description: "Max input tokens per outbound AI request message" },
+  { key: "ai_max_messages_per_minute", value: "8", valueType: "NUMBER" as const, description: "Max AI chatbot messages per user per minute" },
+  { key: "ai_chatbot_memory_messages", value: "10", valueType: "NUMBER" as const, description: "Max conversation history messages included as model context (last N)" },
 ];
 
 const FEATURE_FLAGS_SEED = [

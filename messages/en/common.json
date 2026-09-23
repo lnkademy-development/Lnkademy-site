@@ -1519,6 +1519,7 @@
       "typePayout": "Payouts",
       "typeCourse": "Courses",
       "typeInstructor": "Instructors",
+      "typeAffiliate": "Affiliate Applications",
       "typePromo": "Promos",
       "typeAdvertising": "Advertising",
       "advertisingPlansTitle": "Advertising Plans",
@@ -3471,5 +3472,29 @@
     "deleting": "Deleting...",
     "deleteConfirmButton": "Delete Permanently",
     "deleteError": "Failed to delete account. Please try again."
+  },
+  "aiChat": {
+    "studentTitle": "Course AI Assistant",
+    "studentSubtitle": "Answers grounded in this course's content",
+    "instructorTitle": "Instructor AI Assistant",
+    "instructorPlatformSubtitle": "Get answers about LNKADEMY policies and payouts",
+    "instructorCourseSubtitle": "Help building and polishing this course",
+    "platformHelp": "Platform help",
+    "courseBuilding": "Course building",
+    "purposeLabel": "Assistant purpose",
+    "noCourseContext": "Open a specific course page to get course-building help.",
+    "welcomeStudent": "Hi! I'm LNKADEMY's AI assistant for this course. Ask me anything about {courseTitle} — its lessons, topics, and content.",
+    "welcomePlatform": "Ask me anything about LNKADEMY — payouts, commissions, course approval, and platform policies.",
+    "welcomeCourse": "I can help you build and polish this course. Ask me about scripts, texts, or specific course content.",
+    "open": "Open AI assistant",
+    "close": "Close AI assistant",
+    "placeholder": "Ask a question...",
+    "send": "Send message",
+    "messagesLabel": "Conversation",
+    "loading": "Loading...",
+    "loadError": "Couldn't load your conversation.",
+    "retry": "Retry",
+    "sendError": "Something went wrong and your message may not have been sent.",
+    "typing": "Assistant is replying"
   }
 }

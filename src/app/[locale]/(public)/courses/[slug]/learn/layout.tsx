@@ -1,6 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { loadLearnCourse, progressSummary } from "@/lib/learn-course";
 import { CourseHubShell } from "@/components/learning/course-hub-shell";
+import { AiChatWidget } from "@/components/ai-chat/ai-chat-widget";
+import { isAiShownOnCourses } from "@/lib/services/ai";
 
 interface LearnLayoutProps {
   children: React.ReactNode;
@@ -23,6 +25,14 @@ export default async function LearnLayout({ children, params }: LearnLayoutProps
     redirect(`/courses/${slug}`);
   }
 
+  // Student chat bubble: only on enrolled course-viewing pages, and only when
+  // the legacy AI visibility flags say AI is currently shown to students
+  // (ai_enabled + ai_student_visible, per the two-parallel-settings finding).
+  // requireEnrollment() (inside loadLearnCourse) already guarantees the caller
+  // is enrolled; the ACTIVE check keeps the bubble off COMPLETED-only pages.
+  const showStudentAi =
+    data.enrollmentStatus === "ACTIVE" && (await isAiShownOnCourses());
+
   return (
     <CourseHubShell
       course={{
@@ -42,6 +52,14 @@ export default async function LearnLayout({ children, params }: LearnLayoutProps
       }))}
       progress={progress}
     >
+      {showStudentAi && (
+        <AiChatWidget
+          variant="student"
+          courseId={data.courseId}
+          courseTitle={data.course.title}
+          position="end"
+        />
+      )}
       {children}
     </CourseHubShell>
   );

@@ -74,6 +74,8 @@ export const createLessonSchema = z.object({
   content: z.string().nullable().optional(),
   videoUrl: z.string().url().nullable().optional(),
   videoDurationSec: z.number().int().positive().nullable().optional(),
+  bunnyVideoId: z.string().nullable().optional(),
+  bunnyUploadStatus: z.string().nullable().optional(),
   sortOrder: z.number().int().min(0),
   isPreview: z.boolean().default(false),
 });

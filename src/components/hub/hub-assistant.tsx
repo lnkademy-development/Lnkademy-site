@@ -42,6 +42,15 @@ interface HubAssistantProps {
 
 const WELCOME_KEY = "instructorHub.assistant.welcome";
 
+const HUB_NAMESPACE = "instructorHub";
+const NAMESPACE_PREFIX = `${HUB_NAMESPACE}.`;
+
+function resolveAssistantKey(messageKey: string): string {
+  return messageKey.startsWith(NAMESPACE_PREFIX)
+    ? messageKey.slice(NAMESPACE_PREFIX.length)
+    : messageKey;
+}
+
 // ─── Component ──────────────────────────────────────────
 
 export function HubAssistant({ variant = "floating", defaultOpen = false }: HubAssistantProps) {
@@ -222,8 +231,9 @@ export function HubAssistant({ variant = "floating", defaultOpen = false }: HubA
               <div className="max-w-[92%] space-y-2">
                 <div className="rounded-2xl px-4 py-2.5 text-sm leading-relaxed bg-surface-alt text-text border border-border rounded-bl-md whitespace-pre-wrap break-words">
                   {msg.messageKey
-                    ? t(msg.messageKey as never, (msg.params ?? {}) as never)
-                    : msg.text}                </div>
+                    ? t(resolveAssistantKey(msg.messageKey) as never, (msg.params ?? {}) as never)
+                    : msg.text}
+                  </div>
 
                 {msg.actions && msg.actions.length > 0 && (
                   <div className="space-y-1.5">
