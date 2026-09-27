@@ -121,6 +121,16 @@ export function bunnyVideoPath(videoId: string, suffix = ""): string {
   return `/${videoId}${suffix}`;
 }
 
+/**
+ * Build the Bunny Stream player embed URL for a video.
+ * No signing happens here: the library id is not a secret, and whether playback
+ * itself requires a token is governed by the library's own token-auth setting.
+ */
+export function bunnyVideoEmbedUrl(videoId: string): string {
+  const env = getEnv(["BUNNY_STREAM_LIBRARY_ID"], []);
+  return `https://iframe.mediadelivery.net/embed/${env.BUNNY_STREAM_LIBRARY_ID}/${videoId}`;
+}
+
 /** Generate a one-time upload signature the CLI/route can pass to Bunny (not used by the browser; kept for parity with save-time semantics). */
 export function bunnyUploadSignature(): string {
   const nonce = randomUUID();

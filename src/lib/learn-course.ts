@@ -1,5 +1,19 @@
 import { db } from "@/lib/db";
 import { requireEnrollment } from "@/actions/enrollment";
+import { bunnyVideoEmbedUrl } from "@/lib/services/bunny-stream";
+
+/**
+ * Resolve the Bunny embed URL for a lesson, degrading to null when the lesson is
+ * not Bunny-hosted or Bunny env is not configured (never throws into the loader).
+ */
+function lessonBunnyEmbedUrl(bunnyVideoId: string | null): string | null {
+  if (!bunnyVideoId) return null;
+  try {
+    return bunnyVideoEmbedUrl(bunnyVideoId);
+  } catch {
+    return null;
+  }
+}
 
 export interface LearnCourseLesson {
   id: string;
@@ -11,7 +25,13 @@ export interface LearnCourseLesson {
   videoTranscript: string | null;
   bunnyVideoId: string | null;
   bunnyUploadStatus: string | null;
-  /** Server-built Bunny Stream embed URL (signed when token auth configured). Present only for enrolled/owner users — built in this enrollment-gated loader. */
+  /**
+   * Bunny Stream player embed URL, built server-side in this enrollment-gated
+   * loader. Null when the lesson is not Bunny-hosted or Bunny env is
+   * unconfigured. Carries no signature: the library id is public, and any
+   * playback-level token auth is enforced by Bunny according to the library's
+   * own token-auth setting.
+   */
   bunnyEmbedUrl: string | null;
   codeExercise: unknown | null;
   assignment: unknown | null;
@@ -273,6 +293,7 @@ export async function loadLearnCourse(slug: string): Promise<LearnCourseData> {
               id: true,
               title: true,
               type: true,
+              content: true,
               videoUrl: true,
               videoDurationSec: true,
               videoTranscript: true,
@@ -357,6 +378,7 @@ export async function loadLearnCourse(slug: string): Promise<LearnCourseData> {
         videoTranscript: l.videoTranscript,
         bunnyVideoId: l.bunnyVideoId,
         bunnyUploadStatus: l.bunnyUploadStatus,
+        bunnyEmbedUrl: lessonBunnyEmbedUrl(l.bunnyVideoId),
         codeExercise: l.codeExercise,
         assignment: l.assignment,
         isPreview: l.isPreview,

@@ -12,6 +12,9 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  experimental: {
+    cpus: 1,
+  },
   serverExternalPackages: ["better-auth", "bullmq", "ioredis", "resend"],
   turbopack: {
     root: __dirname,
