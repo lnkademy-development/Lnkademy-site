@@ -241,11 +241,10 @@ export function AiChatWidget({
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className={`fixed ${bubbleStyle} z-50 flex items-center gap-2 px-4 py-3 bg-primary text-white rounded-full shadow-lg hover:bg-primary-light transition-all duration-200 hover:scale-105`}
+        className={`fixed ${bubbleStyle} z-50 flex h-14 w-14 items-center justify-center rounded-full bg-primary p-0 text-white shadow-lg hover:bg-primary-light transition-all duration-200 hover:scale-105`}
         aria-label={t("open")}
       >
-        <Bot className="w-5 h-5" />
-        <span className="text-sm font-medium hidden sm:inline">{title}</span>
+        <Bot className="w-6 h-6" />
       </button>
     );
   }

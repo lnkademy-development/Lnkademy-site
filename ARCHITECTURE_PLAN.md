@@ -2187,3 +2187,55 @@ pm run dev) with the WSL DB; sign in as a student enrolled (ACTIVE) in a course 
 - Consolidation prompt for the two parallel AI settings systems (open since s46) and retiring/repainting the legacy /learn/ai page + AiAssistantPanel.
 - Optional: per-message streaming UX (the Gemini call is not instant; the bouncing dots indicator covers it now).
 - The prior s46.5/s47.6 deferred notes (timestamp-precision transcript handling; optional UI polish like quick-suggestion chips already present in the hub assistant) remain.
+
+---
+
+## Addendum — 2026-10-27 — Floating AI chat bubble: circle icon-only
+
+**Change.** The collapsed/floating trigger of the shared AI chat widget is now a fixed, pure-circular icon button with no text label at any viewport size. The open panel, its markup, and all chat logic (history loading, sending, retries, purpose toggle, server actions, guard rails) are unchanged.
+
+**Motivation.** Product request: the bubble must always read as a clean circle icon on the side of the screen, rather than an icon+text pill on `sm+` and an icon on mobile.
+
+**Files affected.**
+- `src/components/ai-chat/ai-chat-widget.tsx` — collapsed-bubble return branch only (the `!isOpen` block). Removed the `<span>{title}</span>` label and changed the button layout classes to a fixed `h-14 w-14` circle with `rounded-full`, `p-0`, `items-center justify-center`, and a `w-6 h-6` `Bot` icon. `fixed`, the `${bubbleStyle}` side anchoring (`bottom-6 start-6` / `bottom-6 end-6`), `z-50`, color/hover/shadow/scale transitions, `onClick`, and the `aria-label={t("open")}` were kept as-is.
+
+**Database / schema / migration impact.** None.
+
+**Security and safety implications.** None. No auth, entitlement, prompt, guard-rail, rate-limit, or server-action code was touched. The control remains `type="button"` with an accessible `aria-label` supplied by `t("open")`. Removing the visible label does not remove the accessible name.
+
+**Tests and verification actually performed.**
+- `npx tsc --noEmit` → no output, exit code `0`.
+- No runtime/browser verification was performed for this change (no dev server/browser session was exercised in this task).
+
+**Remaining issues / follow-up.**
+- Visual confirmation of the circle at desktop/mobile widths and in RTL (the `start`/`end` anchoring unchanged, so RTL should mirror as before) is still pending a UI check.
+
+---
+
+## Addendum — 2026-10-27 — Unified instructor chat widget (Hub + AI tabs)
+
+**What was built.** The instructor dashboard previously mounted two separate floating bubbles: `HubAssistant` (anchored `end`, rule-based hub assistant) and `AiChatWidget` (anchored `start`, instructor AI). They are now one floating widget: a single circle button (`h-14 w-14 rounded-full`, anchored `bottom-6 end-6`) that opens a 400×560 panel. When both assistants are enabled the panel shows a two-tab strip — **Hub Assistant** (reuses `instructorHub.assistant.title`) and **Instructor AI Assistant** (reuses `aiChat.instructorTitle`). When only one is enabled the strip is hidden and that assistant is shown alone. No new i18n keys were added.
+
+**State preservation.** Both panes stay mounted and are toggled with CSS (`hidden`), so each keeps its own messages, draft input, loading/error state and (for the AI pane) the `platform_help` / `course_building` purpose. Switching tabs does not reset either pane. The AI pane loads history once per chat context (`purpose` + effective course id) instead of on every tab re-activation; the hub pane still bootstraps its welcome message only when it has no messages.
+
+**Logic preserved.** The Hub Assistant pane is a verbatim copy of `hub-assistant.tsx` (same `chatHubAssistant` action, welcome/bootstrap, suggestions, `ActionCard` links, error handling). The AI pane is a verbatim copy of the instructor branch of `ai-chat-widget.tsx` (same `getInstructorChatHistoryAction` / `sendInstructorChatMessage` calls, course-id detection from the URL, purpose toggle and its disabled state, history loading/retry, send-error banner with retry, welcome text, Escape-to-close). The new component imports neither `HubAssistant` nor `AiChatWidget`, and neither of those files was modified in this task (`ai-chat-widget.tsx` still carries the circle-bubble change from the preceding task; that change was not touched here).
+
+**Files created.**
+- `src/components/ai-chat/instructor-chat-widget.tsx` — new `InstructorChatWidget` shell plus internal `HubAssistantPanel`, `AiAssistantPanel` and `ActionCard`.
+
+**Files modified.**
+- `src/app/[locale]/(dashboard)/dashboard/instructor/layout.tsx` — imports replaced with `InstructorChatWidget`; the two mounts are replaced by `{(assistantEnabled || showInstructorAi) && <InstructorChatWidget assistantEnabled={assistantEnabled} showAi={showInstructorAi} />}`. Auth/role checks and the two feature-flag lookups are unchanged.
+
+**Feature-flag behaviour.** `InstructorChatWidget` receives `assistantEnabled` (`ai_hub_assistant`) and `showAi` (`isInstructorAiAllowed()`). Only the enabled tab(s) render; the initial tab is Hub when enabled, otherwise AI; a guard effect re-selects a valid tab if a flag changes.
+
+**Database / schema / migration impact.** None. No server action, service, guard rail or rate-limit code was touched.
+
+**Security implications.** None. The widget still calls the same authenticated server actions; authorization and gating remain server-side.
+
+**Verification actually performed.**
+- First `npx tsc --noEmit` run reported only stale generated-artifact errors from `.next/types/validator.ts` about the unrelated `/[locale]/courses/[slug]/learn` layout (mixed `.next/types` vs `.next/dev/types` types).
+- Removed the git-ignored `.next` build directory, ran `npx next typegen` (exit `0`), then `npx tsc --noEmit` -> no output, exit code `0`.
+- No runtime/browser verification was performed in this task.
+
+**Remaining issues / follow-up.**
+- Visual check of the merged panel and tab strip in LTR and RTL, and with only one assistant enabled, is still pending.
