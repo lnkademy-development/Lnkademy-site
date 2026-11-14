@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "D:\\Lnkademy-site\\.archify\\architecture-lnkademy-overview-20261113-154358\\candidate.json",
+    "sha256": "9b74927b6ae033b0472c90c9e8831b5c63699c57311458f163ca7720214833d0",
+    "bytes": 7191
+  },
+  "artifact": {
+    "path": "D:\\Lnkademy-site\\.archify\\architecture-lnkademy-overview-20261113-154358\\lnkademy-architecture.html",
+    "sha256": "14155ee20d891c231f5f4efc7e3ef66083c83c30d123b1f2def044719b440913",
+    "bytes": 866462
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "D:\\Lnkademy-site\\.archify\\architecture-lnkademy-overview-20261113-154358\\review-2\\lnkademy-architecture.finalize.json",
+    "summaryReceipt": "D:\\Lnkademy-site\\.archify\\architecture-lnkademy-overview-20261113-154358\\review-2\\lnkademy-architecture.finalize-summary.json",
+    "browserCheckReceipt": "D:\\Lnkademy-site\\.archify\\architecture-lnkademy-overview-20261113-154358\\review-2\\lnkademy-architecture.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-13T13:44:22.855Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2880,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 1
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "id": "redis-workers",
+            "from": "redis",
+            "to": "workers",
+            "label": "استهلاك",
+            "collectionIndex": 7,
+            "artifactIndex": 8
+          },
+          "right": {
+            "id": "domain-gemini",
+            "from": "domain",
+            "to": "gemini",
+            "label": "دردشة AI",
+            "collectionIndex": 9,
+            "artifactIndex": 10
+          },
+          "point": [
+            940,
+            281
+          ]
+        }
+      ],
+      "detours": [],
+      "truncated": false
+    },
+    "hints": [
+      "redis → workers crosses domain → gemini: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}

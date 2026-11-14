@@ -25,8 +25,20 @@ const SOCIAL_LABEL_KEYS: Record<SocialPlatform, string> = {
 export async function Footer() {
   const t = await getTranslations("footer");
   const locale = await getLocale();
-  const footer = await getSiteFooter(locale);
-  const socialLinks = await getSocialLinks();
+  let footer: Awaited<ReturnType<typeof getSiteFooter>> = null;
+let socialLinks: Awaited<ReturnType<typeof getSocialLinks>> = [];
+
+try {
+  footer = await getSiteFooter(locale);
+} catch (error) {
+  console.warn("[DEV] Database unavailable: using default footer.", error);
+}
+
+try {
+  socialLinks = await getSocialLinks();
+} catch (error) {
+  console.warn("[DEV] Database unavailable: skipping social links.", error);
+}
 
   let columns: FooterColumn[];
   if (footer && footer.groups.length > 0) {

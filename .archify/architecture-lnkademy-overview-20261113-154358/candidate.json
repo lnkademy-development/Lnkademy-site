@@ -1,0 +1,245 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Lnkademy — نظرة معمارية على المنصة",
+    "locale": "ar",
+    "output": ".archify/architecture-lnkademy-overview-20261113-154358/lnkademy-architecture.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/lnkademy-development/Lnkademy-site",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "60268a8b0e21da8adc755bc575cec6455c14d1bc"
+    }
+  },
+  "components": [
+    {
+      "id": "users",
+      "type": "external",
+      "label": "المستخدمون",
+      "sublabel": "طلاب · مدربون · إدارة",
+      "pos": [40, 400],
+      "size": [130, 64]
+    },
+    {
+      "id": "edge",
+      "type": "security",
+      "label": "Middleware",
+      "sublabel": "جلسة + i18n",
+      "pos": [225, 400],
+      "size": [150, 64],
+      "sources": [{ "path": "src/middleware.ts", "line": 23, "end_line": 52 }]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Next.js App Router",
+      "sublabel": "RSC · en / ar",
+      "pos": [430, 400],
+      "size": [160, 64],
+      "sources": [
+        { "path": "src/app/[locale]/layout.tsx", "line": 14, "end_line": 39 },
+        { "path": "src/i18n/routing.ts", "line": 4, "end_line": 11 }
+      ]
+    },
+    {
+      "id": "server",
+      "type": "backend",
+      "label": "Server Actions",
+      "sublabel": "Zod + صلاحيات",
+      "pos": [645, 400],
+      "size": [160, 64],
+      "sources": [{ "path": "src/actions/enrollment.ts", "line": 26, "end_line": 42 }]
+    },
+    {
+      "id": "domain",
+      "type": "backend",
+      "label": "خدمات النطاق",
+      "sublabel": "تسجيل · محفظة · شهادات",
+      "pos": [860, 400],
+      "size": [160, 64],
+      "sources": [
+        { "path": "src/lib/services/wallet.ts", "line": 1, "end_line": 21 },
+        { "path": "src/actions/enrollment.ts", "line": 7, "end_line": 22 }
+      ]
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "Prisma · 114 جدولاً",
+      "pos": [1075, 400],
+      "size": [160, 64],
+      "sources": [
+        { "path": "src/lib/db.ts", "line": 8, "end_line": 26 },
+        { "path": "prisma/schema.prisma", "line": 5, "end_line": 7 }
+      ]
+    },
+    {
+      "id": "auth",
+      "type": "security",
+      "label": "Better Auth",
+      "sublabel": "بريد + كلمة مرور",
+      "pos": [225, 250],
+      "size": [150, 62],
+      "sources": [{ "path": "src/lib/auth.ts", "line": 9, "end_line": 59 }]
+    },
+    {
+      "id": "redis",
+      "type": "messagebus",
+      "label": "Redis + BullMQ",
+      "sublabel": "طوابير المهام",
+      "pos": [645, 250],
+      "size": [160, 62],
+      "sources": [{ "path": "src/lib/queue.ts", "line": 5, "end_line": 22 }]
+    },
+    {
+      "id": "workers",
+      "type": "backend",
+      "label": "عمال المهام",
+      "sublabel": "عند إقلاع الخادم",
+      "pos": [645, 110],
+      "size": [160, 62],
+      "sources": [{ "path": "src/instrumentation.ts", "line": 1, "end_line": 16 }]
+    },
+    {
+      "id": "gemini",
+      "type": "external",
+      "label": "Gemini API",
+      "sublabel": "دردشة الدروس",
+      "pos": [860, 250],
+      "size": [160, 62],
+      "sources": [{ "path": "src/lib/services/ai-provider.ts", "line": 60, "end_line": 86 }]
+    },
+    {
+      "id": "storage",
+      "type": "database",
+      "label": "قرص محلي",
+      "sublabel": "./storage",
+      "pos": [645, 560],
+      "size": [160, 62],
+      "sources": [{ "path": "src/lib/storage.ts", "line": 8, "end_line": 40 }]
+    },
+    {
+      "id": "resend",
+      "type": "external",
+      "label": "Resend",
+      "sublabel": "بريد المعاملات",
+      "pos": [860, 560],
+      "size": [160, 62],
+      "sources": [{ "path": "src/lib/services/notification.ts", "line": 33, "end_line": 57 }]
+    },
+    {
+      "id": "bunny",
+      "type": "external",
+      "label": "Bunny Stream",
+      "sublabel": "فيديو موقّع",
+      "pos": [1075, 560],
+      "size": [160, 62],
+      "sources": [{ "path": "src/lib/services/bunny-stream.ts", "line": 96, "end_line": 117 }]
+    }
+  ],
+  "connections": [
+    { "id": "users-edge", "from": "users", "to": "edge", "label": "HTTPS", "variant": "emphasis" },
+    { "id": "edge-web", "from": "edge", "to": "web", "variant": "emphasis" },
+    { "id": "web-server", "from": "web", "to": "server", "variant": "emphasis" },
+    { "id": "server-domain", "from": "server", "to": "domain", "variant": "emphasis" },
+    { "id": "domain-db", "from": "domain", "to": "db", "label": "SQL" },
+    {
+      "id": "auth-edge",
+      "from": "auth",
+      "to": "edge",
+      "label": "كوكي جلسة",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "server-redis",
+      "from": "server",
+      "to": "redis",
+      "label": "جدولة مهام",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "redis-workers",
+      "from": "redis",
+      "to": "workers",
+      "label": "استهلاك",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "workers-db",
+      "from": "workers",
+      "to": "db",
+      "label": "كتابة",
+      "fromSide": "right",
+      "toSide": "top",
+      "via": [[1045, 141], [1045, 360], [1155, 360]]
+    },
+    {
+      "id": "domain-gemini",
+      "from": "domain",
+      "to": "gemini",
+      "label": "دردشة AI",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "server-storage",
+      "from": "server",
+      "to": "storage",
+      "label": "رفع ملفات",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "domain-resend",
+      "from": "domain",
+      "to": "resend",
+      "label": "بريد",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "domain-bunny",
+      "from": "domain",
+      "to": "bunny",
+      "label": "فيديو موقّع",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "مسار الطلب",
+      "items": [
+        "Middleware يفحص كوكي الجلسة ويوجّه /en أو /ar",
+        "صفحات RSC + Server Actions مع تحقق Zod وصلاحيات حسب الدور",
+        "10 أدوار من الطالب حتى السوبر أدمن"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "نطاق العمل",
+      "items": [
+        "محفظة بدفتر قيود، تسجيل، عمولات ومدفوعات",
+        "شهادات PDF بقوالب وصفحات تحقق عامة",
+        "ذكاء اصطناعي باشتراكات وحدود استخدام يومية"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "الخلفية والتكاملات",
+      "items": [
+        "Redis/BullMQ وعمال يعملون داخل عملية Next.js عند الإقلاع",
+        "Resend للبريد و Bunny Stream للفيديو الموقّع",
+        "تنفيذ كود الطلاب داخل حاوية Docker معزولة"
+      ]
+    }
+  ]
+}

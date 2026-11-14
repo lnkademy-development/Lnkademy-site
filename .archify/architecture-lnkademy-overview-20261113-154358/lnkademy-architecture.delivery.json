@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "9f924d85-f3fc-4beb-9ef0-8a957ec91ae2",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "D:\\Lnkademy-site\\.archify\\architecture-lnkademy-overview-20261113-154358\\candidate.json",
+  "output": "D:\\Lnkademy-site\\.archify\\architecture-lnkademy-overview-20261113-154358\\lnkademy-architecture.html",
+  "specification": {
+    "sha256": "b8527ba23d72ef069e78623992c337504549fe892925dc7fa0edea377598cb0c",
+    "bytes": 7243
+  },
+  "artifact": {
+    "sha256": "9dbd0f1a0d9c46a36734cd2dbfc8008072825130dcdd60aa45dc2a3389728d1b",
+    "bytes": 866210
+  }
+}

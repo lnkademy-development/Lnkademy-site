@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "D:\\Lnkademy-site\\.archify\\architecture-lnkademy-overview-20261113-154358\\candidate.json",
+    "sha256": "b8527ba23d72ef069e78623992c337504549fe892925dc7fa0edea377598cb0c",
+    "bytes": 7243
+  },
+  "artifact": {
+    "path": "D:\\Lnkademy-site\\.archify\\architecture-lnkademy-overview-20261113-154358\\lnkademy-architecture.html",
+    "sha256": "9dbd0f1a0d9c46a36734cd2dbfc8008072825130dcdd60aa45dc2a3389728d1b",
+    "bytes": 866210
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "D:\\Lnkademy-site\\.archify\\architecture-lnkademy-overview-20261113-154358\\review-3\\lnkademy-architecture.finalize.json",
+    "summaryReceipt": "D:\\Lnkademy-site\\.archify\\architecture-lnkademy-overview-20261113-154358\\review-3\\lnkademy-architecture.finalize-summary.json",
+    "browserCheckReceipt": "D:\\Lnkademy-site\\.archify\\architecture-lnkademy-overview-20261113-154358\\review-3\\lnkademy-architecture.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-13T13:44:22.855Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2963,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "routesOverSuggestedBends": 1
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [],
+      "detours": [
+        {
+          "relationship": {
+            "id": "workers-db",
+            "from": "workers",
+            "to": "db",
+            "label": "كتابة",
+            "collectionIndex": 8,
+            "artifactIndex": 9
+          },
+          "bends": 3,
+          "stretch": 1
+        }
+      ],
+      "truncated": false
+    },
+    "hints": [
+      "workers → db needs 3 bends: move node workers or db so they share a row or column with matching centers, or sit diagonally with a clear corner."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}
