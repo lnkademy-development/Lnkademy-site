@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
@@ -22,7 +22,7 @@ import {
   CheckCircle2,
   AlertCircle,
 } from "lucide-react";
-import { createLesson, updateLesson, addAttachment, removeAttachment, savePeerReviewConfig, getModulesForCourse } from "@/actions/module";
+import { createLesson, updateLesson, updateBunnyStatus, addAttachment, removeAttachment, savePeerReviewConfig, getModulesForCourse } from "@/actions/module";
 import { RichTextEditor } from "@/components/instructor/rich-text-editor";
 import { sanitize } from "@/lib/sanitize";
 import { cn } from "@/lib/utils";
@@ -53,6 +53,8 @@ interface WizardAttachment {
 
 interface VideoState {
   url: string | null;
+  /** Bunny Stream GUID when the lesson video lives on Bunny, else null. */
+  bunnyVideoId: string | null;
   name: string | null;
   size: number;
   durationSec: number | null;
@@ -67,6 +69,7 @@ interface WizardLesson {
   type: string;
   content: string | null;
   videoUrl: string | null;
+  bunnyVideoId: string | null;
   videoDurationSec: number | null;
   videoTranscript: string | null;
   codeExercise: unknown | null;
@@ -87,6 +90,7 @@ interface LessonWizardProps {
 
 const EMPTY_VIDEO: VideoState = {
   url: null,
+  bunnyVideoId: null,
   name: null,
   size: 0,
   durationSec: null,
@@ -119,12 +123,21 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 
 // ─── Helpers ───────────────────────────────────────────
 
+interface CourseFileUploadResult {
+  url?: string;
+  name?: string;
+  size?: number;
+  /** Present when the server stored the video on Bunny instead of locally. */
+  bunnyVideoId?: string;
+  type?: "bunny";
+}
+
 function uploadCourseFile(
   courseId: string,
   purpose: "video" | "attachment",
   file: File,
   onProgress: (pct: number) => void
-): Promise<{ url: string; name: string; size: number }> {
+): Promise<CourseFileUploadResult> {
   return new Promise((resolve, reject) => {
     const formData = new FormData();
     formData.append("courseId", courseId);
@@ -235,6 +248,45 @@ export function LessonWizard({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const createdLessonIdRef = useRef<string | null>(null);
+  const bunnyPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopBunnyPolling = useCallback(() => {
+    if (bunnyPollRef.current) {
+      clearInterval(bunnyPollRef.current);
+      bunnyPollRef.current = null;
+    }
+  }, []);
+
+  const startBunnyPolling = useCallback(
+    (videoId: string, lessonId: string) => {
+      stopBunnyPolling();
+      bunnyPollRef.current = setInterval(async () => {
+        try {
+          const res = await fetch(
+            `/api/bunny/status?videoId=${encodeURIComponent(videoId)}`,
+            { cache: "no-store" }
+          );
+          const data = (await res.json()) as { status?: string };
+          if (data.status === "finished") {
+            stopBunnyPolling();
+            await updateBunnyStatus(lessonId, "finished");
+          } else if (data.status === "error") {
+            stopBunnyPolling();
+            setVideo((v) => ({
+              ...v,
+              error: "Video processing failed on Bunny. Please upload the file again.",
+            }));
+          }
+        } catch {
+          // Transient network error: keep polling on the next tick.
+        }
+      }, 5000);
+    },
+    [stopBunnyPolling]
+  );
+
+  // Always clear the interval when the wizard unmounts.
+  useEffect(() => stopBunnyPolling, [stopBunnyPolling]);
 
   const [assignmentLessons, setAssignmentLessons] = useState<{ id: string; title: string }[]>([]);
 
@@ -280,7 +332,13 @@ export function LessonWizard({
     setType(lesson ? (lesson.type as WizardType) : null);
     setTitle(lesson?.title ?? "");
     setContentHtml(lesson?.content ?? "");
-    setVideo(lesson?.videoUrl ? { ...EMPTY_VIDEO, url: lesson.videoUrl, name: "existing" } : EMPTY_VIDEO);
+    setVideo(
+      lesson?.bunnyVideoId
+        ? { ...EMPTY_VIDEO, bunnyVideoId: lesson.bunnyVideoId, url: null, name: "existing" }
+        : lesson?.videoUrl
+          ? { ...EMPTY_VIDEO, url: lesson.videoUrl, name: "existing" }
+          : EMPTY_VIDEO
+    );
     setVideoTranscript(lesson?.videoTranscript ?? "");
     setIsPreview(lesson?.isPreview ?? false);
     setExistingAttachments(
@@ -348,7 +406,7 @@ export function LessonWizard({
   const validate = (): string | null => {
     if (!title.trim()) return t("errorTitleRequired");
     if (type === "TEXT" && !plainText(contentHtml)) return t("errorTextEmpty");
-    if (type === "VIDEO" && !video.url) return t("errorVideoRequired");
+    if (type === "VIDEO" && !video.url && !video.bunnyVideoId) return t("errorVideoRequired");
     if (type === "ATTACHMENT" && existingAttachments.length + newAttachments.filter((a) => a.status === "done").length === 0)
       return t("errorAttachmentRequired");
     if (type === "ASSIGNMENT" && !plainText(contentHtml)) return t("errorTextEmpty");
@@ -364,7 +422,34 @@ export function LessonWizard({
       const result = await uploadCourseFile(courseId, "video", file, (pct) =>
         setVideo((v) => ({ ...v, progress: pct }))
       );
-      setVideo((v) => ({ ...v, url: result.url, name: result.name, size: result.size, durationSec, uploading: false, progress: 100 }));
+      if (result.type === "bunny") {
+        // Bunny-hosted video: keep the GUID for the lesson action; there is no
+        // local URL to store in videoUrl.
+        setVideo((v) => ({
+          ...v,
+          url: null,
+          bunnyVideoId: result.bunnyVideoId ?? null,
+          name: file.name,
+          size: file.size,
+          durationSec,
+          uploading: false,
+          progress: 100,
+        }));
+        if (result.bunnyVideoId && lesson?.id) {
+          startBunnyPolling(result.bunnyVideoId, lesson.id);
+        }
+      } else {
+        setVideo((v) => ({
+          ...v,
+          url: result.url ?? null,
+          bunnyVideoId: null,
+          name: result.name ?? file.name,
+          size: result.size ?? file.size,
+          durationSec,
+          uploading: false,
+          progress: 100,
+        }));
+      }
     } catch (e) {
       setVideo((v) => ({ ...v, uploading: false, error: String(e) }));
     }
@@ -405,7 +490,11 @@ export function LessonWizard({
         const payload: UpdateLessonInput = { id: lesson.id, title: title.trim() };
         if (type === "TEXT") payload.content = sanitize(contentHtml) || undefined;
         if (type === "VIDEO") {
-          payload.videoUrl = video.url ?? undefined;
+          if (video.bunnyVideoId) {
+            payload.bunnyVideoId = video.bunnyVideoId;
+          } else {
+            payload.videoUrl = video.url ?? undefined;
+          }
           payload.videoDurationSec = video.durationSec ?? undefined;
           payload.videoTranscript = videoTranscript.trim() || undefined;
         }
@@ -458,7 +547,11 @@ export function LessonWizard({
         };
         if (type === "TEXT") payload.content = sanitize(contentHtml) || undefined;
         if (type === "VIDEO") {
-          payload.videoUrl = video.url ?? undefined;
+          if (video.bunnyVideoId) {
+            payload.bunnyVideoId = video.bunnyVideoId;
+          } else {
+            payload.videoUrl = video.url ?? undefined;
+          }
           payload.videoDurationSec = video.durationSec ?? undefined;
           payload.videoTranscript = videoTranscript.trim() || undefined;
         }
@@ -485,6 +578,11 @@ export function LessonWizard({
 
         const created = (await createLesson(payload)) as unknown as { id: string };
         createdLessonIdRef.current = created.id;
+        // In create mode the lesson row only exists now, so polling can only
+        // persist the finished status from this point on.
+        if (video.bunnyVideoId) {
+          startBunnyPolling(video.bunnyVideoId, created.id);
+        }
         if (type === "PEER_REVIEW") {
           await savePeerReviewConfig({ lessonId: created.id, peerReview });
         }
@@ -555,7 +653,7 @@ export function LessonWizard({
 
           <div>
             <span className="text-sm text-text-muted block mb-1">{t("videoFile")}</span>
-            {video.url ? (
+            {video.url || video.bunnyVideoId ? (
               <div className="flex items-center gap-3 p-3 rounded-lg border border-border bg-surface-alt">
                 <Video className="w-5 h-5 text-primary" />
                 <div className="flex-1 min-w-0">

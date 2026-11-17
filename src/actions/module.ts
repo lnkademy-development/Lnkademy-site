@@ -226,7 +226,10 @@ export async function createLesson(input: CreateLessonInput) {
       videoUrl: parsed.videoUrl,
       videoDurationSec: parsed.videoDurationSec,
       bunnyVideoId: parsed.bunnyVideoId ?? null,
-      bunnyUploadStatus: parsed.bunnyUploadStatus ?? null,
+      // A Bunny-hosted lesson starts encoding as soon as the upload succeeds.
+      bunnyUploadStatus:
+        parsed.bunnyUploadStatus ??
+        (parsed.bunnyVideoId ? "processing" : null),
       sortOrder: parsed.sortOrder ?? (maxSort._max.sortOrder ?? 0) + 1,
       isPreview: parsed.isPreview,
       videoTranscript: parsed.videoTranscript,
@@ -267,7 +270,12 @@ export async function updateLesson(input: UpdateLessonInput) {
       ...(parsed.videoUrl !== undefined && { videoUrl: parsed.videoUrl }),
       ...(parsed.videoDurationSec !== undefined && { videoDurationSec: parsed.videoDurationSec }),
       ...(parsed.bunnyVideoId !== undefined && { bunnyVideoId: parsed.bunnyVideoId }),
-      ...(parsed.bunnyUploadStatus !== undefined && { bunnyUploadStatus: parsed.bunnyUploadStatus }),
+      ...(parsed.bunnyUploadStatus !== undefined && {
+        bunnyUploadStatus: parsed.bunnyUploadStatus,
+      }),
+      // Newly attached Bunny video with no explicit status: it is encoding.
+      ...(parsed.bunnyUploadStatus === undefined &&
+        parsed.bunnyVideoId != null && { bunnyUploadStatus: "processing" }),
       ...(parsed.sortOrder !== undefined && { sortOrder: parsed.sortOrder }),
       ...(parsed.isPreview !== undefined && { isPreview: parsed.isPreview }),
       ...(parsed.videoTranscript !== undefined && { videoTranscript: parsed.videoTranscript }),
@@ -295,6 +303,22 @@ export async function updateLesson(input: UpdateLessonInput) {
   ).catch(console.error);
 
   return lesson;
+}
+
+/**
+ * Persist a lesson's Bunny encoding status. Called by the authoring wizard once
+ * `/api/bunny/status` reports the upload finished encoding.
+ */
+export async function updateBunnyStatus(lessonId: string, status: string) {
+  const { user } = await requireInstructorSession();
+
+  await assertLessonOwner(lessonId, user);
+
+  return db.lesson.update({
+    where: { id: lessonId },
+    data: { bunnyUploadStatus: status },
+    select: { id: true, bunnyUploadStatus: true },
+  });
 }
 
 export async function deleteLesson(input: { id: string }) {
@@ -449,6 +473,7 @@ export async function getModulesForCourse(courseId: string) {
           type: true,
           content: true,
           videoUrl: true,
+          bunnyVideoId: true,
           videoDurationSec: true,
           videoTranscript: true,
           codeExercise: true,

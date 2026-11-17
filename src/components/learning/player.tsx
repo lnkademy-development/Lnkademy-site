@@ -37,6 +37,7 @@ interface Lesson {
   type: string;
   content: string | null;
   videoUrl: string | null;
+  bunnyEmbedUrl?: string | null;
   videoDurationSec: number | null;
   videoTranscript: string | null;
   codeExercise?: unknown | null;
@@ -333,21 +334,29 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
         {/* ─── Main Pane ──────────────────────────────── */}
         <main className="flex-1 overflow-y-auto">
           {/* Video / Text Content */}
-          {currentLesson && currentLesson.type === "VIDEO" && currentLesson.videoUrl ? (
+          {currentLesson && currentLesson.type === "VIDEO" && (currentLesson.bunnyEmbedUrl || currentLesson.videoUrl) ? (
             <>
               <div className="aspect-video bg-neutral-900 relative">
-                <video
-                  ref={videoRef}
-                  src={currentLesson.videoUrl}
-                  className="w-full h-full"
-                  controls
-                  onPlay={() => setIsPlaying(true)}
-                  onPause={() => setIsPlaying(false)}
-                  onEnded={() => {
-                    setIsPlaying(false);
-                    handleMarkComplete();
-                  }}
-                />
+                {currentLesson.bunnyEmbedUrl ? (
+                  <video
+                    src={currentLesson.bunnyEmbedUrl}
+                    controls
+                    className="w-full h-full"
+                  />
+                ) : currentLesson.videoUrl ? (
+                  <video
+                    ref={videoRef}
+                    src={currentLesson.videoUrl}
+                    className="w-full h-full"
+                    controls
+                    onPlay={() => setIsPlaying(true)}
+                    onPause={() => setIsPlaying(false)}
+                    onEnded={() => {
+                      setIsPlaying(false);
+                      handleMarkComplete();
+                    }}
+                  />
+                ) : null}
               </div>
               {currentLesson.videoTranscript?.trim() && (
                 <div className="max-w-3xl mx-auto p-6">

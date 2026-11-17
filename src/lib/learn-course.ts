@@ -1,15 +1,19 @@
 import { db } from "@/lib/db";
 import { requireEnrollment } from "@/actions/enrollment";
-import { bunnyVideoEmbedUrl } from "@/lib/services/bunny-stream";
+import { signBunnyPlaybackUrl } from "@/lib/services/bunny-stream";
 
 /**
- * Resolve the Bunny embed URL for a lesson, degrading to null when the lesson is
- * not Bunny-hosted or Bunny env is not configured (never throws into the loader).
+ * Resolve a token-signed Bunny playback URL for a lesson.
+ *
+ * Only called from `loadLearnCourse`, i.e. after `requireEnrollment` has already
+ * authorized the viewer, so signed URLs never reach an unenrolled client.
+ * Degrades to null when the lesson is not Bunny-hosted or Bunny env is not
+ * configured (never throws into the loader).
  */
 function lessonBunnyEmbedUrl(bunnyVideoId: string | null): string | null {
   if (!bunnyVideoId) return null;
   try {
-    return bunnyVideoEmbedUrl(bunnyVideoId);
+    return signBunnyPlaybackUrl(`/${bunnyVideoId}/play.mp4`);
   } catch {
     return null;
   }
@@ -26,11 +30,11 @@ export interface LearnCourseLesson {
   bunnyVideoId: string | null;
   bunnyUploadStatus: string | null;
   /**
-   * Bunny Stream player embed URL, built server-side in this enrollment-gated
+   * Token-signed Bunny playback URL, built server-side in this enrollment-gated
    * loader. Null when the lesson is not Bunny-hosted or Bunny env is
-   * unconfigured. Carries no signature: the library id is public, and any
-   * playback-level token auth is enforced by Bunny according to the library's
-   * own token-auth setting.
+   * unconfigured. Carries a short-lived `token`/`expires` pair (see
+   * `signBunnyPlaybackUrl`), so it is only ever produced for an authorized
+   * (enrolled or owner) viewer.
    */
   bunnyEmbedUrl: string | null;
   codeExercise: unknown | null;

@@ -26,11 +26,36 @@ import { createHmac, createHash, randomUUID } from "node:crypto";
  */
 
 const API_BASE = "https://api.bunny.net/stream";
+const VIDEO_LIBRARY_BASE = "https://video.bunnycdn.com";
 
 export class BunnyConfigError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "BunnyConfigError";
+  }
+}
+
+const REQUIRED_BUNNY_ENV = [
+  "BUNNY_STREAM_API_KEY",
+  "BUNNY_STREAM_LIBRARY_ID",
+  "BUNNY_STREAM_TOKEN_AUTH_KEY",
+  "BUNNY_STREAM_CDN_HOSTNAME",
+] as const;
+
+/**
+ * Fail-fast configuration guard for every Bunny operation.
+ *
+ * Runs when an operation is invoked, not at module load: the course loader
+ * imports this module, so an import-time throw would crash those pages in any
+ * environment where Bunny is not configured yet. Callers that can degrade
+ * (e.g. an optional embed URL) may still catch BunnyConfigError.
+ */
+export function assertBunnyConfigured(): void {
+  const missing = REQUIRED_BUNNY_ENV.filter((key) => !process.env[key]?.trim());
+  if (missing.length > 0) {
+    throw new BunnyConfigError(
+      `Bunny Stream is not configured; missing environment variable(s): ${missing.join(", ")}`
+    );
   }
 }
 
@@ -40,6 +65,7 @@ export interface BunnyVideoMeta {
 }
 
 function getEnv(required: string[], optional: string[]): Record<string, string> {
+  assertBunnyConfigured();
   const out: Record<string, string> = {};
   for (const k of required) {
     const v = process.env[k];
@@ -73,6 +99,39 @@ export async function createBunnyVideo(title: string): Promise<string> {
   const json = (await res.json()) as { guid?: string };
   if (!json.guid) throw new Error("Bunny createVideo returned no guid");
   return json.guid;
+}
+
+/**
+ * Upload a video's binary content to Bunny Stream and return its Bunny GUID.
+ *
+ * Two-step flow: `createBunnyVideo` allocates the video object, then the bytes
+ * are PUT to the Stream library endpoint as `application/octet-stream`. The API
+ * key stays server-side; callers only ever see the returned GUID.
+ */
+export async function uploadVideoToBunny(
+  file: File | Buffer,
+  title: string
+): Promise<string> {
+  const videoId = await createBunnyVideo(title);
+  const env = getEnv(["BUNNY_STREAM_API_KEY", "BUNNY_STREAM_LIBRARY_ID"], []);
+  const body = Buffer.isBuffer(file) ? file : Buffer.from(await file.arrayBuffer());
+
+  const res = await fetch(
+    `${VIDEO_LIBRARY_BASE}/library/${env.BUNNY_STREAM_LIBRARY_ID}/videos/${videoId}`,
+    {
+      method: "PUT",
+      headers: {
+        AccessKey: env.BUNNY_STREAM_API_KEY,
+        "Content-Type": "application/octet-stream",
+      },
+      body,
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`Bunny uploadVideo failed: HTTP ${res.status} ${await res.text()}`);
+  }
+
+  return videoId;
 }
 
 /** Get a Bunny Stream video's status (e.g. pending-processing/finished). */

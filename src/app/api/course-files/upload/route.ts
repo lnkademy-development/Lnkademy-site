@@ -5,9 +5,10 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles } from "@/lib/authorization";
 import { storage } from "@/lib/storage";
+import { uploadVideoToBunny } from "@/lib/services/bunny-stream";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 const VIDEO_EXTENSIONS = [".mp4", ".webm", ".mov", ".m4v", ".ogv"] as const;
 const ATTACHMENT_EXTENSIONS = [
@@ -87,6 +88,13 @@ export async function POST(req: NextRequest) {
     }
     if (file.size === 0) {
       return NextResponse.json({ error: "EMPTY_FILE" }, { status: 400 });
+    }
+
+    // Videos are streamed through Bunny.net instead of local storage, so they
+    // are never written to disk and playback is served by Bunny's CDN.
+    if (file.type.startsWith("video/")) {
+      const bunnyVideoId = await uploadVideoToBunny(file, path.parse(file.name).name);
+      return NextResponse.json({ bunnyVideoId, type: "bunny" });
     }
 
     const key = `course-files/${courseId}/${purpose}/${crypto.randomUUID()}${ext}`;

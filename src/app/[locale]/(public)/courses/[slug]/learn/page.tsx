@@ -70,6 +70,7 @@ export default async function LearnPage(props: LearnPageProps) {
           type: l.type as "VIDEO" | "TEXT" | "ATTACHMENT" | "ASSIGNMENT" | "QUIZ" | "CODE_EXERCISE" | "PEER_REVIEW",
           content: l.content,
           videoUrl: l.videoUrl,
+          bunnyEmbedUrl: l.bunnyEmbedUrl,
           videoDurationSec: l.videoDurationSec,
           videoTranscript: l.videoTranscript,
           codeExercise: l.codeExercise,

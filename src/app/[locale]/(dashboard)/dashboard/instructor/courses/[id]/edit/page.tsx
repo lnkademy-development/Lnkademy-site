@@ -41,6 +41,7 @@ interface Lesson {
   type: string;
   content: string | null;
   videoUrl: string | null;
+  bunnyVideoId: string | null;
   videoDurationSec: number | null;
   videoTranscript: string | null;
   codeExercise: unknown | null;
