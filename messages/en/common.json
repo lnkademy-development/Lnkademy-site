@@ -25,6 +25,8 @@
     "searchPlaceholder": "Search courses...",
     "menu": "Menu",
     "close": "Close",
+    "theme": "Theme",
+    "toggleTheme": "Toggle dark mode",
     "explore": "Explore",
     "student": "Student",
     "instructor": "Instructor",

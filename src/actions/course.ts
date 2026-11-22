@@ -952,7 +952,11 @@ export async function getCourseForInstructor(courseId: string) {
   });
 
   if (!course) throw new Error("NOT_FOUND: Course not found");
-  return course;
+  return {
+    ...course,
+    price: course.price ? Number(course.price) : 0,
+    averageRating: course.averageRating ? Number(course.averageRating) : null,
+  };
 }
 
 export async function getPreviewLesson(slug: string, lessonId: string) {

@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Class-based dark mode: `.dark` is applied to <html> by the theme script. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --color-primary: #1a3a8f;
   --color-primary-light: #2548a8;
@@ -20,6 +23,74 @@
   --color-warning: #f59e0b;
 }
 
+:root {
+  color-scheme: light;
+}
+
+html {
+  background-color: var(--color-surface);
+}
+
 body {
   font-family: var(--font-sans), system-ui, sans-serif;
+  background-color: var(--color-surface);
+  color: var(--color-text);
 }
+
+/*
+ * Dark theme.
+ *
+ * The app is built on semantic Tailwind tokens (bg-surface, text-text,
+ * border-border, ...). Overriding the tokens here restyles every page, card,
+ * form and nav item at once, without touching hundreds of components.
+ */
+.dark {
+  color-scheme: dark;
+
+  --color-primary: #2563eb;
+  --color-primary-light: #3b82f6;
+  --color-primary-dark: #1d4ed8;
+  --color-accent: #2dd4bf;
+  --color-accent-light: #5eead4;
+  --color-accent-dark: #14b8a6;
+  --color-hot: #fb923c;
+  --color-secondary: #facc15;
+
+  --color-surface: #0f172a;
+  --color-surface-alt: #1e293b;
+  --color-surface-muted: #334155;
+  --color-text: #f1f5f9;
+  --color-text-muted: #94a3b8;
+  --color-border: #334155;
+
+  --color-success: #4ade80;
+  --color-error: #f87171;
+  --color-warning: #fbbf24;
+}
+
+/*
+ * Compatibility layer for the few hard-coded light utilities used in status
+ * badges and a couple of legacy surfaces. Unlayered rules win over Tailwind's
+ * layered utilities, so these adapt automatically in dark mode.
+ */
+.dark .bg-white { background-color: var(--color-surface); }
+.dark .bg-gray-50,
+.dark .bg-gray-100 { background-color: #1e293b; }
+.dark .bg-gray-200 { background-color: #334155; }
+.dark .bg-gray-300 { background-color: #475569; }
+.dark .bg-neutral-200 { background-color: #334155; }
+.dark .hover\:bg-gray-100:hover { background-color: #334155; }
+.dark .hover\:bg-gray-200:hover { background-color: #475569; }
+
+.dark .text-black,
+.dark .text-gray-900 { color: #f1f5f9; }
+.dark .text-gray-800 { color: #e2e8f0; }
+.dark .text-gray-700 { color: #cbd5e1; }
+.dark .text-gray-600,
+.dark .text-gray-500 { color: #94a3b8; }
+.dark .text-gray-400 { color: #64748b; }
+.dark .text-neutral-600 { color: #94a3b8; }
+.dark .placeholder-gray-400::placeholder { color: #64748b; }
+
+.dark .border-gray-200 { border-color: #334155; }
+.dark .border-gray-300 { border-color: #475569; }

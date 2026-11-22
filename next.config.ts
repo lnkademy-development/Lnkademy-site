@@ -13,7 +13,7 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   experimental: {
-    cpus: 1,
+    agentUpgrade: "security",
   },
   serverExternalPackages: ["better-auth", "bullmq", "ioredis", "resend"],
   turbopack: {

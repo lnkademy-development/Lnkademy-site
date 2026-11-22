@@ -16,7 +16,9 @@ import {
   Award,
   Newspaper,
   Languages,
+  Moon,
 } from "lucide-react";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { applyLocale, writeLocaleCookie } from "@/lib/locale";
 import { getCategories } from "@/actions/category";
 import { getExploreConfig } from "@/actions/nav-config";
@@ -264,6 +266,14 @@ export function MobileMenu({
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="px-4 py-3 flex items-center justify-between">
+            <span className="flex items-center gap-2 text-sm font-medium text-text">
+              <Moon className="w-4 h-4 text-text-muted" />
+              {t("theme")}
+            </span>
+            <ThemeToggle />
           </div>
 
           {/* Divider */}

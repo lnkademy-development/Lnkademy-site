@@ -11,6 +11,7 @@ import { ExploreMegaMenu } from "./explore-mega-menu";
 import { MobileMenu } from "./mobile-menu";
 import { NotificationsBell } from "./notifications-bell";
 import { LanguageSwitcher } from "./language-switcher";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { getUserRoles, type UserRole } from "@/actions/auth";
 import { VOLUNTEER_ROLES } from "@/lib/routes";
 
@@ -92,6 +93,7 @@ export function Header() {
 
             <div className="flex items-center gap-4">
               <LanguageSwitcher />
+              <ThemeToggle />
               {session && <NotificationsBell />}
               {session ? (
                 <div className="relative">

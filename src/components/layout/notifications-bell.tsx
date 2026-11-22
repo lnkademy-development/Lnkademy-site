@@ -27,7 +27,7 @@ import {
   markNotificationRead,
 } from "@/actions/notification-dashboard";
 
-const POLL_INTERVAL_MS = 60_000;
+const POLL_INTERVAL_MS = 120_000;
 
 interface NotificationItem {
   id: string;

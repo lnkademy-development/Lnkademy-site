@@ -25,7 +25,7 @@ import { createHmac, createHash, randomUUID } from "node:crypto";
  * machine with outbound access AFTER the new key is placed in `.env`.
  */
 
-const API_BASE = "https://api.bunny.net/stream";
+const API_BASE = "https://video.bunnycdn.com/library";
 const VIDEO_LIBRARY_BASE = "https://video.bunnycdn.com";
 
 export class BunnyConfigError extends Error {

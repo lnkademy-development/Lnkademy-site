@@ -57,6 +57,20 @@ export const auth = betterAuth({
     enabled: true,
     requireEmailVerification: true,
   },
+  socialProviders: {
+    google: {
+      clientId: process.env.GOOGLE_CLIENT_ID!,
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+      mapProfileToUser: (profile) => {
+        const base = profile.email.split("@")[0].replace(/[^a-z0-9]/gi, "").toLowerCase();
+        const suffix = Math.floor(Math.random() * 9000) + 1000;
+        return {
+          username: `${base}${suffix}`,
+          name: profile.name,
+        };
+      },
+    },
+  },
   emailVerification: {
     sendOnSignUp: true,
     autoSignInAfterVerification: false,

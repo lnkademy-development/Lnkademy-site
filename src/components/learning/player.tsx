@@ -338,9 +338,10 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
             <>
               <div className="aspect-video bg-neutral-900 relative">
                 {currentLesson.bunnyEmbedUrl ? (
-                  <video
+                  <iframe
                     src={currentLesson.bunnyEmbedUrl}
-                    controls
+                    allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
+                    allowFullScreen
                     className="w-full h-full"
                   />
                 ) : currentLesson.videoUrl ? (

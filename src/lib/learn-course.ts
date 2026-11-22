@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { requireEnrollment } from "@/actions/enrollment";
-import { signBunnyPlaybackUrl } from "@/lib/services/bunny-stream";
+import { bunnyVideoEmbedUrl } from "@/lib/services/bunny-stream";
 
 /**
  * Resolve a token-signed Bunny playback URL for a lesson.
@@ -13,7 +13,7 @@ import { signBunnyPlaybackUrl } from "@/lib/services/bunny-stream";
 function lessonBunnyEmbedUrl(bunnyVideoId: string | null): string | null {
   if (!bunnyVideoId) return null;
   try {
-    return signBunnyPlaybackUrl(`/${bunnyVideoId}/play.mp4`);
+    return bunnyVideoEmbedUrl(bunnyVideoId);
   } catch {
     return null;
   }
