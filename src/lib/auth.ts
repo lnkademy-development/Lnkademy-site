@@ -5,6 +5,7 @@ import { nextCookies } from "better-auth/next-js";
 import { db } from "@/lib/db";
 import { getNotificationTransport } from "@/lib/services/notification";
 import { getBooleanSetting } from "@/lib/services/settings";
+import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 
 export const auth = betterAuth({
   database: prismaAdapter(db, {
@@ -50,6 +51,27 @@ export const auth = betterAuth({
             // Settings DB unavailable — keep requireEmailVerification default (true)
           }
         },
+      },
+    },
+  },
+  rateLimit: {
+    enabled: true,
+    customRules: {
+      "/sign-in/email": async (request, currentRule) => {
+        const ip =
+          (request as Request & { ip?: string }).ip ??
+          request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+          "unknown";
+        const { allowed } = await checkRateLimit(
+          `signin:${ip}`,
+          RATE_LIMITS.SIGN_IN
+        );
+        if (!allowed) {
+          throw new APIError("TOO_MANY_REQUESTS", {
+            message: "RATE_LIMITED: Too many sign-in attempts. Please wait.",
+          });
+        }
+        return currentRule;
       },
     },
   },

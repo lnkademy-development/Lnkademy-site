@@ -149,6 +149,68 @@ export async function getBunnyVideoStatus(videoId: string): Promise<string> {
 }
 
 /**
+ * Fetch the first available caption track for a Bunny video and return its
+ * plain-text transcript. Returns null when the video has no captions yet.
+ */
+export async function fetchBunnyTranscript(videoId: string): Promise<string | null> {
+  const env = getEnv(["BUNNY_STREAM_API_KEY", "BUNNY_STREAM_LIBRARY_ID"], []);
+  const headers = streamHeaders(env.BUNNY_STREAM_API_KEY);
+  const captionsUrl = `${API_BASE}/${env.BUNNY_STREAM_LIBRARY_ID}/videos/${videoId}/captions`;
+
+  const listRes = await fetch(captionsUrl, { method: "GET", headers });
+  if (listRes.status === 404) return null;
+  if (!listRes.ok) {
+    throw new Error(`Bunny listCaptions failed: HTTP ${listRes.status} ${await listRes.text()}`);
+  }
+
+  const captions = (await listRes.json()) as ({ srclang?: string } | string)[];
+  const srclang = captions
+    .map((c) => (typeof c === "string" ? c : c?.srclang))
+    .find((v): v is string => typeof v === "string" && v.trim().length > 0);
+  if (!srclang) return null;
+
+  const captionRes = await fetch(`${captionsUrl}/${encodeURIComponent(srclang)}`, {
+    method: "GET",
+    headers: { ...headers, Accept: "text/vtt, text/plain;q=0.9" },
+  });
+  if (captionRes.status === 404) return null;
+  if (!captionRes.ok) {
+    throw new Error(`Bunny getCaption failed: HTTP ${captionRes.status} ${await captionRes.text()}`);
+  }
+
+  return parseCaptionText(await captionRes.text());
+}
+
+/** Strip WebVTT/SRT headers, cue timings and inline markup into plain text. */
+function parseCaptionText(raw: string): string | null {
+  const lines = raw.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const textLines: string[] = [];
+
+  for (const line of lines) {
+    let text = line.trim();
+    if (!text) continue;
+    if (/^(WEBVTT|NOTE|STYLE|REGION)\b/i.test(text)) continue;
+    if (text.includes("-->")) continue;
+    if (/^\d+$/.test(text)) continue; // SRT cue index
+
+    text = text
+      .replace(/<[^>]+>/g, "")
+      .replace(/\{\\[^}]*\}/g, "")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .trim();
+    if (!text) continue;
+    if (textLines[textLines.length - 1] === text) continue; // rolling captions
+    textLines.push(text);
+  }
+
+  const transcript = textLines.join("\n").trim();
+  return transcript.length > 0 ? transcript : null;
+}
+
+/**
  * Build a token-signed Bunny playback URL for `path` with a short TTL.
  * Uses bunny.net advanced token authentication (HMAC-SHA256, HS256- base64url).
  */

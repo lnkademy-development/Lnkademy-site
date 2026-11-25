@@ -22,7 +22,7 @@ import {
   CheckCircle2,
   AlertCircle,
 } from "lucide-react";
-import { createLesson, updateLesson, updateBunnyStatus, addAttachment, removeAttachment, savePeerReviewConfig, getModulesForCourse } from "@/actions/module";
+import { createLesson, updateLesson, fetchAndSaveBunnyTranscript, addAttachment, removeAttachment, savePeerReviewConfig, getModulesForCourse } from "@/actions/module";
 import { RichTextEditor } from "@/components/instructor/rich-text-editor";
 import { sanitize } from "@/lib/sanitize";
 import { cn } from "@/lib/utils";
@@ -269,7 +269,7 @@ export function LessonWizard({
           const data = (await res.json()) as { status?: string };
           if (data.status === "finished") {
             stopBunnyPolling();
-            await updateBunnyStatus(lessonId, "finished");
+            await fetchAndSaveBunnyTranscript(lessonId);
           } else if (data.status === "error") {
             stopBunnyPolling();
             setVideo((v) => ({

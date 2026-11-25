@@ -9,15 +9,15 @@
  */
 
 export const DEMO_ACCOUNT_PASSWORDS: Record<string, string> = {
-  "admin@lnkademy.com": "Admin123!",
-  "instructor@lnkademy.com": "Instructor123!",
-  "student@lnkademy.com": "Student123!",
-  "hov@lnkademy.com": "Hov123!",
-  "chead@lnkademy.com": "Chead123!",
-  "vicehead@lnkademy.com": "Vice123!",
-  "volunteer@lnkademy.com": "Vol123!",
-  "vol2@lnkademy.com": "Vol2123!",
-  "test3@test.com": "Test123!",
+  "admin@lnkademy.com": process.env.DEMO_ACCOUNT_PASSWORD ?? "Demo123!",
+  "instructor@lnkademy.com": process.env.DEMO_ACCOUNT_PASSWORD ?? "Demo123!",
+  "student@lnkademy.com": process.env.DEMO_ACCOUNT_PASSWORD ?? "Demo123!",
+  "hov@lnkademy.com": process.env.DEMO_ACCOUNT_PASSWORD ?? "Demo123!",
+  "chead@lnkademy.com": process.env.DEMO_ACCOUNT_PASSWORD ?? "Demo123!",
+  "vicehead@lnkademy.com": process.env.DEMO_ACCOUNT_PASSWORD ?? "Demo123!",
+  "volunteer@lnkademy.com": process.env.DEMO_ACCOUNT_PASSWORD ?? "Demo123!",
+  "vol2@lnkademy.com": process.env.DEMO_ACCOUNT_PASSWORD ?? "Demo123!",
+  "test3@test.com": process.env.DEMO_ACCOUNT_PASSWORD ?? "Demo123!",
 };
 
 export const DEMO_ACCOUNT_EMAILS = Object.keys(DEMO_ACCOUNT_PASSWORDS);

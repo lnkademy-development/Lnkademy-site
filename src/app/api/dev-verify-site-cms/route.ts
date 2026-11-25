@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { runSiteCmsTests } from "@/actions/verify-site-cms";
 
 export async function GET() {
+  if (process.env.NODE_ENV === "production") {
+    return NextResponse.json({ error: "Not available in production" }, { status: 403 });
+  }
+
   try {
     const results = await runSiteCmsTests();
     return NextResponse.json({ ok: true, results });

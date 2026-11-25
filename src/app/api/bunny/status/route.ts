@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
 import { getBunnyVideoStatus } from "@/lib/services/bunny-stream";
 
 export const runtime = "nodejs";
@@ -11,6 +12,11 @@ export const runtime = "nodejs";
  * blocking the instructor on the encoding queue.
  */
 export async function GET(req: NextRequest) {
+  const session = await auth.api.getSession({ headers: req.headers });
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   const videoId = req.nextUrl.searchParams.get("videoId");
   if (!videoId) {
     return NextResponse.json({ status: "error" }, { status: 400 });

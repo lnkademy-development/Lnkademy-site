@@ -95,6 +95,7 @@ export const RATE_LIMITS = {
   PAYOUT: { points: 3, duration: 60 } as RateLimitConfig,
   HOMEPAGE_LAYOUT: { points: 5, duration: 60 } as RateLimitConfig,
   SIGN_UP: { points: 5, duration: 60 } as RateLimitConfig,
+  SIGN_IN: { points: 10, duration: 60 } as RateLimitConfig,
   ADMIN_ACTION: { points: 10, duration: 60 } as RateLimitConfig,
   LEADERSHIP_ACTION: { points: 20, duration: 60 } as RateLimitConfig,
   ADVERTISING_PURCHASE: { points: 5, duration: 60 } as RateLimitConfig,

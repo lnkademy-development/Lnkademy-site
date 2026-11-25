@@ -12,7 +12,6 @@ import {
 import { recordWatchPing, markLessonComplete } from "@/actions/learning";
 import { hasSubmittedForLesson } from "@/actions/submission";
 import { DiscussionThread } from "@/components/community/discussion-thread";
-import { AiAssistantPanel } from "@/components/learning/ai-assistant-panel";
 import { CourseCompletionPrompt } from "@/components/learning/course-completion-prompt";
 import { QuizPlayer } from "@/components/learning/quiz-player";
 import { CodeExercisePlayer } from "@/components/learning/code-exercise-player";
@@ -642,9 +641,6 @@ export function Player({ course, modules, activeLessonId: initialLessonId, isOwn
           </div>
         </aside>
       </div>
-
-      {/* ─── AI Assistant Panel (ONE instance, floating) ── */}
-      {course.aiAssistantEnabled !== false && <AiAssistantPanel courseId={course.id} />}
 
       {/* ─── Completion Review Prompt ── */}
       <CourseCompletionPrompt

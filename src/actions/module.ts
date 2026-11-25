@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { notifyStudentsOfCourseUpdate } from "@/lib/services/course-notifications";
+import { fetchBunnyTranscript } from "@/lib/services/bunny-stream";
 import {
   createModuleSchema,
   updateModuleSchema,
@@ -319,6 +320,36 @@ export async function updateBunnyStatus(lessonId: string, status: string) {
     data: { bunnyUploadStatus: status },
     select: { id: true, bunnyUploadStatus: true },
   });
+}
+
+/**
+ * Pull the captions for a finished Bunny upload into the lesson transcript.
+ * Called by the authoring wizard when encoding completes.
+ */
+export async function fetchAndSaveBunnyTranscript(lessonId: string) {
+  const { user } = await requireInstructorSession();
+
+  await assertLessonOwner(lessonId, user);
+
+  const lesson = await db.lesson.findUnique({
+    where: { id: lessonId },
+    select: { bunnyVideoId: true },
+  });
+  if (!lesson?.bunnyVideoId) {
+    throw new Error("CONFLICT: Lesson has no Bunny video");
+  }
+
+  const transcript = await fetchBunnyTranscript(lesson.bunnyVideoId);
+
+  await db.lesson.update({
+    where: { id: lessonId },
+    data: {
+      videoTranscript: transcript,
+      bunnyUploadStatus: "finished",
+    },
+  });
+
+  return { success: true };
 }
 
 export async function deleteLesson(input: { id: string }) {
