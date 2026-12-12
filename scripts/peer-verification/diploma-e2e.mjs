@@ -9,6 +9,7 @@
 //   8. (certificates proven by diploma-complete.mjs + browser verify step)
 
 import { sleep } from "./harness.mjs";
+import { E2E_ENV, requireEnv } from "./credentials.mjs";
 
 const JAVA_COURSE_ID = "cms913ryt0000omdcphfv1ecb";
 const JAVA_COURSE_SLUG = "java-course";
@@ -22,9 +23,9 @@ const EMAILS = {
   student: "student@lnkademy.com",
 };
 const PASS = {
-  instructor: "Instructor123!",
-  admin: "Admin123!",
-  student: "Student123!",
+  instructor: requireEnv(E2E_ENV.instructorPassword),
+  admin: requireEnv(E2E_ENV.adminPassword),
+  student: requireEnv(E2E_ENV.studentPassword),
 };
 
 const steps = [];

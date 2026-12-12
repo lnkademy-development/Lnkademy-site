@@ -222,6 +222,35 @@
       "resendSuccess": "Verification email sent! Check your inbox.",
       "resendError": "Failed to send. Please try again.",
       "backToSignIn": "Back to sign in"
+    },
+    "forgotPassword": {
+      "title": "Reset your password",
+      "subtitle": "Enter your email and we'll send you a link to choose a new password.",
+      "emailLabel": "Email",
+      "emailPlaceholder": "you@example.com",
+      "submit": "Send reset link",
+      "sending": "Sending...",
+      "sentTitle": "Check your email",
+      "sentBody": "If an account exists for {email}, we sent a password reset link. The link expires in 30 minutes.",
+      "error": "Something went wrong. Please try again.",
+      "backToSignIn": "Back to sign in"
+    },
+    "resetPassword": {
+      "title": "Choose a new password",
+      "subtitle": "Your new password must be at least 8 characters long.",
+      "newPassword": "New password",
+      "confirmPassword": "Confirm new password",
+      "passwordMinPlaceholder": "At least 8 characters",
+      "submit": "Reset password",
+      "submitting": "Resetting...",
+      "successTitle": "Password reset",
+      "successBody": "Your password has been changed. Sign in with your new password.",
+      "invalidToken": "This reset link is invalid or has expired. Request a new one.",
+      "missingToken": "This reset link is incomplete. Request a new one.",
+      "errorPasswordsDontMatch": "Passwords do not match.",
+      "errorPasswordMinLength": "Password must be at least {count} characters.",
+      "requestNewLink": "Request a new reset link",
+      "backToSignIn": "Sign in"
     }
   },
   "homepage": {

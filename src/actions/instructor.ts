@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
-import { can, getUserWithRoles, hasRole, type UserWithRoles } from "@/lib/authorization";
+import { can, getUserWithRoles, hasRole, isSuperAdmin, type UserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { isFeatureEnabled } from "@/lib/services/feature-flags";
 import { createNotification } from "@/lib/services/notification";
@@ -66,7 +66,9 @@ async function requireAdminSession() {
   if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
   const user = await getUserWithRoles(session.user.id);
   if (!user) throw new Error("UNAUTHORIZED: User not found");
-  if (!can(user, "instructor.application.review")) throw new Error("FORBIDDEN: Admin role required");
+  if (!isSuperAdmin(user) && !can(user, "instructor.application.review")) {
+    throw new Error("FORBIDDEN: Admin role required");
+  }
   return { userId: session.user.id, user };
 }
 
@@ -173,6 +175,9 @@ export async function reviewInstructorApplication(input: ReviewInstructorApplica
   if (!application) throw new Error("NOT_FOUND: Application not found");
   if (application.status !== "APPLIED") {
     throw new Error(`CONFLICT: Application is ${application.status} — only APPLIED can be reviewed`);
+  }
+  if (application.userId === adminUserId) {
+    throw new Error("FORBIDDEN: Cannot review your own application");
   }
 
   const updated = await db.roleApplication.update({

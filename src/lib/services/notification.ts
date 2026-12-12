@@ -16,10 +16,12 @@ export interface NotificationTransport {
 
 export class ConsoleLogTransport implements NotificationTransport {
   async send(payload: NotificationTransportPayload): Promise<void> {
+    // Never print the HTML body: transactional emails contain single-use
+    // verification/reset tokens that must not end up in application logs.
     console.log("[NOTIFICATION TRANSPORT — ConsoleLog]", {
       to: payload.to,
       subject: payload.subject,
-      html: payload.html.slice(0, 200) + (payload.html.length > 200 ? "..." : ""),
+      html: "[redacted]",
     });
   }
 }

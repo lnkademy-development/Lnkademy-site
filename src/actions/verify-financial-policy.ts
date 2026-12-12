@@ -11,6 +11,7 @@ import {
   verifyWalletBalance,
 } from "@/lib/services/wallet";
 import { db } from "@/lib/db";
+import { requireDevActionAccess } from "@/lib/dev-access";
 
 interface TestResult {
   name: string;
@@ -19,6 +20,7 @@ interface TestResult {
 }
 
 export async function runFinancialPolicyTests(): Promise<TestResult[]> {
+  await requireDevActionAccess("runFinancialPolicyTests");
   const results: TestResult[] = [];
 
   // Test 1: 4-hour course, 100 students, 1 month → 400 EGP

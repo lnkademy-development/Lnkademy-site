@@ -2,6 +2,20 @@ import "dotenv/config";
 import { PrismaClient, type Role, type ScopeType } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { hashPassword } from "better-auth/crypto";
+import {
+  assertVolunteerSeedEnvironment,
+  DEMO_ACCOUNT_PASSWORD_ENV,
+  requireDemoAccountPassword,
+} from "../src/lib/seed-guards";
+
+// Refuse to run in production, without an explicit opt-in, or against a
+// non-local database. This executes before any database connection is opened.
+assertVolunteerSeedEnvironment(process.env);
+
+const volunteerPassword = requireDemoAccountPassword(
+  process.env,
+  "volunteer seeding"
+);
 
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
 const db = new PrismaClient({ adapter });
@@ -59,30 +73,30 @@ async function main() {
   // ─── Create leadership test accounts ──────────────────
 
   const headOfVolunteers = await upsertUser(
-    "hov@lnkademy.com", "Head of Volunteers", "head-of-volunteers", "Hov123!",
+    "hov@lnkademy.com", "Head of Volunteers", "head-of-volunteers", volunteerPassword,
   );
   await ensureRole(headOfVolunteers.id, "HEAD_OF_VOLUNTEERS", "GLOBAL", null, superAdmin.id);
 
   const committeeHead = await upsertUser(
-    "chead@lnkademy.com", "Committee Head", "committee-head", "Chead123!",
+    "chead@lnkademy.com", "Committee Head", "committee-head", volunteerPassword,
   );
   await ensureRole(committeeHead.id, "COMMITTEE_HEAD", "COMMITTEE", null, superAdmin.id);
 
   const viceHead = await upsertUser(
-    "vicehead@lnkademy.com", "Vice Committee Head", "vice-committee-head", "Vice123!",
+    "vicehead@lnkademy.com", "Vice Committee Head", "vice-committee-head", volunteerPassword,
   );
   await ensureRole(viceHead.id, "COMMITTEE_VICE_HEAD", "COMMITTEE", null, superAdmin.id);
 
   const volunteer2 = await upsertUser(
-    "volunteer@lnkademy.com", "Alice Volunteer", "alice-volunteer", "Vol123!",
+    "volunteer@lnkademy.com", "Alice Volunteer", "alice-volunteer", volunteerPassword,
   );
 
   const volunteer3 = await upsertUser(
-    "vol2@lnkademy.com", "Bob Volunteer", "bob-volunteer", "Vol2123!",
+    "vol2@lnkademy.com", "Bob Volunteer", "bob-volunteer", volunteerPassword,
   );
 
   const test3 = await upsertUser(
-    "test3@test.com", "Test Volunteer", "test-volunteer", "Test123!",
+    "test3@test.com", "Test Volunteer", "test-volunteer", volunteerPassword,
   );
 
   // ─── Create committees ────────────────────────────────
@@ -226,19 +240,10 @@ async function main() {
   }
 
   console.log(`
-Leadership test accounts created:
+Leadership demo accounts prepared (development only).
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Role                    Email                   Password
-─────────────────────────────────────────────────────────
-Head of Volunteers      hov@lnkademy.com        Hov123!
-Committee Head          chead@lnkademy.com      Chead123!
-Committee Vice Head     vicehead@lnkademy.com   Vice123!
-Volunteer (Content)     volunteer@lnkademy.com  Vol123!
-Volunteer (Events)      vol2@lnkademy.com       Vol2123!
-Volunteer (Events)      test3@test.com          Test123!
-Admin (committees lead) admin@lnkademy.com      Admin123!
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Created 2 committees, 5 volunteer profiles, 4 tasks, points entries.`);
+Created 2 committees, 5 volunteer profiles, 4 tasks, and points entries.
+Credentials come from ${DEMO_ACCOUNT_PASSWORD_ENV} and are not printed.`);
 }
 
 main()

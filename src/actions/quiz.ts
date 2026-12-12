@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
-import { issueCertificate } from "@/actions/certificate";
+import { issueCourseCertificate } from "@/lib/certificates/issue-course-certificate";
 import { enqueueRecommendationRecompute } from "@/lib/queue";
 import { recomputeInstructorBadges } from "@/lib/services/badges";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
@@ -55,7 +55,7 @@ function toDefinition(raw: unknown): QuizDefinition {
 
 async function tryIssueCertificate(userId: string, courseId: string) {
   try {
-    const result = await issueCertificate({ userId, courseId });
+    const result = await issueCourseCertificate({ userId, courseId });
     if (result.issued) {
       enqueueRecommendationRecompute(userId).catch(console.error);
       const course = await db.course.findUnique({

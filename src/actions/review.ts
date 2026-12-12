@@ -79,7 +79,7 @@ async function assertCourseControl(userId: string, courseId: string) {
   }
 }
 
-export async function getPeerReviewConfig(courseId: string): Promise<ReviewConfigView> {
+async function getPeerReviewConfig(courseId: string): Promise<ReviewConfigView> {
   const row = await db.peerReviewConfig.findUnique({ where: { courseId } });
   if (!row) return DEFAULT_REVIEW_CONFIG;
   return {
@@ -480,8 +480,8 @@ export async function createReview(input: {
         });
         if (mod) {
           try {
-            const { issueCertificate } = await import("@/actions/certificate");
-            await issueCertificate({ userId: submission.userId, courseId: mod.module.courseId });
+            const { issueCourseCertificate } = await import("@/lib/certificates/issue-course-certificate");
+            await issueCourseCertificate({ userId: submission.userId, courseId: mod.module.courseId });
           } catch {
             // Best-effort: don't fail the review if certificate issuance has an issue
           }

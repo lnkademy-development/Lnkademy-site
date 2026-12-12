@@ -1,6 +1,7 @@
 "use server";
 
 import { db } from "@/lib/db";
+import { requireDevActionAccess } from "@/lib/dev-access";
 
 interface TestResult {
   name: string;
@@ -17,6 +18,7 @@ function fail(name: string, detail: string): TestResult {
 }
 
 export async function runPhase8Tests(): Promise<TestResult[]> {
+  await requireDevActionAccess("runPhase8Tests");
   const results: TestResult[] = [];
 
   // ─── Test 1: Instructor user has INSTRUCTOR role ─────

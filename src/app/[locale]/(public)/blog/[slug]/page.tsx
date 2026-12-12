@@ -5,6 +5,7 @@ import { CalendarDays, User } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { getPublishedBlogArticleBySlug } from "@/actions/blog";
 import { BlocksRenderer } from "@/components/site/blocks-renderer";
+import { serializeJsonLd } from "@/lib/sanitize/json-ld";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
 
@@ -78,7 +79,7 @@ export default async function ArticlePage(props: ArticlePageProps) {
 
   return (
     <div className="min-h-screen bg-surface-alt">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }} />
 
       {article.coverImageUrl && (
         <div className="relative aspect-[2/1] max-h-[420px] w-full overflow-hidden">

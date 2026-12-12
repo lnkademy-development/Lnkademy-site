@@ -159,6 +159,22 @@ export async function getCourseTranscript(courseId: string) {
   const isAdmin = can(user, "admin.settings.edit");
 
   if (!isOwner && !isAdmin) {
+    // AI eligibility (a purchased entitlement) is not an access grant on its
+    // own: the transcript is course content, so the reader must still be an
+    // active/completed student of this specific course.
+    const enrollment = await db.enrollment.findUnique({
+      where: {
+        userId_courseId: { userId: session.user.id, courseId },
+      },
+      select: { status: true },
+    });
+    if (
+      !enrollment ||
+      (enrollment.status !== "ACTIVE" && enrollment.status !== "COMPLETED")
+    ) {
+      throw new Error("FORBIDDEN: Not enrolled in this course");
+    }
+
     const { eligible } = await isUserAiEligible(session.user.id, courseId);
     if (!eligible) {
       throw new Error("FORBIDDEN: AI not available for this course");

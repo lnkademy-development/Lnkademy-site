@@ -3,9 +3,34 @@ import { APIError } from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
 import { db } from "@/lib/db";
-import { getNotificationTransport } from "@/lib/services/notification";
+import {
+  deliverVerificationEmail,
+  shouldSendVerificationEmail,
+} from "@/lib/services/verification-email";
+import { deliverPasswordResetEmail } from "@/lib/services/password-reset-email";
 import { getBooleanSetting } from "@/lib/services/settings";
+import { provisionNewUser } from "@/lib/services/signup-provisioning";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+
+function clientIp(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  return (
+    (request as Request & { ip?: string }).ip ??
+    forwarded?.split(",")[0]?.trim() ??
+    "unknown"
+  );
+}
+
+async function enforceRateLimit(
+  key: string,
+  config: { points: number; duration: number },
+  message: string
+): Promise<void> {
+  const { allowed } = await checkRateLimit(key, config);
+  if (!allowed) {
+    throw new APIError("TOO_MANY_REQUESTS", { message });
+  }
+}
 
 export const auth = betterAuth({
   database: prismaAdapter(db, {
@@ -36,19 +61,28 @@ export const auth = betterAuth({
     },
     user: {
       create: {
-        // When signup_verification_enabled is OFF, auto-verify new users
-        // so they can sign in immediately without email verification.
-        after: async (user) => {
+        // When signup_verification_enabled is OFF, mark the user verified in
+        // the create payload so the sign-up response is accurate. The after
+        // hook's return value is ignored by Better Auth, so this must be a
+        // before hook rather than a DB update after creation.
+        before: async (user) => {
           try {
             const verificationEnabled = await getBooleanSetting("signup_verification_enabled", true);
             if (!verificationEnabled && !user.emailVerified) {
-              await db.user.update({
-                where: { id: user.id },
-                data: { emailVerified: true },
-              });
+              return { data: { ...user, emailVerified: true } };
             }
           } catch {
             // Settings DB unavailable — keep requireEmailVerification default (true)
+          }
+          return { data: user };
+        },
+        // Provision baseline records from the Better Auth-generated user id.
+        // This replaces the old client-supplied completeSignUp(userId) action.
+        after: async (user) => {
+          try {
+            await provisionNewUser(user.id);
+          } catch (error) {
+            console.error("[auth] Failed to provision new user:", error);
           }
         },
       },
@@ -58,19 +92,27 @@ export const auth = betterAuth({
     enabled: true,
     customRules: {
       "/sign-in/email": async (request, currentRule) => {
-        const ip =
-          (request as Request & { ip?: string }).ip ??
-          request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-          "unknown";
-        const { allowed } = await checkRateLimit(
-          `signin:${ip}`,
-          RATE_LIMITS.SIGN_IN
+        await enforceRateLimit(
+          `signin:${clientIp(request)}`,
+          RATE_LIMITS.SIGN_IN,
+          "RATE_LIMITED: Too many sign-in attempts. Please wait."
         );
-        if (!allowed) {
-          throw new APIError("TOO_MANY_REQUESTS", {
-            message: "RATE_LIMITED: Too many sign-in attempts. Please wait.",
-          });
-        }
+        return currentRule;
+      },
+      "/request-password-reset": async (request, currentRule) => {
+        await enforceRateLimit(
+          `password-reset-request:${clientIp(request)}`,
+          RATE_LIMITS.PASSWORD_RESET_REQUEST,
+          "RATE_LIMITED: Too many password reset requests. Please wait."
+        );
+        return currentRule;
+      },
+      "/reset-password": async (request, currentRule) => {
+        await enforceRateLimit(
+          `password-reset-submit:${clientIp(request)}`,
+          RATE_LIMITS.PASSWORD_RESET_SUBMIT,
+          "RATE_LIMITED: Too many password reset attempts. Please wait."
+        );
         return currentRule;
       },
     },
@@ -78,6 +120,16 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: true,
+    // The reset endpoint is wrapped by src/app/api/auth/reset-password/route.ts,
+    // which rejects expired tokens before Better Auth consumes them. The TTL
+    // below keeps the persisted token lifetime in sync with the email copy.
+    resetPasswordTokenExpiresIn: 60 * 30,
+    // A successful reset is an account-recovery event; invalidate every
+    // existing session so a stolen cookie cannot survive the reset.
+    revokeSessionsOnPasswordReset: true,
+    sendResetPassword: async ({ user, token }) => {
+      await deliverPasswordResetEmail({ user, token });
+    },
   },
   socialProviders: {
     google: {
@@ -97,37 +149,22 @@ export const auth = betterAuth({
     sendOnSignUp: true,
     autoSignInAfterVerification: false,
     sendVerificationEmail: async ({ user, url }) => {
-      // Skip sending when signup_verification is disabled (user is auto-verified in the user.create.after hook)
+      let verificationEnabled = true;
       try {
-        const verificationEnabled = await getBooleanSetting("signup_verification_enabled", true);
-        if (!verificationEnabled) return;
+        verificationEnabled = await getBooleanSetting("signup_verification_enabled", true);
       } catch {
-        // Settings DB unavailable — send email as normal (safe default)
+        // Settings DB unavailable — treat verification as required (safe default).
       }
 
-      try {
-        const transport = getNotificationTransport();
-        await transport.send({
-          to: user.email,
-          subject: "Verify your Lnkademy email",
-          html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px;">
-            <h2 style="color:#111;">Verify your email address</h2>
-            <p style="color:#4b5563;font-size:15px;line-height:1.7;">
-              Hi ${user.name || "there"}, click the button below to verify your email address and activate your Lnkademy account.
-            </p>
-            <a href="${url}" style="display:inline-block;padding:12px 24px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;font-weight:600;margin:16px 0;">
-              Verify email
-            </a>
-            <p style="color:#9ca3af;font-size:12px;line-height:1.6;">
-              If the button doesn't work, copy and paste this link into your browser:<br/>
-              <a href="${url}" style="color:#2563eb;word-break:break-all;">${url}</a>
-            </p>
-            <p style="color:#9ca3af;font-size:12px;">If you did not create an account, you can safely ignore this email.</p>
-          </div>`,
-        });
-      } catch (e) {
-        console.error("[auth] Failed to send verification email:", e instanceof Error ? e.message : e);
+      // Never skip an unverified account: when signup verification is disabled,
+      // self-service signups are already verified by the user.create.before
+      // hook, so only explicitly invited accounts remain unverified and must
+      // still complete a real verification flow.
+      if (!shouldSendVerificationEmail(verificationEnabled, Boolean(user.emailVerified))) {
+        return;
       }
+
+      await deliverVerificationEmail({ user, url });
     },
   },
   session: {

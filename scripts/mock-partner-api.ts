@@ -4,16 +4,18 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 /**
  * Dev mock partner API — a real HTTP server that implements the exact contract
  * the seeded QuickForge Automation partner points at
- * (`apiEndpointUrl: http://localhost:9999/api/lnkademy/handoff`, shared secret
- * `seed-api-shared-secret`). Lets the running app exercise the API hand-off mode
- * end-to-end (route + poll) with zero external services.
+ * (`apiEndpointUrl: http://localhost:9999/api/lnkademy/handoff`). Lets the
+ * running app exercise the API hand-off mode end-to-end (route + poll) with
+ * zero external services.
  *
  *   POST /api/lnkademy/handoff                -> { referenceId, status }
  *   GET  /api/lnkademy/handoff/status/<ref>   -> { status }
  *
- * The request is HMAC-signed by ApiPartnerIntegration using the shared secret
- * (`x-lnkademy-signature`). We verify it when the secret is configured and log
- * mismatches, but stay lenient so the demo never bricks on clock/env drift.
+ * The shared secret is read only from `MOCK_PARTNER_SECRET`; there is no
+ * default. The server refuses to start when it is unset, and the secret value
+ * is never logged. The request is HMAC-signed by ApiPartnerIntegration using
+ * the same shared secret (`x-lnkademy-signature`). We log mismatches but stay
+ * lenient so the demo never bricks on clock/env drift.
  *
  * External status can be nudged per reference for demo purposes:
  *   curl -X POST http://localhost:9999/api/lnkademy/handoff/status/<ref> -d '{"status":"IN_PROGRESS"}'
@@ -22,7 +24,14 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  */
 
 const PORT = Number(process.env.MOCK_PARTNER_PORT ?? 9999);
-const SECRET = process.env.MOCK_PARTNER_SECRET ?? "seed-api-shared-secret";
+const configuredSecret = process.env.MOCK_PARTNER_SECRET?.trim();
+if (!configuredSecret) {
+  throw new Error(
+    "MOCK_PARTNER_SECRET is required to start the mock partner API. " +
+      "Set it explicitly; there is no default shared secret."
+  );
+}
+const SECRET: string = configuredSecret;
 const BASE_PATH = "/api/lnkademy/handoff";
 
 const submissions = new Map<string, { status: string; payload: string }>();
@@ -102,5 +111,5 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`[mock-partner] listening on http://localhost:${PORT}${BASE_PATH} (secret: ${SECRET})`);
+  console.log(`[mock-partner] listening on http://localhost:${PORT}${BASE_PATH}`);
 });

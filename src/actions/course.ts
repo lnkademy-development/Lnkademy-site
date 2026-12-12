@@ -644,7 +644,7 @@ export async function getCatalogItems(
 
 export async function getCourseBySlug(slug: string) {
   const course = await db.course.findUnique({
-    where: { slug },
+    where: { slug, status: "PUBLISHED", deletedAt: null },
     include: {
       category: { select: { id: true, name: true, slug: true } },
       instructor: {
@@ -801,12 +801,14 @@ export async function getRelatedCourses(courseId: string, limit: number = 4) {
 }
 
 export async function getCoursesByInstructor(instructorId: string) {
+  // Public instructor-page read: only published, non-deleted courses and
+  // public-facing fields are exposed. Draft review/feature toggles stay private.
   const courses = await db.course.findMany({
-    where: { instructorId },
+    where: { instructorId, status: "PUBLISHED", deletedAt: null },
     orderBy: { createdAt: "desc" },
     select: {
-      id: true, title: true, slug: true, status: true, enrolledCount: true, averageRating: true,
-      price: true, isFeatured: true, aiAssistantEnabled: true, communityEnabled: true, createdAt: true,
+      id: true, title: true, slug: true, enrolledCount: true, averageRating: true,
+      price: true, createdAt: true,
     },
   });
 

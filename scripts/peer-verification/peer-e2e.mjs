@@ -1,4 +1,5 @@
 import { launch, login, sleep } from "./harness.mjs";
+import { E2E_ENV, requireEnv } from "./credentials.mjs";
 
 const EMAILS = {
   instructor: "instructor@lnkademy.com",
@@ -7,7 +8,13 @@ const EMAILS = {
   r2: "peer-r2@lnkademy.com",
   r3: "peer-r3@lnkademy.com",
 };
-const PASS = { instructor: "Instructor123!", submitter: "Student123!", r1: "Peer123!", r2: "Peer123!", r3: "Peer123!" };
+const PASS = {
+  instructor: requireEnv(E2E_ENV.instructorPassword),
+  submitter: requireEnv(E2E_ENV.studentPassword),
+  r1: requireEnv(E2E_ENV.peerReviewerPassword),
+  r2: requireEnv(E2E_ENV.peerReviewerPassword),
+  r3: requireEnv(E2E_ENV.peerReviewerPassword),
+};
 
 const steps = [];
 function record(name) {

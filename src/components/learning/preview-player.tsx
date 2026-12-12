@@ -3,6 +3,7 @@
 import { PlayCircle, FileText, Download, Lock, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import { sanitize } from "@/lib/sanitize";
 
 interface PreviewLesson {
   id: string;
@@ -65,7 +66,7 @@ export function PreviewPlayer({
           ) : lesson.content ? (
             <div
               className="prose max-w-none p-6"
-              dangerouslySetInnerHTML={{ __html: lesson.content }}
+              dangerouslySetInnerHTML={{ __html: sanitize(lesson.content) }}
             />
           ) : (
             <div className="p-10 text-center text-text-muted">{t("noContent")}</div>

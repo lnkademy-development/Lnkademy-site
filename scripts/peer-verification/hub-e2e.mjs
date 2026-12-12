@@ -2,6 +2,7 @@
 // persistent sidebar, section routing, toggle-gated items, mobile drawer, RTL,
 // and DB-backed notes persistence.
 import { launch, sleep } from "./harness.mjs";
+import { E2E_ENV, requireEnv } from "./credentials.mjs";
 
 const BASE = "http://localhost:3000";
 const COURSE = "java-course";
@@ -99,7 +100,7 @@ async function main() {
   const s = await launch();
   await s.cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   try {
-    await login(s, "student@lnkademy.com", "Student123!");
+    await login(s, "student@lnkademy.com", requireEnv(E2E_ENV.studentPassword));
     record("student logged in");
 
     const initial = await flags();

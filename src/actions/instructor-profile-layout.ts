@@ -81,8 +81,11 @@ export async function getMyProfileLayout(): Promise<ProfileLayoutConfig> {
 }
 
 export async function getProfileLayout(instructorId: string): Promise<ProfileLayoutConfig> {
+  const { userId } = await requireInstructorSession();
+  if (instructorId !== userId) throw new Error("FORBIDDEN: Not authorized to view this layout");
+
   const profile = await db.instructorProfile.findUnique({
-    where: { userId: instructorId },
+    where: { userId },
     select: { userId: true, themeConfig: true },
   });
   if (!profile) throw new Error("NOT_FOUND: Instructor profile not found");

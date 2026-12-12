@@ -110,7 +110,7 @@ export default async function OrganizationDetailPage(props: OrgPageProps) {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {org.instructors.map((inst) => (
               <Link
-                key={inst.id}
+                key={inst.user.id}
                 href={`/instructors/${inst.user.id}`}
                 className="group bg-surface rounded-xl border border-border p-5 hover:border-primary/50 hover:shadow-lg transition-all duration-200"
               >

@@ -62,6 +62,7 @@ export type Action =
   | "admin.badges.manage"
   | "admin.sitePages.manage"
   | "certificate.template.manage"
+  | "certificate.pdf.regenerate"
   // Volunteer
   | "volunteer.task.create"
   | "volunteer.task.assign"
@@ -177,25 +178,25 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
   "course.view.byOwner": { roles: ["INSTRUCTOR"] },
 
   "enrollment.create": { roles: ["STUDENT"] },
-  "enrollment.approve": { roles: ["ADMIN", "SUPER_ADMIN"] },
-  "enrollment.reject": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "enrollment.approve": { roles: ["ADMIN", "SUPER_ADMIN"], requireScope: "GLOBAL" },
+  "enrollment.reject": { roles: ["ADMIN", "SUPER_ADMIN"], requireScope: "GLOBAL" },
   "enrollment.view": { roles: ["STUDENT", "INSTRUCTOR", "ADMIN", "SUPER_ADMIN"] },
 
   "wallet.topup.request": { roles: ["STUDENT", "INSTRUCTOR", "VOLUNTEER", "AFFILIATE"] },
-  "wallet.topup.approve": { roles: ["ADMIN", "SUPER_ADMIN"] },
-  "wallet.topup.reject": { roles: ["ADMIN", "SUPER_ADMIN"] },
-  "wallet.credit.admin": { roles: ["ADMIN", "SUPER_ADMIN"] },
-  "wallet.debit.admin": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "wallet.topup.approve": { roles: ["ADMIN", "SUPER_ADMIN"], requireScope: "GLOBAL" },
+  "wallet.topup.reject": { roles: ["ADMIN", "SUPER_ADMIN"], requireScope: "GLOBAL" },
+  "wallet.credit.admin": { roles: ["ADMIN", "SUPER_ADMIN"], requireScope: "GLOBAL" },
+  "wallet.debit.admin": { roles: ["ADMIN", "SUPER_ADMIN"], requireScope: "GLOBAL" },
   "wallet.view.own": { roles: ["STUDENT", "INSTRUCTOR", "VOLUNTEER", "AFFILIATE"] },
-  "wallet.view.any": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "wallet.view.any": { roles: ["ADMIN", "SUPER_ADMIN"], requireScope: "GLOBAL" },
 
   "payout.request": { roles: ["INSTRUCTOR", "AFFILIATE"] },
-  "payout.approve": { roles: ["ADMIN", "SUPER_ADMIN"] },
-  "payout.reject": { roles: ["ADMIN", "SUPER_ADMIN"] },
-  "payout.process": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "payout.approve": { roles: ["ADMIN", "SUPER_ADMIN"], requireScope: "GLOBAL" },
+  "payout.reject": { roles: ["ADMIN", "SUPER_ADMIN"], requireScope: "GLOBAL" },
+  "payout.process": { roles: ["ADMIN", "SUPER_ADMIN"], requireScope: "GLOBAL" },
 
   "instructor.apply": { roles: ["STUDENT"] },
-  "instructor.application.review": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "instructor.application.review": { roles: ["ADMIN", "SUPER_ADMIN"], requireScope: "GLOBAL" },
   "instructor.hub.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
   "provider.apply": { roles: ["STUDENT"] },
   "instructor.analytics.view": { roles: ["INSTRUCTOR"] },
@@ -203,11 +204,14 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
   "instructor.assistant.appoint": { roles: ["INSTRUCTOR"], requireScope: "COURSE" },
   // Affiliate
   "affiliate.apply": { roles: ["STUDENT"] },
-  "affiliate.application.review": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "affiliate.application.review": { roles: ["ADMIN", "SUPER_ADMIN"], requireScope: "GLOBAL" },
   "affiliate.program.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
 
   "admin.settings.edit": { roles: ["ADMIN", "SUPER_ADMIN"] },
-  "admin.users.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "admin.users.manage": {
+    roles: ["ADMIN", "SUPER_ADMIN"],
+    requireScope: "GLOBAL",
+  },
   "admin.audit.view": { roles: ["SUPER_ADMIN"] },
   "admin.homepage.edit": { roles: ["ADMIN", "SUPER_ADMIN"] },
   "admin.sponsored.edit": { roles: ["ADMIN", "SUPER_ADMIN"] },
@@ -216,6 +220,10 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
   "admin.badges.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
   "admin.sitePages.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
   "certificate.template.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  "certificate.pdf.regenerate": {
+    roles: ["ADMIN", "SUPER_ADMIN"],
+    requireScope: "GLOBAL",
+  },
 
   "volunteer.task.create": { roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"] },
   "volunteer.task.assign": { roles: ["COMMITTEE_HEAD", "COMMITTEE_VICE_HEAD", "HEAD_OF_VOLUNTEERS", "ADMIN", "SUPER_ADMIN"], requireScope: "COMMITTEE" },
@@ -285,7 +293,8 @@ const ACTION_ROLE_MAP: Record<Action, { roles: Role[]; requireScope?: ScopeType 
   "superadmin.certificates.registry": { roles: ["SUPER_ADMIN"] },
   "superadmin.volunteer.oversight": { roles: ["SUPER_ADMIN"] },
   "featureflag.manage": { roles: ["SUPER_ADMIN"] },
-  "blog.manage": { roles: ["ADMIN", "SUPER_ADMIN"] },
+  // Blog administration is global: scoped ADMIN assignments must not inherit it.
+  "blog.manage": { roles: ["ADMIN", "SUPER_ADMIN"], requireScope: "GLOBAL" },
 };
 
 export interface AdminPage {
@@ -382,7 +391,18 @@ export function canAdminPage(
   if (!user) return false;
   if (isSuperAdmin(user)) return true;
   if (!hasRole(user, "ADMIN")) return false;
-  if (ADMIN_DEFAULT_PAGES.includes(page)) return true;
+
+  // Default admin pages carry platform-wide authority, so only a GLOBAL ADMIN
+  // assignment receives them implicitly. A COURSE/COMMITTEE-scoped ADMIN must
+  // be explicitly granted the page, and the Server Action boundary still
+  // enforces the action's own scope. This stops a scoped assignment from
+  // silently inheriting every default admin surface.
+  if (ADMIN_DEFAULT_PAGES.includes(page)) {
+    const isGlobalAdmin = user.roleAssignments.some(
+      (ra) => ra.role === "ADMIN" && ra.scopeType === "GLOBAL" && ra.revokedAt === null
+    );
+    return isGlobalAdmin || pageGrants.includes(page);
+  }
   return pageGrants.includes(page);
 }
 
@@ -413,6 +433,16 @@ export function can(
 
   if (!hasMatchingRole) return false;
 
+  // Global-only actions must not be satisfiable by a scoped assignment, even
+  // if a caller supplies a matching resourceScope. This includes platform-wide
+  // financial/enrollment permissions; COURSE/COMMITTEE scope behavior below is
+  // unchanged.
+  if (actionConfig.requireScope === "GLOBAL") {
+    return activeRoles.some(
+      (ra) => actionConfig.roles.includes(ra.role) && ra.scopeType === "GLOBAL"
+    );
+  }
+
   if (actionConfig.requireScope && resourceScope) {
     const hasScope = activeRoles.some(
       (ra) =>
@@ -431,7 +461,22 @@ export function can(
     return hasGlobalScope;
   }
 
-  return true;
+  // No explicit scope requirement. Reaching this point previously granted the
+  // action to any assignment whose role matched — including a COURSE/COMMITTEE
+  // scoped ADMIN, which leaked platform-wide authority. Keep SUPER_ADMIN
+  // unrestricted, require a GLOBAL ADMIN assignment for ADMIN-role actions, and
+  // preserve every non-ADMIN role (and the implicit STUDENT baseline).
+  const satisfiedByNonAdminRole = actionConfig.roles.some(
+    (role) => role !== "ADMIN" && role !== "SUPER_ADMIN" && effectiveRoles.has(role)
+  );
+  if (satisfiedByNonAdminRole) return true;
+
+  return activeRoles.some(
+    (ra) =>
+      actionConfig.roles.includes(ra.role) &&
+      (ra.role === "SUPER_ADMIN" ||
+        (ra.role === "ADMIN" && ra.scopeType === "GLOBAL"))
+  );
 }
 
 export function getUserHighestRole(user: UserWithRoles): Role | null {

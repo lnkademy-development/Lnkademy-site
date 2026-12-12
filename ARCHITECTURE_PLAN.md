@@ -667,8 +667,16 @@ SponsoredPlacementRate
 | `/report-problem` | Page | Support request submission (2026-08-23) |
 | `/auth/sign-in` | Page | Sign in |
 | `/auth/sign-up` | Page | Sign up |
-| `/dev/style-guide` | Page | Internal design token reference |
 | `/api/auth/[...all]` | API | better-auth catch-all |
+
+### Internal Development Routes (dev-only; 404 in production)
+| Route | Type | Description |
+|---|---|---|
+| `/dev/*` | Page group | Verification/demo tooling. In development: authenticated admin (or instructor with `advertising.purchase.create`) via `src/app/[locale]/dev/layout.tsx`; every exported Server Action repeats its own narrower permission check. In production: middleware returns 404 and the layout renders `notFound()`. |
+| `/dev/style-guide` | Page | Internal design token reference (moved here from Public Routes) |
+| `/api/dev-test-email` | API | Dev-only transport test: session + `admin.users.manage` + rate limit; 403 in production |
+| `/api/dev-verify-site-cms` | API | Dev-only CMS suite: session + `admin.users.manage` + rate limit; 403 in production |
+| `/api/dev-verify-email-campaigns` | API | Dev-only campaign suite: session + `admin.users.manage` + rate limit; 403 in production |
 
 ### Protected Routes — Student
 | Route | Type | Description |
@@ -871,7 +879,8 @@ Most mutations will be implemented as Next.js Server Actions (typed, co-located 
 - CSRF on state-changing routes
 - Secure cookie flags
 - Audit logging for admin actions, wallet mutations, role grants, course publishes
-- Acceptance criteria: revoked video URL returns 403, every admin mutation produces audit row
+- Development verification tooling (`/dev/*`, `src/actions/verify-*`, `/api/dev-*`): production-disabled at the route boundary and independently guarded in development by Better Auth session + `can()` permission + rate limit
+- Acceptance criteria: revoked video URL returns 403, every admin mutation produces audit row, production `/dev/*` returns 404 and dev-only APIs return 403
 
 ### Module 15: Notifications
 - Generic Notification entity (type + payload)
@@ -1263,7 +1272,7 @@ New `/dashboard/goals-and-streaks` client page hosts `StreakDisplay` + `Activity
 ## 17. Addendum (2026-08-05 12th) — Platform-Trust Sweep (Issues 1–3)
 
 ### 17.1 Issue 1 — demo-account credential drift + lasting safeguard
-**Root cause:** the demo instructor password hash was rotated during a 07-31 test session and never restored — sign-in silently broke. Repair alone was insufficient (same class of failure could recur), so a safeguard was added: `src/lib/demo-accounts.ts` centralizes `DEMO_ACCOUNT_PASSWORDS` (9 accounts); `src/actions/super-admin.ts` imports it instead of a local const; new `src/actions/demo-accounts.ts` exposes `verifyDemoAccounts` (super-admin-gated via `can(user, "admin.audit.view")`, returns per-account status) and `repairDemoAccount` (audit `demo.password.repair`, rate-limited `RATE_LIMITS.ADMIN_ACTION`); prod-gated page `/dev/demo-accounts-verify` (Run → PASS/FAIL rows → Reset-to-documented). Repair uses `@better-auth/utils/password` (`hashPassword` + positional `verifyPassword(hash, pwd)`). Compatibility proven empirically: `@better-auth/utils/password` verifies `better-auth/crypto`-produced hashes (live auth does this), while only `better-auth/crypto`'s own verify is incompatible — no seed rewrite needed.
+**Root cause:** the demo instructor password hash was rotated during a 07-31 test session and never restored — sign-in silently broke. Repair alone was insufficient (same class of failure could recur), so a safeguard was added: `src/lib/demo-accounts.ts` centralizes `DEMO_ACCOUNT_PASSWORD` (9 accounts); `src/actions/super-admin.ts` imports it instead of a local const; new `src/actions/demo-accounts.ts` exposes `verifyDemoAccounts` (super-admin-gated via `can(user, "admin.audit.view")`, returns per-account status) and `repairDemoAccount` (audit `demo.password.repair`, rate-limited `RATE_LIMITS.ADMIN_ACTION`); prod-gated page `/dev/demo-accounts-verify` (Run → PASS/FAIL rows → Reset-to-documented). Repair uses `@better-auth/utils/password` (`hashPassword` + positional `verifyPassword(hash, pwd)`). Compatibility proven empirically: `@better-auth/utils/password` verifies `better-auth/crypto`-produced hashes (live auth does this), while only `better-auth/crypto`'s own verify is incompatible — no seed rewrite needed.
 
 ### 17.2 Issue 2 — volunteer Kanban filter bug + never-run seed
 `prisma/seed-volunteers.ts` had never been executed (DB had 0 committees/tasks/profiles/points). Running it (idempotent) created the volunteer tier: 2 committees, 6 volunteer-family users, 4 tasks, 3 ledger entries. Real defect found live: `/dashboard/volunteer` computed `myTasks` by comparing `t.assignedTo?.id` (**user** id) against `profile.id` (**volunteerProfile** id) — never equal, so assigned tasks never rendered in the Kanban and Start/Complete were unreachable. Fix: profile state mapped to `{ id: p.user.id, pointsBalance }`.
@@ -2239,3 +2248,215 @@ pm run dev) with the WSL DB; sign in as a student enrolled (ACTIVE) in a course 
 
 **Remaining issues / follow-up.**
 - Visual check of the merged panel and tab strip in LTR and RTL, and with only one assistant enabled, is still pending.
+
+---
+
+## Addendum — 2026-11-26 — SA-01/SA-10: lock down verification tooling and privileged role/config tests
+
+**Scope.** Security fixes for SA-01 (unprotected verification Server Actions and development pages/routes) and SA-10 (`runPhase10aTests()` changing roles/settings without proper RBAC). No commits or pushes were made; work stayed on branch `security/fix-sa-01-sa-10`.
+
+**Previously exposed surface.** All 17 `src/actions/verify-*.ts` files exposed 23 exported `"use server"` functions with no environment/auth gate (except partial session checks in phase10a/phase12), 19 pages under `src/app/[locale]/dev/**` had no shared boundary, and three `/api/dev-*` routes only checked `NODE_ENV` in production. Several actions call production actions/services directly, so direct Server Action invocation could write live tables, settings, queues, or mail transport state.
+
+**Enforcement layers added.**
+1. **Shared server guard** — `src/lib/dev-access.ts` centralizes `assertDevelopmentEnvironment()`, `requireDevAdminSession()`, `requireDevSessionWithAnyPermission()`, and `requireDevActionAccess()`. The last one combines dev-only + Better Auth session + `can()` permission(s) + `RATE_LIMITS.ADMIN_ACTION`. Actor identity always comes from the session; no client-supplied actor/user/role value is trusted.
+2. **Page boundary** — `src/app/[locale]/dev/layout.tsx` calls the shared guard and renders `notFound()` on failure. It allows an authenticated admin (`admin.users.manage`) or an instructor with `advertising.purchase.create`, preserving the phase8c/phase8d instructor workflow. Individual actions still enforce their own narrower permissions.
+3. **Production route boundary** — `src/middleware.ts` returns 404 for `/dev` and `/dev/*` (locale-prefixed or not) when `NODE_ENV` or `VERCEL_ENV` is production. This avoids streaming a 200 not-found shell before the layout guard renders.
+4. **Action boundary** — all 23 exported verification functions now call `requireDevActionAccess()` as their first statement. Permissions: default `admin.users.manage`; phase10a adds `admin.settings.edit`; phase12 keeps `instructor.hub.manage`; advertising instructor setup/verify uses `advertising.purchase.create`; advertising admin review/cleanup uses `advertising.purchase.approve`.
+5. **API boundary** — `dev-test-email`, `dev-verify-site-cms`, and `dev-verify-email-campaigns` now independently require dev session + explicit permission + rate limit, and map `DevAccessError` to 401/403/429. Production still returns 403 before any work.
+6. **Demo-account tooling** — `verifyDemoAccounts()` and `repairDemoAccount()` now call `assertDevelopmentEnvironment()` in addition to the existing super-admin check.
+
+**SA-10 hardening specifics.** `runPhase10aTests()` replaces its old "any authenticated user" check with `requireDevActionAccess("runPhase10aTests", ["admin.users.manage", "admin.settings.edit"])`. The acting user is `actorUserId` from `auth.api.getSession`; the test target is a fixed server-side email resolved via `getUserWithRoles()`; role/scope come from server constants (`VOLUNTEER` / `GLOBAL`); the created assignment is verified for target/role/scope before revoke; and `setSetting()` is attributed to the session-derived actor. No hardcoded admin id, secret, or client-controlled role is used. The intended role-grant/setting round-trip test remains intact for authorized admins in development.
+
+**Files created.** `src/lib/dev-access.ts`, `src/app/[locale]/dev/layout.tsx`.
+
+**Files modified for these findings.** all `src/actions/verify-*.ts`, `src/actions/demo-accounts.ts`, the three `src/app/api/dev-*/route.ts` files, `src/middleware.ts`, `ARCHITECTURE_PLAN.md`. Pre-existing uncommitted work in `.env.example`, `scripts/fetch-transcripts.ts`, `src/app/api/storage/signed/route.ts`, and `src/lib/storage.ts` was left untouched.
+
+**Verification actually performed.**
+- `npx tsc --noEmit` → no output, exit code `0` after the final code changes.
+- `npx next build` → completed; 309 pages generated. Only pre-existing warnings remained (`middleware` file convention deprecation and dynamic filesystem tracing in `src/lib/services/code-execution.ts:61`). A clean `.next` rebuild confirmed the route tree includes `[project]/src/app/[locale]/dev/layout.tsx` for every dev page.
+- Temporary RBAC matrix (Node `--experimental-strip-types`, file removed afterward) → **8/8 PASS**: student/instructor/null denied `admin.users.manage`; instructor allowed `advertising.purchase.create`; admin allowed `admin.users.manage`, `admin.settings.edit`, `instructor.hub.manage`, and `advertising.purchase.approve`.
+- Production HTTP checks against a temporary `next start`: `GET /en/dev/style-guide` → **404** (was 307 then 200 with a streamed not-found shell before the middleware boundary), `GET /dev/phase10a-verify` → **404**, `GET /api/dev-test-email?to=test@example.com` → **403** `{"error":"Not available in production"}`. The temporary server was stopped.
+- `npm.cmd run lint` still fails with `Invalid project directory provided, no such directory: D:\Lnkademy-site\lint`. This is a pre-existing repository script issue (`next lint` under Next.js 16), not a TypeScript or build failure introduced here.
+
+**Not performed / limitations.**
+- No live authenticated student/instructor/admin browser scenarios were run: safe isolated sessions were unavailable, and signing in would create DB session records. Enforcement was verified by code, RBAC matrix, type-check, build, and anonymous production HTTP checks.
+- Full verification suites were not executed because they intentionally mutate seeded data, settings, queues, and mail transport state.
+- The deprecated middleware convention was kept (not migrated to `proxy.ts`) to avoid a broad routing refactor; the production block was added narrowly to the existing middleware.
+
+**Finding status.** SA-01 — **Fully Fixed** at all discovered entry points (pages, actions, dev APIs) with production-disabled behavior verified. SA-10 — **Fully Fixed** for enforcement (dev-only + session-derived actor + dual explicit permissions + server-side target/role/scope validation); authorized-workflow regression was not re-run live for the reasons above.
+
+---
+
+## Addendum — 2026-11-26 — Server Action authentication audit and remediation
+
+**Scope.** Full audit and remediation of every module with a top-level `"use server"` directive. Work stayed on branch `security/server-actions-authentication`; nothing was committed, pushed, merged, or applied to `main`. Pre-existing uncommitted work in `.env.example`, `scripts/fetch-transcripts.ts`, `src/app/api/storage/signed/route.ts`, and `src/lib/storage.ts`, plus the SA-01/SA-10 fixes, was preserved.
+
+**Inventory and final classification.** AST scan at the end of remediation found **90** `"use server"` files and **606** exported async Server Actions (down from the 613-action baseline because seven directly invokable unauthenticated exports were removed or demoted). Final classification:
+
+| Category | Meaning | Count |
+|---|---|---:|
+| A | Protected operation with no authenticated identity | **0** |
+| B | Authenticated operation lacking required authorization | **0** |
+| C | Session-derived identity plus ownership/RBAC/enrollment authorization (includes self-scoped reads/writes) | **557** |
+| D | Intentionally public read or public flow | **49** |
+
+The global call-graph scan reports 557 actions reaching a Better Auth session check, 496 reaching an explicit permission/authorization helper, 61 session-authenticated actions without a separate permission call (all are self-scoped by session-derived id, enrollment-scoped, or role/dev-gated by a helper), and 49 no-auth actions. Every one of those 49 was reviewed and is an intentional public read/flow (catalog/blog/certificate-by-code/feature flags/site pages/newsletter/contact etc.). No client-supplied `userId`, `actorId`, `actorUserId`, role, or identity is trusted for a protected read or write.
+
+**Authentication boundary.** Added `src/lib/session.ts` with `requireSessionUser()` and `requireSessionActor(actorUserId)`. The latter validates a supplied actor against the Better Auth session and returns the session id, so callers can keep existing action signatures without trusting client input.
+
+**SA-05 registration fix.** Removed `completeSignUp(userId)` entirely. Baseline account provisioning now runs in Better Auth's server-side `user.create.after` hook through `src/lib/services/signup-provisioning.ts`, using the Better Auth-generated `user.id`; this also covers social sign-ups. Auto-verification when `signup_verification_enabled` is off moved to `user.create.before` so the sign-up response is accurate. `sign-up/page.tsx` derives its redirect from `result.data.user.emailVerified` and no longer passes an id to a Server Action. The `/check-email` resend button now uses the public, anti-enumeration/rate-limited Better Auth endpoint instead of a session-gated action that a fresh signup cannot use.
+
+**Certificate and PDF boundary.** `issueCertificate`, `tryIssueDiplomaCertificate`, and `tryIssueHubProgramCertificate` are thin session-bound wrappers; the trusted cores live in `src/lib/certificates/issue-course-certificate.ts`, `issue-diploma-certificate.ts`, and `store-pdf.ts`. Single and bulk PDF regeneration now calls `requireCertificateAdminSession()` (`admin.users.manage`). Public verification-by-code lookups remain public; `getMy*` lookups are session-scoped.
+
+**Blog and analytics boundary.** The auth-free exported cores `publishArticleCore`, `applyTaskCompletionAward`, and `toggleFeaturedCore` were moved to `src/lib/services/blog-publication.ts`; only the admin/session-gated wrappers remain callable from `"use server"` modules, and verification scripts import the service directly. `applyTaskCompletionAward` re-reads article fields from the DB using only `articleId`. `hasAnalyticsAccess` was removed; `getRequestPricing` is now a private helper limited to `PUBLISHED` courses/diplomas.
+
+**Read and progress hardening.** `getStudentRecommendations` and `computeEnrollmentProgress` now validate the supplied user id against the session; the trusted progress computation lives in `src/lib/services/enrollment-progress.ts`, with internal callers switched to it. `getCoursesByInstructor` now returns only published, non-deleted public fields; `getCourseBySlug` adds `status: "PUBLISHED"` and `deletedAt: null`; `getOrganizationBySlug` uses `findFirst({ slug, isActive: true })`; and `getPeerReviewConfig` is no longer exported from its Server Action module.
+
+**Focused tests.** Added `vitest`, `vite-tsconfig-paths`, `vitest.config.ts`, `test`/`test:watch` scripts, and `tests/server-actions-auth.test.ts` (12 tests): anonymous rejection, spoofed-actor rejection, session-id return, public certificate verification without a session, certificate admin RBAC allow/deny, dev-only production block, dev session/permission/rate-limit checks, and confirmation that `completeSignUp` is no longer exported.
+
+**Verification actually performed.**
+- `npx tsc --noEmit` → no output, exit code `0`.
+- `npm.cmd test` → **12/12 passed** (1 file, exit code `0`).
+- `CI=1 npx next build` → completed; 309 pages generated. Only pre-existing warnings remained (`middleware` deprecation and dynamic filesystem tracing in `src/lib/services/code-execution.ts:61`).
+- `npm.cmd run lint` still fails with `Invalid project directory provided, no such directory: D:\Lnkademy-site\lint`. This is the pre-existing Next.js 16 `next lint` script issue, not a regression from these changes.
+- Final AST/global rescan completed with the counts above; targeted greps confirmed the removed exports are absent from `"use server"` modules and the session/admin guards are present in the fixed wrappers.
+
+**Not performed / limitations.** Live authenticated student/instructor/admin browser scenarios were not run because safe isolated sessions were unavailable. The mutation-heavy verification suites were not executed. The previous low-priority hardening notes (HTML escaping contact fields, JSON-LD escaping, published-only taxonomy counts, generic newsletter response) remain outside this authentication scope.
+
+---
+
+## Addendum — 2026-11-27 — SA-02 / SA-03 / SA-04: certificate issuance, PDF regeneration, and diploma/Hub exports
+
+**Scope and Git state.** Focused remediation of SA-02 (course certificate issuance), SA-03 (certificate/diploma PDF regeneration and stored-PDF exports), and SA-04 (diploma/Hub certificate issuance and public verification). Work stayed on `security/certificates-diplomas`, created from `security/server-actions-authentication` at `6ffd988`. No commit, push, merge, reset, stash, or discard was performed; all pre-existing uncommitted work (including the SA-01/SA-10 and Server Action authentication remediations) was preserved.
+
+### SA-02 — Course certificate issuance
+
+**Trusted boundary.** `issueCertificate` is now a thin `"use server"` wrapper: it validates input shape, calls `requireSessionActor(input.userId)`, and delegates to `issueCourseCertificate()` in `src/lib/certificates/issue-course-certificate.ts`. The client-supplied id can only assert equality with the Better Auth session id; the service always receives the session-derived id.
+
+**Server-side eligibility.** `loadEligibility()` re-reads the course, enrollment, recipient, lessons, and completion evidence from the database. Issuance requires a published, non-deleted course with `certificateAvailable`; an enrollment belonging to the authenticated recipient with status `ACTIVE` or `COMPLETED`; all required lesson progress; and `REVIEWED` project submissions for every required `PEER_REVIEW` lesson of that same course. `submitProject()` also rejects a lesson whose `module.courseId` does not match the submitted course, closing a cross-course completion path.
+
+**Idempotency and partial failures.** A P2002 uniqueness violation is treated as a concurrent-issuance win and the existing certificate is reused. The new `pdfUrl` update and `ACTIVE → COMPLETED` enrollment transition commit together in one `db.$transaction`, so visibility and completion cannot diverge. A legacy certificate row with a null `pdfUrl` is repaired from the trusted renderer instead of causing a duplicate row. Logo toggles are honored from the server-loaded course row.
+
+**Status:** **Fixed but partially verified** by focused unit tests, type-check, and production build; live authenticated browser scenarios were not run.
+
+### SA-03 — Certificate PDF regeneration and exports
+
+**Authorization.** `regenerateCertificatePdf`, `regenerateAllCertificatePdfs`, `regenerateDiplomaCertificatePdf`, `regenerateAllDiplomaCertificatePdfs`, and `adminRegenerateAllPdfs` are thin wrappers that call the shared `requireCertificateAdminSession()` helper. The helper derives the actor from the session, loads roles from the database, requires the new granular `certificate.pdf.regenerate` permission (mapped to `ADMIN`/`SUPER_ADMIN`), and applies `RATE_LIMITS.ADMIN_ACTION`. Certificate IDs are validated before any database lookup.
+
+**Trusted services.** Regeneration logic lives in `src/lib/certificates/regenerate-certificate-pdf.ts` and `src/lib/certificates/regenerate-diploma-certificate-pdf.ts`; neither contains session logic and neither is a Server Action. Bulk routes return generic errors on unexpected failure and map unauthorized/forbidden/rate-limited errors to 401/403.
+
+**Storage and rendering safety.** `/api/storage/signed` now routes `certificates/{course,diploma,hub,volunteer}/<id>.pdf` through `authorizeCertificatePdfKey()`: the certificate owner or an admin may read the stored PDF; other students and instructors are denied. Certificate logo keys are restricted to exact platform/instructor path patterns before local or remote reads (`isSafeCertificateLogoKey`), blocking traversal and arbitrary storage reads. Organization logo URL fetching is https-only, uses manual redirects, blocks localhost/private/literal hosts, applies a 5 second timeout and a 2 MB cap, and converts SVG through `sharp`. `pdf.ts` sanitizes all rendered text (HTML-like characters and control characters, bounded lengths), validates colors/fonts/data-image URLs with safe fallbacks, and applies this at the renderer boundary for every issuance/regeneration/share path.
+
+**Status:** **Fixed but partially verified** for authorization, key validation, renderer sanitization, and owner/admin export behavior by focused tests, type-check, and production build; live authenticated browser scenarios were not exercised.
+
+### SA-04 — Diploma and Hub certificate issuance/exports
+
+**Diploma.** `issueDiplomaCertificate()` now honors `certificateAvailable` in addition to `PUBLISHED` status, keeps the diploma-ownership and completed-component-course checks, and reuses a concurrently created row on P2002. Public diploma verification returns only display fields.
+
+**Hub.** Issuance moved to `src/lib/certificates/issue-hub-certificate.ts`; the Server Action remains thin. The service rechecks the session-derived user against database roles (`INSTRUCTOR` or `certificate.hub.issue`), validates program publication and completion via `summarizeProgramCompletion()`, and reuses a winner on P2002. Hub lesson progress actions now use a role-gated `requireHubLearnerSession()`. Existing Hub business behavior (published programs open to instructors, keyed by `hubTrack`) was preserved rather than inventing a stricter program-track match.
+
+**Public verification.** `getCertificateByCode`, `getDiplomaCertificateByCode`, and `getHubCertificateByCode` normalize codes (rejecting malformed values before any DB query) and select only code, issue date, recipient display name, and display metadata. Internal IDs, template IDs, and private storage URLs are excluded. `/verify/[code]` uses default templates and the narrowed volunteer selection.
+
+**Status:** **Fixed but partially verified** by focused tests, type-check, and production build; live authenticated student/instructor/admin scenarios were not run.
+
+### Files added or materially changed
+
+- Added: `src/lib/certificates/security.ts`, `src/lib/certificates/issue-hub-certificate.ts`, `src/lib/certificates/regenerate-certificate-pdf.ts`, `src/lib/certificates/regenerate-diploma-certificate-pdf.ts`, `tests/certificates-security.test.ts`, `tests/certificate-pdf-safety.test.ts`.
+- Changed: `src/actions/certificate.ts`, `src/actions/diploma-certificates.ts`, `src/actions/hub-certificates.ts`, `src/actions/admin-certificates.ts`, `src/actions/submission.ts`, `src/actions/learning-center.ts`, `src/app/api/admin/regenerate-pdfs/route.ts`, `src/app/api/storage/signed/route.ts`, `src/app/[locale]/(public)/verify/[code]/page.tsx`, `src/lib/permissions.ts`, `src/lib/certificates/auth.ts`, `src/lib/certificates/logos.ts`, `src/lib/certificates/pdf.ts`, `src/lib/certificates/issue-course-certificate.ts`, `src/lib/certificates/issue-diploma-certificate.ts`, `tests/server-actions-auth.test.ts`.
+
+### Verification actually performed
+
+- `npx tsc --noEmit` → exit code `0`.
+- Focused Vitest run → **25/25 passed** across `tests/certificates-security.test.ts` (22) and `tests/certificate-pdf-safety.test.ts` (3).
+- `npm.cmd test` → **37/37 passed** (3 files, exit code `0`).
+- `CI=1 npx next build` → completed successfully, 309 pages generated; only the pre-existing middleware deprecation and `src/lib/services/code-execution.ts:61` dynamic filesystem tracing warnings remained.
+- Repository-wide searches confirmed all course/diploma/Hub certificate creation and PDF updates flow through the trusted services; no alternative issuance or regeneration entry point was found in Server Actions or API routes.
+- `npm.cmd run lint` still fails with `Invalid project directory provided, no such directory: D:\Lnkademy-site\lint` — the known Next.js 16 `next lint` script incompatibility, not a regression from these changes.
+
+### Remaining risks and limitations
+
+- **Requires manual configuration:** DNS rebinding/private-network egress for organization logo URLs cannot be fully prevented in application code; deployment-level egress rules are still needed.
+- **Fixed but partially verified:** no live authenticated student/instructor/admin browser scenarios were run (safe isolated sessions were unavailable).
+- **Not fixed / accepted for this scope:** no batch-size cap or explicit origin/CSRF check on the admin bulk regeneration POST; the fire-and-forget diploma issuance hook after course completion remains best-effort; verification codes are still 48-bit bearer capabilities without expiry or rate limiting; previously issued/stored PDFs are not retroactively regenerated; `getMy*` and private dashboard responses still expose internal ids to their authenticated owners; the public profile still exposes internal profile ids where they are part of existing URLs.
+
+No new overall platform security percentage was calculated in this addendum.
+
+---
+
+## Addendum — 2026-11-27 — Certificate security closure (SA-02 / SA-03 / SA-04)
+
+**Scope and Git preservation.** This addendum closes the four remaining items from the previous certificate remediation: verification-code expiry/rate limiting, admin bulk regeneration limits and Origin/CSRF protection, reliable diploma issuance, and organization-logo egress documentation/hardening. Work stayed on `security/certificates-diplomas` at `6ffd988`. No commit, push, merge, reset, stash, discard, or destructive overwrite was performed; the prior Server Action authentication and SA-02/SA-03/SA-04 changes were preserved. No other security category was started.
+
+### 1. Verification-code expiry and rate limiting
+
+**Original unresolved finding.** Code-based public verification accepted 48-bit bearer codes indefinitely, with no expiry and no attempt limiting; malformed codes were inconsistently handled and the volunteer flow queried the DB directly from the page.
+
+**Implemented fix.** `src/lib/certificates/verification.ts` is the shared trusted policy service:
+
+- Normalization now requires exactly 12 uppercase hex characters, so malformed values are rejected before any certificate table is queried.
+- Codes expire two years after `issuedAt` (`VERIFICATION_CODE_TTL_MS`). All four models already had immutable `issuedAt`; review of `prisma/schema.prisma` and `prisma/migrations` found no need for a schema change or migration, and none was created or applied.
+- Every public lookup uses `activeVerificationWhere()`, which filters `issuedAt` to `[now - TTL, now]`. Expired, future-dated, invalid, malformed, and rate-limited codes all return the same generic `null`.
+- Every lookup first consumes two Redis-backed limits: 60 attempts per client per 5 minutes and 12 attempts per code per 5 minutes. `isRateLimiterAvailable()` selects a bounded process-local fallback instead of failing open when Redis is unavailable. Client headers are hashed; no raw code or IP is logged.
+- Course, diploma, Hub, and volunteer actions all delegate to this service. `/verify/[code]` now calls `getVolunteerCertificateByCode()` instead of issuing its own unguarded DB query. `getCertificateByCode` compatibility with `verify-phase6b.ts` was preserved.
+
+**Relevant files.** `src/lib/certificates/verification.ts`, `src/lib/certificates/security.ts`, `src/lib/rate-limit.ts`, `src/actions/certificate.ts`, `src/actions/diploma-certificates.ts`, `src/actions/hub-certificates.ts`, `src/actions/volunteer-certificates.ts`, `src/app/[locale]/(public)/verify/[code]/page.tsx`.
+
+### 2. Admin bulk PDF regeneration
+
+**Original unresolved finding.** `POST /api/admin/regenerate-pdfs` accepted no explicit bounded batch, had no Origin check, and could regenerate every certificate in the database.
+
+**Implemented fix.** The route now requires a JSON body of explicit IDs: `{ "courseCertificateIds": ["..."], "diplomaCertificateIds": ["..."] }`. `parseBulkRegenerationInput()` enforces safe ID shape, rejects empty/duplicate IDs across both lists, and caps the combined batch at `MAX_REGENERATION_BATCH = 25`. `isAllowedAdminApiOrigin()` requires an `Origin` matching the canonical `NEXT_PUBLIC_APP_URL` origin and honors `Sec-Fetch-Site`. Requests with a missing/invalid Origin, wrong content type, oversized body, malformed JSON, or cross-site fetch are rejected before authorization or DB work.
+
+`requireCertificateAdminSession()` is still called first in the action, preserving Better Auth session derivation, the granular `certificate.pdf.regenerate` permission, and `RATE_LIMITS.ADMIN_ACTION`. Regeneration runs sequentially inside the capped batch; per-item failures are caught and reported only as `status: "failed"`. The route returns generic `UNAUTHORIZED`, `FORBIDDEN`, `FORBIDDEN_ORIGIN`, `INVALID_REQUEST`, `BATCH_TOO_LARGE`, `DUPLICATE_ID`, or `INTERNAL_ERROR` codes and never returns a raw exception.
+
+**Relevant files.** `src/app/api/admin/regenerate-pdfs/route.ts`, `src/lib/certificates/csrf.ts`, `src/lib/certificates/bulk-regeneration.ts`, `src/actions/admin-certificates.ts`, `src/lib/certificates/regenerate-certificate-pdf.ts`, `src/lib/certificates/regenerate-diploma-certificate-pdf.ts`.
+
+**Compatibility note.** The old no-body “regenerate everything” request shape is intentionally no longer accepted. There were no in-repository callers; clients must now send explicit ID batches.
+
+### 3. Reliable diploma issuance
+
+**Original unresolved finding.** Course certificate issuance triggered diploma issuance with a fire-and-forget promise chain; Redis/worker or process termination could silently lose the request.
+
+**Implemented fix.** The hook now awaits `scheduleDiplomaIssuanceAfterCourse()` after the course certificate/enrollment transaction. The normal path enqueues a BullMQ job via the existing Redis/queue infrastructure with a deterministic `jobId` and deduplication ID (`diploma-certificate:<userId>:<diplomaId>`), five attempts, and exponential backoff. Repeated completion events therefore produce one job, and retries are safe because `issueDiplomaCertificate()` remains idempotent and reuses an existing row on P2002. If enqueueing fails, the scheduler performs an inline idempotent fallback so the request is not silently lost; if that also fails, it logs hashed identifiers and writes a generic `certificate.diploma.issuance.failed` audit entry without user names, emails, codes, or raw error text. Course issuance still returns successfully; diploma eligibility, enrollment checks, and the existing transaction were not weakened.
+
+A worker is registered in `src/instrumentation.ts` and processes the `diploma-certificate-issuance` queue in the Node runtime.
+
+**Relevant files.** `src/lib/certificates/issue-course-certificate.ts`, `src/lib/certificates/diploma-issuance-scheduler.ts`, `src/lib/queue.ts`, `src/lib/jobs/diploma-certificate-issuance.ts`, `src/instrumentation.ts`.
+
+### 4. Organization-logo egress
+
+**Original unresolved finding.** Hostname-string validation cannot stop DNS rebinding after DNS resolution, and deployment-level outbound restrictions were not configured or verified.
+
+**Implemented fix.** App-level checks now also reject trailing-dot hosts, `.localdomain`, and numeric-encoded IPv4 forms such as `2130706433` and `0x7f000001` in addition to the existing private/literal host blocks. Redirects remain `redirect: "manual"` — a 3xx is treated as failure and never followed — so redirect-based bypasses of the host checks are not possible in this function. HTTPS-only, 5-second timeout, 2 MB cap, and SVG conversion remain in place. Tests cover private/numeric/IPv6 hosts, redirect non-following, and a normal PNG.
+
+**Remaining risk.** DNS rebinding and DNS names that resolve to private addresses after validation are still possible. Application-level validation is **not sufficient** in the actual deployment environment.
+
+**Exact manual deployment requirements (not configured/verified here):**
+
+1. Set `NEXT_PUBLIC_APP_URL` to the canonical HTTPS origin of the app so the admin API Origin check is deterministic; do not rely on an attacker-controlled `Host` header.
+2. Configure the trusted reverse proxy/load balancer to overwrite (not append) `X-Forwarded-For` and `X-Real-IP` with the real client address, so verification rate-limit buckets cannot be bypassed by spoofed headers.
+3. Enforce outbound network egress at the host/VPC/Kubernetes/proxy layer for the application and worker processes, after DNS resolution. Deny at minimum: `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16` (including cloud metadata `169.254.169.254`), `172.16.0.0/12`, `192.168.0.0/16`, `::1/128`, `fc00::/7`, and `fe80::/10`. Prefer an HTTPS-capable egress proxy that allows only known logo CDN hostnames; otherwise allow public HTTPS egress but deny the ranges above. Keep redirects disabled at the proxy as defense in depth.
+4. Set `REDIS_URL` to the shared Redis instance used by both web and worker processes. Ensure the Node runtime runs `instrumentation.ts` so the `diploma-certificate-issuance` worker starts, and monitor/retry failed jobs in that queue. This app code does not create a new queue service.
+
+**Relevant files.** `src/lib/certificates/logos.ts`, `src/lib/certificates/security.ts`, `tests/certificate-closure-boundaries.test.ts`.
+
+### Tests and evidence
+
+- `npx.cmd tsc --noEmit` → exit code **0**, no output.
+- Focused Vitest run (`tests/certificates-security.test.ts`, `tests/certificate-pdf-safety.test.ts`, `tests/certificate-closure-boundaries.test.ts`) → **44/44 passed**.
+- `npm.cmd test` → **56/56 passed** (4 files, exit code **0**).
+- `$env:CI='1'; npx.cmd next build` → completed successfully; 309 pages generated. Only the pre-existing `middleware` deprecation and `src/lib/services/code-execution.ts:61` dynamic filesystem tracing warnings remained.
+- `git diff --check` → exit code 1 due to the repository's pre-existing CRLF/trailing-whitespace warnings; no new trailing spaces were introduced in LF files, and edits to CRLF files inherit the existing working-tree line-ending warning.
+- No live authenticated browser session, real Redis failover, real outbound firewall, or production deployment was exercised; those remain manual verification items.
+
+### Final closure status
+
+- **Verification expiry/rate limiting:** Fixed but partially verified (unit/type/build verified; live Redis/proxy behavior not exercised).
+- **Bulk regeneration:** Fixed but partially verified (API-boundary tests verified; live admin session/proxy not exercised).
+- **Diploma issuance:** Fixed but partially verified; requires manual Redis/worker monitoring configuration.
+- **Logo egress:** Application layer hardened but **requires manual configuration** for deployment-level outbound restrictions; DNS rebinding is not fully prevented by app code alone.
+- **SA-02:** Fixed but partially verified.
+- **SA-03:** Fixed but partially verified; manual deployment egress configuration still required.
+- **SA-04:** Fixed but partially verified; manual Redis/worker configuration still required.
+
+No new overall platform security percentage was calculated in this addendum.

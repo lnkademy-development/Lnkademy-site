@@ -7,7 +7,7 @@ import { NEXT_LOCALE_COOKIE } from "./lib/locale";
 const intlMiddleware = createMiddleware(routing);
 
 const PROTECTED_PREFIXES = ["/dashboard"];
-const AUTH_PATHS = ["/sign-in", "/sign-up", "/check-email", "/verify-email"];
+const AUTH_PATHS = ["/sign-in", "/sign-up", "/check-email", "/verify-email", "/forgot-password", "/reset-password"];
 
 function stripLocale(pathname: string): string {
   const match = pathname.match(/^\/(en|ar)(\/.*|$)/);
@@ -28,6 +28,17 @@ export function middleware(request: NextRequest) {
 
   const isProtected = PROTECTED_PREFIXES.some((path) => stripped.startsWith(path));
   const isAuthPath = AUTH_PATHS.some((path) => stripped.startsWith(path));
+
+  // Development verification tooling must not be reachable in production.
+  // Server layouts/actions enforce this too; this boundary avoids streaming a
+  // 200 response before the layout's notFound() is rendered.
+  if (
+    (process.env.NODE_ENV === "production" ||
+      process.env.VERCEL_ENV === "production") &&
+    (stripped === "/dev" || stripped.startsWith("/dev/"))
+  ) {
+    return new NextResponse("Not Found", { status: 404 });
+  }
 
   if (isProtected && !sessionCookie) {
     const signInPath = currentLocale ? `/${currentLocale}/sign-in` : "/sign-in";

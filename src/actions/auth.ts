@@ -3,8 +3,6 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
-import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
-import { createAuditLog } from "@/lib/services/audit";
 
 export type UserRole = {
   role: string;
@@ -60,70 +58,6 @@ export async function getMyAdminPageGrants(): Promise<string[]> {
   });
 
   return grants.map((g) => g.page);
-}
-
-export async function completeSignUp(userId: string): Promise<{ needsVerification: boolean }> {
-  const { allowed } = await checkRateLimit(`signUp:${userId}`, RATE_LIMITS.SIGN_UP);
-  if (!allowed) throw new Error("RATE_LIMITED: Too many sign-up attempts. Please wait.");
-
-  const existingRole = await db.roleAssignment.findFirst({
-    where: { userId, role: "STUDENT" },
-  });
-
-  if (!existingRole) {
-    await db.roleAssignment.create({
-      data: {
-        userId,
-        role: "STUDENT",
-        scopeType: "GLOBAL",
-      },
-    });
-  }
-
-  const existingWallet = await db.wallet.findUnique({
-    where: { userId },
-  });
-
-  if (!existingWallet) {
-    await db.wallet.create({
-      data: {
-        userId,
-        balance: 0,
-        currency: "EGP",
-      },
-    });
-  }
-
-  const existingPublicProfile = await db.publicProfile.findUnique({
-    where: { userId },
-  });
-
-  if (!existingPublicProfile) {
-    await db.publicProfile.create({
-      data: {
-        userId,
-        bio: "",
-        visible: true,
-      },
-    });
-  }
-
-  await createAuditLog({
-    actorUserId: userId,
-    action: "auth.sign_up.complete",
-    targetType: "User",
-    targetId: userId,
-    details: {
-      roleCreated: !existingRole,
-      walletCreated: !existingWallet,
-      publicProfileCreated: !existingPublicProfile,
-    },
-  });
-
-  // Check if user was already auto-verified by the user.create.after hook
-  // (when signup_verification_enabled is OFF, the hook sets emailVerified: true immediately)
-  const user = await db.user.findUnique({ where: { id: userId }, select: { emailVerified: true } });
-  return { needsVerification: !user?.emailVerified };
 }
 
 export async function resendVerificationEmail(): Promise<{ success: boolean }> {

@@ -1,5 +1,6 @@
 import { storage } from "@/lib/storage";
 import { getStringSetting, setSetting } from "@/lib/services/settings";
+import { isSafeCertificateLogoKey } from "@/lib/certificates/security";
 
 export const PLATFORM_LOGO_SETTING_KEY = "certificate_platform_logo";
 
@@ -24,13 +25,22 @@ export function logoDataUrlFromBuffer(buffer: Buffer, ext: string): string {
 /** Reads a stored object from local disk. Falls back to the storage abstraction
  *  (signed URL + fetch) for remote providers. */
 export async function readStorageBuffer(key: string): Promise<Buffer | null> {
+  if (!isSafeCertificateLogoKey(key)) return null;
   try {
     const fs = await import("fs/promises");
     const path = await import("path");
-    const localPath = path.join(process.cwd(), "storage", key);
+    const storageRoot = path.resolve(process.cwd(), "storage");
+    const localPath = path.resolve(storageRoot, key);
+    if (!localPath.startsWith(storageRoot + path.sep)) return null;
     return await fs.readFile(localPath);
   } catch {
     try {
+      // Prefer an authenticated provider read over a URL round-trip: a private
+      // object must never need a public/unsigned URL to be read server-side.
+      const object = await storage.getObject?.(key);
+      if (object) return object;
+      if (storage.getObject) return null;
+
       const url = await storage.getSignedUrl(key, 60);
       const res = await fetch(url);
       if (!res.ok) return null;
@@ -107,15 +117,82 @@ export function instructorLogoStorageKey(
 
 /** Fetches an image URL (e.g. organization logo) and returns a data URL for jsPDF.
  *  SVG images are converted to PNG via sharp since jsPDF does not support SVG. */
+export function isBlockedLogoHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (
+    !host ||
+    host.endsWith(".") ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".localdomain") ||
+    host.endsWith(".internal")
+  ) {
+    return true;
+  }
+
+  // Block literal and numeric-encoded IPv4 forms (e.g. 2130706433 / 0x7f000001)
+  // as well as every IPv6 literal. DNS names still require deployment-level
+  // egress rules because this check cannot stop DNS rebinding.
+  const numericHost = /^(?:\d+|0x[0-9a-f]+)(?:\.(?:\d+|0x[0-9a-f]+))*$/;
+  if (numericHost.test(host) || host.startsWith("[")) return true;
+
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    );
+  }
+  return false;
+}
+
+/**
+ * Fetches an HTTPS organization logo with manual redirects (a 3xx is treated
+ * as failure rather than followed). This prevents redirect-based bypasses of
+ * the host checks, but it cannot prevent DNS rebinding after resolution —
+ * deployment-level egress restrictions are still required.
+ */
 export async function resolveUrlLogoDataUrl(url: string | null | undefined): Promise<string | null> {
   if (!url) return null;
+  let parsed: URL;
   try {
-    const res = await fetch(url);
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.username ||
+    parsed.password ||
+    isBlockedLogoHost(parsed.hostname)
+  ) {
+    return null;
+  }
+
+  try {
+    const res = await fetch(parsed.toString(), {
+      redirect: "manual",
+      signal: AbortSignal.timeout(5000),
+    });
     if (!res.ok) return null;
+    const declaredSize = Number(res.headers.get("content-length") ?? "0");
+    if (declaredSize > LOGO_MAX_BYTES) return null;
+
     const arrayBuf = await res.arrayBuffer();
+    if (arrayBuf.byteLength > LOGO_MAX_BYTES) return null;
     const buf = Buffer.from(arrayBuf);
     const contentType = res.headers.get("content-type") ?? "";
-    const isSvg = contentType.includes("svg") || url.endsWith(".svg") || buf.subarray(0, 5).toString().trimStart().startsWith("<svg");
+    const isSvg =
+      contentType.includes("svg") ||
+      parsed.pathname.toLowerCase().endsWith(".svg") ||
+      buf.subarray(0, 5).toString().trimStart().startsWith("<svg");
 
     if (isSvg) {
       // Convert SVG → PNG via sharp (jsPDF cannot render SVG)
@@ -131,6 +208,7 @@ export async function resolveUrlLogoDataUrl(url: string | null | undefined): Pro
     let ext = ".png";
     if (contentType.includes("jpeg") || contentType.includes("jpg")) ext = ".jpeg";
     else if (contentType.includes("webp")) ext = ".webp";
+    else if (!contentType.includes("png")) return null;
     return logoDataUrlFromBuffer(buf, ext);
   } catch {
     return null;

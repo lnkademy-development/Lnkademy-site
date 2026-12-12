@@ -1,4 +1,5 @@
 import { sleep } from "./harness.mjs";
+import { E2E_ENV, requireEnv } from "./credentials.mjs";
 
 // DoD proof for the second, genuinely-different course config:
 //   html css js (cms91yku900022fdc8pjd8jed)
@@ -15,10 +16,10 @@ const EMAILS = {
   r2: "peer-r2@lnkademy.com",
 };
 const PASS = {
-  instructor: "Instructor123!",
-  admin: "Admin123!",
-  r1: "Peer123!",
-  r2: "Peer123!",
+  instructor: requireEnv(E2E_ENV.instructorPassword),
+  admin: requireEnv(E2E_ENV.adminPassword),
+  r1: requireEnv(E2E_ENV.peerReviewerPassword),
+  r2: requireEnv(E2E_ENV.peerReviewerPassword),
 };
 
 const steps = [];

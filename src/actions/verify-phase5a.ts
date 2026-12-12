@@ -1,6 +1,7 @@
 "use server";
 
 import { db } from "@/lib/db";
+import { requireDevActionAccess } from "@/lib/dev-access";
 import { createWalletEntry } from "@/lib/services/wallet";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
@@ -49,6 +50,7 @@ async function cleanState(): Promise<string> {
 }
 
 export async function runAllPhase5aTests(): Promise<TestResult[]> {
+  await requireDevActionAccess("runAllPhase5aTests");
   const results: TestResult[] = [];
   const walletId = await cleanState();
 

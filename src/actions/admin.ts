@@ -3,12 +3,13 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
-import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
+import { can, getUserWithRoles, isSuperAdmin, type UserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { getReferralAnomalyCount as getReferralAnomalyCountService } from "@/lib/services/referral";
 import { getAllSettings, getSetting, getNumberSetting, setSetting, type SettingValueType } from "@/lib/services/settings";
+import { createWalletEntryTx } from "@/lib/services/wallet";
 import {
   updateUserRoleSchema,
   revokeUserRoleSchema,
@@ -24,7 +25,7 @@ async function requireAdminSession() {
   if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
   const user = await getUserWithRoles(session.user.id);
   if (!user) throw new Error("UNAUTHORIZED: User not found");
-  if (!can(user, "admin.users.manage")) throw new Error("FORBIDDEN: Admin role required");
+  if (!isSuperAdmin(user) && !can(user, "admin.users.manage")) throw new Error("FORBIDDEN: Admin role required");
   return { userId: session.user.id, user };
 }
 
@@ -188,6 +189,10 @@ export async function grantUserRole(input: UpdateUserRoleInput) {
   const { allowed } = await checkRateLimit(`adminAction:${adminId}`, RATE_LIMITS.ADMIN_ACTION);
   if (!allowed) throw new Error("RATE_LIMITED: Too many admin actions. Please wait.");
   const parsed = updateUserRoleSchema.parse(input);
+
+  if (parsed.userId === adminId) {
+    throw new Error("FORBIDDEN: Cannot grant a role to your own account");
+  }
 
   const ROLE_HIERARCHY: Record<string, number> = {
     STUDENT: 0, INSTRUCTOR: 1, INSTRUCTOR_ASSOCIATE: 1, AFFILIATE: 1, VOLUNTEER: 1,
@@ -605,46 +610,10 @@ export async function approvePromoPurchase(input: ReviewPromoPurchaseInput) {
   const expiresAt = new Date(Date.now() + purchase.validityTier.months * 30 * 24 * 60 * 60 * 1000);
 
   await db.$transaction(async (tx) => {
-    const w = await tx.wallet.findUnique({ where: { id: wallet.id } });
-    if (!w) throw new Error("CONFLICT: Wallet disappeared");
-    const currentBalance = Number(w.balance);
-    const newBalance = currentBalance - price;
-    if (newBalance < 0) throw new Error("CONFLICT: Insufficient wallet balance");
-
-    await tx.walletLedgerEntry.create({
-      data: {
-        walletId: wallet.id,
-        amount: -price,
-        balanceAfter: newBalance,
-        type: "PROMO_DISCOUNT",
-        referenceType: "PromoCodePurchase",
-        referenceId: purchase.id,
-        description: `Promo package debit for "${purchase.course.title}" — code: ${activatedCode}`,
-        createdByUserId: adminId,
-        reason: "Promo package purchase",
-      },
-    });
-
-    await tx.wallet.update({
-      where: { id: wallet.id },
-      data: { balance: newBalance },
-    });
-
-    await tx.promoCode.create({
-      data: {
-        code: activatedCode,
-        discountType: "PERCENTAGE",
-        discountValue: 100,
-        maxUses: purchase.studentCount,
-        expiresAt,
-        courseId: purchase.courseId,
-        isActive: true,
-        createdByUserId: adminId,
-      },
-    });
-
-    await tx.promoCodePurchase.update({
-      where: { id: parsed.promoPurchaseId },
+    // Claim the purchase first so concurrent approvals serialize on the
+    // purchase row. A second approval aborts before any wallet mutation.
+    const claimed = await tx.promoCodePurchase.updateMany({
+      where: { id: parsed.promoPurchaseId, status: "PENDING_APPROVAL" },
       data: {
         status: "APPROVED",
         activatedCode,
@@ -652,6 +621,50 @@ export async function approvePromoPurchase(input: ReviewPromoPurchaseInput) {
         reviewedAt: new Date(),
       },
     });
+    if (claimed.count !== 1) {
+      throw new Error("CONFLICT: Purchase already reviewed");
+    }
+
+    try {
+      await createWalletEntryTx(tx, {
+        walletId: wallet.id,
+        amount: -price,
+        type: "PROMO_DISCOUNT",
+        referenceType: "PromoCodePurchase",
+        referenceId: purchase.id,
+        description: `Promo package debit for "${purchase.course.title}" — code: ${activatedCode}`,
+        createdByUserId: adminId,
+        reason: "Promo package purchase",
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message === "Insufficient wallet balance") {
+        throw new Error("CONFLICT: Insufficient wallet balance");
+      }
+      if (error instanceof Error && error.message === "Wallet not found") {
+        throw new Error("CONFLICT: Wallet disappeared");
+      }
+      throw error;
+    }
+
+    try {
+      await tx.promoCode.create({
+        data: {
+          code: activatedCode,
+          discountType: "PERCENTAGE",
+          discountValue: 100,
+          maxUses: purchase.studentCount,
+          expiresAt,
+          courseId: purchase.courseId,
+          isActive: true,
+          createdByUserId: adminId,
+        },
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === "P2002") {
+        throw new Error("CONFLICT: Promo code is already taken");
+      }
+      throw error;
+    }
   });
 
   await createNotification({
@@ -1341,7 +1354,6 @@ export async function getReferralAnomalyCountAction() {
 
 // ─── User Moderation: Ban / Unban / Warn / Delete ─────────
 
-import { isSuperAdmin } from "@/lib/authorization";
 import { performSafeUserDeletion } from "@/lib/services/user-deletion";
 
 async function assertModerationTarget(

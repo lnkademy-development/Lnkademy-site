@@ -138,6 +138,15 @@ export default function SignInPage() {
             />
           </div>
 
+          <div className="flex justify-end">
+            <Link
+              href="/forgot-password"
+              className="text-sm text-primary hover:text-primary-light font-medium"
+            >
+              {t('forgotPassword')}
+            </Link>
+          </div>
+
           <button
             type="submit"
             disabled={loading}

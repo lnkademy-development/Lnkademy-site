@@ -1,7 +1,9 @@
 "use server";
 
 import { db } from "@/lib/db";
-import { issueCertificate, getCertificateByCode, getMyCertificates } from "@/actions/certificate";
+import { requireDevActionAccess } from "@/lib/dev-access";
+import { getCertificateByCode, getMyCertificates } from "@/actions/certificate";
+import { issueCourseCertificate } from "@/lib/certificates/issue-course-certificate";
 
 // ─── Helpers ───────────────────────────────────────────
 
@@ -16,6 +18,7 @@ async function cleanupTestData(userId: string, courseId: string) {
 // ─── Tests ─────────────────────────────────────────────
 
 export async function runPhase6bTests() {
+  await requireDevActionAccess("runPhase6bTests");
   const results: { name: string; passed: boolean; detail: string }[] = [];
 
   // Setup: create a course with 2 modules, 2 lessons each, fully completed by the student
@@ -72,7 +75,7 @@ export async function runPhase6bTests() {
   });
 
   try {
-    const result = await issueCertificate({ userId: studentId, courseId: testCourse.id });
+    const result = await issueCourseCertificate({ userId: studentId, courseId: testCourse.id });
     results.push({
       name: "Partial completion does NOT issue certificate",
       passed: result.certificate === null && result.issued === false,
@@ -94,7 +97,7 @@ export async function runPhase6bTests() {
 
   let firstCode = "";
   try {
-    const result = await issueCertificate({ userId: studentId, courseId: testCourse.id });
+    const result = await issueCourseCertificate({ userId: studentId, courseId: testCourse.id });
     firstCode = result.certificate?.verificationCode ?? "";
     results.push({
       name: "Full completion issues certificate",
@@ -108,7 +111,7 @@ export async function runPhase6bTests() {
   // ─── Test 3: Idempotency (second call returns same, issued=false) ──
 
   try {
-    const result = await issueCertificate({ userId: studentId, courseId: testCourse.id });
+    const result = await issueCourseCertificate({ userId: studentId, courseId: testCourse.id });
     results.push({
       name: "Idempotency — second call returns same certificate",
       passed:

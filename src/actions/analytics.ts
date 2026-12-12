@@ -7,6 +7,7 @@ import { can, getUserWithRoles } from "@/lib/authorization";
 import { getNumberSetting } from "@/lib/services/settings";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
+import { createWalletEntryTx } from "@/lib/services/wallet";
 import { Prisma } from "@prisma/client";
 
 async function requireSuperAdminSession() {
@@ -415,7 +416,7 @@ export async function getDeepAnalysisPrices(): Promise<{ coursePrice: number; di
   return { coursePrice, diplomaPrice };
 }
 
-export async function getRequestPricing(itemIds: { id: string; type: "course" | "diploma" }[]): Promise<{
+async function getRequestPricing(itemIds: { id: string; type: "course" | "diploma" }[]): Promise<{
   items: AnalysisRequestItem[];
   coursePrice: number;
   diplomaPrice: number;
@@ -430,10 +431,16 @@ export async function getRequestPricing(itemIds: { id: string; type: "course" | 
 
   const [courses, diplomas] = await Promise.all([
     courseIds.length > 0
-      ? db.course.findMany({ where: { id: { in: courseIds } }, select: { id: true, title: true } })
+      ? db.course.findMany({
+          where: { id: { in: courseIds }, status: "PUBLISHED", deletedAt: null },
+          select: { id: true, title: true },
+        })
       : Promise.resolve([]),
     diplomaIds.length > 0
-      ? db.diploma.findMany({ where: { id: { in: diplomaIds } }, select: { id: true, title: true } })
+      ? db.diploma.findMany({
+          where: { id: { in: diplomaIds }, status: "PUBLISHED" },
+          select: { id: true, title: true },
+        })
       : Promise.resolve([]),
   ]);
 
@@ -468,24 +475,25 @@ export async function submitAnalyticsRequest(
   if (currentBalance < totalPrice) throw new Error("INSUFFICIENT_BALANCE: Insufficient wallet balance for this request");
 
   const result = await db.$transaction(async (tx) => {
-    const w = await tx.wallet.findUnique({ where: { id: wallet.id } });
-    if (!w) throw new Error("NOT_FOUND: Wallet not found");
-    const bal = Number(w.balance);
-    if (bal < totalPrice) throw new Error("INSUFFICIENT_BALANCE: Insufficient wallet balance");
-    const newBalance = bal - totalPrice;
-
-    const ledgerEntry = await tx.walletLedgerEntry.create({
-      data: {
+    let ledgerEntry;
+    try {
+      ledgerEntry = await createWalletEntryTx(tx, {
         walletId: wallet.id,
         amount: -totalPrice,
-        balanceAfter: newBalance,
         type: "ANALYTICS_DEEP_ANALYSIS",
         description: `Deep analysis request: ${items.map((i) => i.title).join(", ")}`,
+        referenceType: "AnalyticsRequest",
         createdByUserId: userId,
-      },
-    });
-
-    await tx.wallet.update({ where: { id: wallet.id }, data: { balance: newBalance } });
+      });
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        /insufficient wallet balance/i.test(error.message)
+      ) {
+        throw new Error("INSUFFICIENT_BALANCE: Insufficient wallet balance");
+      }
+      throw error;
+    }
 
     const courseCount = items.filter((i) => i.type === "course").length;
     const diplomaCount = items.filter((i) => i.type === "diploma").length;
@@ -631,10 +639,15 @@ export async function cancelAnalyticsRequest(requestId: string): Promise<{ succe
   if (request.status !== "PENDING") throw new Error("CONFLICT: Only PENDING requests can be cancelled");
 
   await db.$transaction(async (tx) => {
-    await tx.analyticsRequest.update({
-      where: { id: requestId },
+    // Atomic claim: only one caller can transition PENDING -> CANCELLED, so a
+    // concurrent double-cancel cannot refund twice.
+    const claim = await tx.analyticsRequest.updateMany({
+      where: { id: requestId, instructorId: userId, status: "PENDING" },
       data: { status: "CANCELLED" },
     });
+    if (claim.count !== 1) {
+      throw new Error("CONFLICT: Only PENDING requests can be cancelled");
+    }
 
     if (request.walletDebitEntryId) {
       const ledgerEntry = await tx.walletLedgerEntry.findUnique({
@@ -643,25 +656,19 @@ export async function cancelAnalyticsRequest(requestId: string): Promise<{ succe
       if (ledgerEntry) {
         const wallet = await tx.wallet.findUnique({ where: { userId } });
         if (wallet) {
-          const currentBalance = Number(wallet.balance);
-          const refundAmount = Number(Math.abs(Number(ledgerEntry.amount)));
-          const newBalance = currentBalance + refundAmount;
-
-          await tx.wallet.update({
-            where: { id: wallet.id },
-            data: { balance: newBalance },
-          });
-
-          await tx.walletLedgerEntry.create({
-            data: {
+          const refundAmount = Math.abs(Number(ledgerEntry.amount));
+          if (refundAmount > 0) {
+            // Locks the wallet row and keeps balance === Σ ledger.amount.
+            await createWalletEntryTx(tx, {
               walletId: wallet.id,
               amount: refundAmount,
-              balanceAfter: newBalance,
               type: "ADMIN_ADJUSTMENT",
-              description: `Refund for cancelled analytics request`,
+              description: "Refund for cancelled analytics request",
+              referenceType: "AnalyticsRequest",
+              referenceId: requestId,
               createdByUserId: userId,
-            },
-          });
+            });
+          }
         }
       }
     }
@@ -999,14 +1006,6 @@ export async function listMyAnalyticsAccess(): Promise<{
       source: a.source,
     })),
   };
-}
-
-export async function hasAnalyticsAccess(courseId: string, userId: string): Promise<boolean> {
-  const access = await db.analyticsAccess.findUnique({
-    where: { instructorId_courseId: { instructorId: userId, courseId } },
-    select: { id: true },
-  });
-  return !!access;
 }
 
 export async function getCourseBehaviorAnalyticsForInstructor(courseId: string): Promise<CourseBehaviorAnalytics> {

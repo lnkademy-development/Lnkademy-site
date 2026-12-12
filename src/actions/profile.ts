@@ -4,8 +4,15 @@ import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { can, getUserWithRoles } from "@/lib/authorization";
-import { updateProfileSchema, uploadAvatarSchema } from "@/lib/validations/profile";
+import {
+  courseOrderSchema,
+  updateProfileSchema,
+  uploadAvatarSchema,
+} from "@/lib/validations/profile";
+import {
+  toPublicProfileLayout,
+  type PublicProfileLayout,
+} from "@/lib/validations/profile-layout";
 import { createAuditLog } from "@/lib/services/audit";
 import { getInstructorBadgeStanding, type InstructorBadgeStanding } from "@/lib/services/badges";
 
@@ -25,7 +32,7 @@ export interface InstructorProfileData {
     verified: boolean;
     organization: { id: string; name: string; slug: string; logoUrl: string | null } | null;
   };
-  themeConfig: unknown;
+  layout: PublicProfileLayout;
   stats: {
     totalStudents: number;
     publishedCourses: number;
@@ -161,7 +168,7 @@ export async function getInstructorProfile(instructorId: string): Promise<Instru
       verified: user.instructorProfile.verified,
       organization: user.instructorProfile.organization ?? null,
     },
-    themeConfig: user.instructorProfile.themeConfig,
+    layout: toPublicProfileLayout(user.instructorProfile.themeConfig),
     stats: {
       totalStudents: enrollmentStats._count,
       publishedCourses: publishedCourses.length,
@@ -398,7 +405,6 @@ export async function updateMyProfile(formData: {
   experience?: string | null;
   domains?: string[];
   socialLinks?: Record<string, string>;
-  targetUserId?: string;
 }): Promise<{ success: boolean; error?: string }> {
   const session = await auth.api.getSession({
     headers: await headers(),
@@ -406,6 +412,23 @@ export async function updateMyProfile(formData: {
   if (!session?.user?.id) {
     return { success: false, error: "Not authenticated" };
   }
+
+  // Server Actions are directly callable with arbitrary payloads. Legacy or
+  // hostile clients may still send a target/user id; never use it to select
+  // the profile to update. Reject any supplied id that is not the session id.
+  const suppliedUserIds: unknown[] = [
+    (formData as { targetUserId?: unknown }).targetUserId,
+    (formData as { userId?: unknown }).userId,
+  ];
+  if (
+    suppliedUserIds.some(
+      (id) => id !== undefined && id !== session.user.id
+    )
+  ) {
+    return { success: false, error: "Not authorized to edit this profile" };
+  }
+
+  const sessionUserId = session.user.id;
 
   const sanitized: typeof formData = {
     ...formData,
@@ -428,19 +451,10 @@ export async function updateMyProfile(formData: {
   }
 
   const data = parsed.data;
-  const targetUserId = data.targetUserId ?? session.user.id;
-
-  const userWithRoles = await getUserWithRoles(session.user.id);
-  const isOwner = targetUserId === session.user.id;
-  const isAdmin = can(userWithRoles, "profile.edit");
-
-  if (!isOwner && !isAdmin) {
-    return { success: false, error: "Not authorized to edit this profile" };
-  }
 
   try {
     const targetUser = await db.user.findUnique({
-      where: { id: targetUserId },
+      where: { id: sessionUserId },
       select: { id: true, name: true },
     });
 
@@ -452,15 +466,15 @@ export async function updateMyProfile(formData: {
     if (data.name !== undefined) updateData.name = data.name;
 
     if (Object.keys(updateData).length > 0) {
-      await db.user.update({ where: { id: targetUserId }, data: updateData });
+      await db.user.update({ where: { id: sessionUserId }, data: updateData });
     }
 
     const instructorProfile = await db.instructorProfile.findUnique({
-      where: { userId: targetUserId },
+      where: { userId: sessionUserId },
     });
 
     const publicProfile = await db.publicProfile.findUnique({
-      where: { userId: targetUserId },
+      where: { userId: sessionUserId },
     });
 
     const instructorUpdate: {
@@ -481,20 +495,20 @@ export async function updateMyProfile(formData: {
     if (data.profileType === "instructor") {
       if (instructorProfile && Object.keys(instructorUpdate).length > 0) {
         await db.instructorProfile.update({
-          where: { userId: targetUserId },
+          where: { userId: sessionUserId },
           data: instructorUpdate,
         });
       }
     } else if (data.profileType === "student") {
       if (publicProfile && Object.keys(publicUpdate).length > 0) {
         await db.publicProfile.update({
-          where: { userId: targetUserId },
+          where: { userId: sessionUserId },
           data: publicUpdate,
         });
       } else if (!publicProfile && (data.bio !== undefined || data.visible !== undefined)) {
         await db.publicProfile.create({
           data: {
-            userId: targetUserId,
+            userId: sessionUserId,
             bio: data.bio ?? "",
             visible: data.visible ?? true,
           },
@@ -503,20 +517,20 @@ export async function updateMyProfile(formData: {
     } else if (instructorProfile) {
       if (Object.keys(instructorUpdate).length > 0) {
         await db.instructorProfile.update({
-          where: { userId: targetUserId },
+          where: { userId: sessionUserId },
           data: instructorUpdate,
         });
       }
     } else {
       if (publicProfile && Object.keys(publicUpdate).length > 0) {
         await db.publicProfile.update({
-          where: { userId: targetUserId },
+          where: { userId: sessionUserId },
           data: publicUpdate,
         });
       } else if (data.bio !== undefined || data.visible !== undefined) {
         await db.publicProfile.create({
           data: {
-            userId: targetUserId,
+            userId: sessionUserId,
             bio: data.bio ?? "",
             visible: data.visible ?? true,
           },
@@ -525,11 +539,11 @@ export async function updateMyProfile(formData: {
     }
 
     await createAuditLog({
-      actorUserId: session.user.id,
+      actorUserId: sessionUserId,
       action: "profile.update",
       targetType: "User",
-      targetId: targetUserId,
-      details: { fields: Object.keys(data).filter((k) => k !== "targetUserId") },
+      targetId: sessionUserId,
+      details: { fields: Object.keys(data) },
     });
 
     return { success: true };
@@ -597,24 +611,59 @@ export async function saveCourseOrder(courseOrder: string[]): Promise<{ success:
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) return { success: false, error: "Not authenticated" };
 
-  const profile = await db.instructorProfile.findUnique({
-    where: { userId: session.user.id },
-    select: { id: true },
-  });
+  const instructorId = session.user.id;
+
+  const [profile, instructorRole] = await Promise.all([
+    db.instructorProfile.findUnique({
+      where: { userId: instructorId },
+      select: { id: true },
+    }),
+    db.roleAssignment.findFirst({
+      where: { userId: instructorId, role: "INSTRUCTOR", revokedAt: null },
+      select: { id: true },
+    }),
+  ]);
+  if (!instructorRole) return { success: false, error: "Instructor access required" };
   if (!profile) return { success: false, error: "Instructor profile not found" };
 
+  const parsed = courseOrderSchema.safeParse(courseOrder);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message ?? "Invalid course order",
+    };
+  }
+
+  const requestedIds = parsed.data;
+
   try {
+    // Validate every submitted ID before writing. A single unexpected or
+    // foreign ID rejects the whole request, so no partial order is persisted.
+    const ownedCourses = await db.course.findMany({
+      where: {
+        instructorId,
+        status: "PUBLISHED",
+        id: { in: requestedIds },
+      },
+      select: { id: true },
+    });
+    const ownedIds = new Set(ownedCourses.map((course) => course.id));
+
+    if (!requestedIds.every((id) => ownedIds.has(id))) {
+      return { success: false, error: "Invalid course order" };
+    }
+
     await db.instructorProfile.update({
       where: { id: profile.id },
-      data: { courseOrder },
+      data: { courseOrder: requestedIds },
     });
 
     await createAuditLog({
-      actorUserId: session.user.id,
+      actorUserId: instructorId,
       action: "profile.courseOrder.update",
       targetType: "InstructorProfile",
       targetId: profile.id,
-      details: { courseOrder },
+      details: { courseOrder: requestedIds },
     });
 
     return { success: true };

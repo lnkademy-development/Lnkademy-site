@@ -65,7 +65,6 @@ interface DemoAccount {
   name: string;
   roles: string[];
   scopeTypes: string[];
-  password: string | null;
 }
 
 type Tab = "admins" | "add" | "demo";
@@ -555,7 +554,7 @@ export default function AdminManagementPage() {
                           <code className="font-mono text-lg font-bold text-primary">{inviteResult.tempPassword}</code>
                         </div>
                         <p className="text-xs text-text-muted">
-                          The password is shown only once. The new admin will be asked to change it after first sign-in.
+                          The password is shown only once. Share it securely. The new admin must verify their email before signing in; automatic rotation on first sign-in is not enforced.
                         </p>
                       </div>
                     )}
@@ -580,7 +579,6 @@ export default function AdminManagementPage() {
                       <th className="text-left p-3 font-medium text-text-muted">Email</th>
                       <th className="text-left p-3 font-medium text-text-muted">Name</th>
                       <th className="text-left p-3 font-medium text-text-muted">Roles</th>
-                      <th className="text-left p-3 font-medium text-text-muted">Password</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -609,13 +607,6 @@ export default function AdminManagementPage() {
                               </span>
                             ))}
                           </div>
-                        </td>
-                        <td className="p-3">
-                          {acc.password ? (
-                            <code className="font-mono text-xs bg-surface-alt px-2 py-0.5 rounded">{acc.password}</code>
-                          ) : (
-                            <span className="text-xs text-text-muted">—</span>
-                          )}
                         </td>
                       </tr>
                     ))}

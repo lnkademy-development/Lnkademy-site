@@ -1,0 +1,143 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "security/**"
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Typecheck and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # prisma generate runs in postinstall and loads prisma.config.ts, which
+      # requires these variables. They point at a non-existent local port; no
+      # unit test connects to a database.
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      DIRECT_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      SHADOW_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci_shadow
+      BETTER_AUTH_SECRET: ci-only-secret-not-used-for-deployments
+      BETTER_AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      REDIS_URL: redis://127.0.0.1:6399
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Unit and regression tests
+        run: npm test
+
+      - name: Lint (only when a configuration exists)
+        run: |
+          if compgen -G "eslint.config.*" > /dev/null || compgen -G ".eslintrc*" > /dev/null; then
+            npx eslint .
+          else
+            echo "::notice title=Lint not configured::No ESLint configuration is present, and 'next lint' was removed in Next 16. Typecheck and tests still run."
+          fi
+
+  integration:
+    name: PostgreSQL integration and concurrency
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: lnkademy_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d lnkademy_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/lnkademy_test
+      DIRECT_URL: postgresql://postgres:postgres@127.0.0.1:5432/lnkademy_test
+      SHADOW_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/lnkademy_shadow_test
+      TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/lnkademy_test
+      # The suites point at a closed Redis port on purpose so rate limiting
+      # exercises the deterministic local fallback.
+      REDIS_URL: redis://127.0.0.1:6399
+      BETTER_AUTH_SECRET: integration-only-secret-not-used-for-deployments
+      BETTER_AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Create isolated shadow database
+        run: |
+          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d postgres \
+            -v ON_ERROR_STOP=1 -c 'CREATE DATABASE lnkademy_shadow_test;'
+
+      - name: Apply migrations to the isolated test database
+        run: npx prisma migrate deploy
+
+      - name: Real-PostgreSQL integration tests
+        run: npm run test:integration
+
+  security:
+    name: Dependency and secret hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Audit production dependencies
+        run: npm run security:audit
+
+      - name: Reject tracked environment files
+        run: |
+          tracked="$(git ls-files -- '.env' '.env.*' '*.env' | grep -vE '(^|/)\.env\.(example|sample|template)$' || true)"
+          if [ -n "$tracked" ]; then
+            echo "::error::Tracked environment files can leak secrets: $tracked"
+            exit 1
+          fi
+          echo "No tracked environment files."
+
+      - name: Dependency review
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high

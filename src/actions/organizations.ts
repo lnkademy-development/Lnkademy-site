@@ -12,7 +12,11 @@ async function requireAdminSession() {
   if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
   const user = await getUserWithRoles(session.user.id);
   if (!user) throw new Error("UNAUTHORIZED: User not found");
-  if (!can(user, "admin.users.manage")) throw new Error("FORBIDDEN: Admin access required");
+  const hasGlobalAdminAccess = can(user, "admin.users.manage");
+  // SUPER_ADMIN is global regardless of assignment scope; admin.audit.view is SUPER_ADMIN-only.
+  if (!hasGlobalAdminAccess && !can(user, "admin.audit.view")) {
+    throw new Error("FORBIDDEN: Admin access required");
+  }
   return { userId: user.id, user };
 }
 
@@ -189,8 +193,10 @@ export async function getActiveOrganizations() {
 }
 
 export async function getOrganizationBySlug(slug: string) {
-  const org = await db.organization.findUnique({
-    where: { slug },
+  // Public read: inactive organizations must not be reachable by direct action
+  // invocation even though the page also relies on active-only list queries.
+  const org = await db.organization.findFirst({
+    where: { slug, isActive: true },
     select: {
       id: true,
       name: true,
@@ -200,8 +206,6 @@ export async function getOrganizationBySlug(slug: string) {
       websiteUrl: true,
       instructors: {
         select: {
-          id: true,
-          userId: true,
           user: { select: { id: true, name: true, avatarUrl: true, username: true } },
           bio: true,
           domains: true,

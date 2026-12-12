@@ -297,3 +297,42 @@ export const DEFAULT_SECTIONS: ProfileSection[] = [
   { id: "courses", type: "courses", title: "Published Courses", visible: true },
   { id: "social", type: "social", title: "Connect", visible: true },
 ];
+
+export type PublicProfileLayout = {
+  sections: ProfileSection[];
+  theme: ProfileTheme;
+  navbar: ProfileNavbar;
+};
+
+/**
+ * Builds the unauthenticated view of a saved instructor layout. Zod parsing
+ * strips unknown JSON keys, and sections marked hidden are removed before the
+ * layout can be serialized to a public page or returned by a Server Action.
+ */
+export function toPublicProfileLayout(raw: unknown): PublicProfileLayout {
+  const obj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+
+  const sections: ProfileSection[] = Array.isArray(obj.sections)
+    ? obj.sections.flatMap((section) => {
+        const parsed = profileSectionSchema.safeParse(section);
+        return parsed.success && parsed.data.visible ? [parsed.data] : [];
+      })
+    : DEFAULT_SECTIONS;
+
+  const parsedTheme = profileThemeSchema.safeParse(obj.theme);
+  const parsedNavbar = profileNavbarSchema.safeParse(obj.navbar);
+  const visibleSectionIds = new Set(sections.map((section) => section.id));
+
+  return {
+    sections,
+    theme: parsedTheme.success ? parsedTheme.data : DEFAULT_PROFILE_THEME,
+    navbar: parsedNavbar.success
+      ? {
+          ...parsedNavbar.data,
+          items: parsedNavbar.data.items.filter((item) =>
+            visibleSectionIds.has(item.sectionId)
+          ),
+        }
+      : DEFAULT_NAVBAR,
+  };
+}

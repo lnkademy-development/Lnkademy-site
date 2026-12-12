@@ -26,7 +26,7 @@ import {
   type AdminDebitInput,
   type BulkAdminCreditInput,
 } from "@/lib/validations/wallet";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
 // ─── Session Helpers ───────────────────────────────────
 
@@ -44,7 +44,9 @@ async function requireAdminSession() {
   if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
   const user = await getUserWithRoles(session.user.id);
   if (!user) throw new Error("UNAUTHORIZED: User not found");
-  if (!can(user, "wallet.topup.approve")) throw new Error("FORBIDDEN: Admin role required");
+  if (!isSuperAdmin(user) && !can(user, "wallet.topup.approve")) {
+    throw new Error("FORBIDDEN: Admin role required");
+  }
   return { userId: session.user.id, user };
 }
 
@@ -105,28 +107,36 @@ export async function approveTopUpRequest(input: { topUpRequestId: string }) {
   if (topUpRequest.status !== "PENDING_APPROVAL") {
     throw new Error(`CONFLICT: Cannot approve ${topUpRequest.status} request — must be PENDING_APPROVAL`);
   }
+  if (topUpRequest.userId === adminUserId) {
+    throw new Error("FORBIDDEN: Cannot approve your own top-up request");
+  }
 
-  // Credit wallet via transactional service (creates ledger entry + updates balance atomically)
-  const ledgerEntry = await createWalletEntry({
-    walletId: topUpRequest.walletId,
-    amount: Number(topUpRequest.amount),
-    type: "TOP_UP",
-    description: `Top-up approved — ${topUpRequest.paymentMethod} (ref: ${topUpRequest.transactionRef})`,
-    referenceType: "TopUpRequest",
-    referenceId: topUpRequest.id,
-    createdByUserId: adminUserId,
-    reason: `Approved by admin`,
-  });
+  // Claim the request and credit the wallet in one transaction. Claiming first
+  // makes the conditional status update the concurrency gate: concurrent
+  // approvals serialize on this row, and a loser aborts before any credit.
+  const ledgerEntry = await db.$transaction(
+    async (tx) => {
+      const claimed = await tx.topUpRequest.updateMany({
+        where: { id: topUpRequest.id, status: "PENDING_APPROVAL" },
+        data: { status: "APPROVED", reviewedByUserId: adminUserId, reviewedAt: new Date() },
+      });
+      if (claimed.count === 0) {
+        throw new Error("CONFLICT: Top-up request was already reviewed by another admin");
+      }
 
-  // Update top-up request status
-  await db.topUpRequest.update({
-    where: { id: parsed.topUpRequestId },
-    data: {
-      status: "APPROVED",
-      reviewedByUserId: adminUserId,
-      reviewedAt: new Date(),
+      return createWalletEntryTx(tx, {
+        walletId: topUpRequest.walletId,
+        amount: Number(topUpRequest.amount),
+        type: "TOP_UP",
+        description: `Top-up approved — ${topUpRequest.paymentMethod} (ref: ${topUpRequest.transactionRef})`,
+        referenceType: "TopUpRequest",
+        referenceId: topUpRequest.id,
+        createdByUserId: adminUserId,
+        reason: `Approved by admin`,
+      });
     },
-  });
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
+  );
 
   // Audit log
   await createAuditLog({
@@ -172,15 +182,13 @@ export async function rejectTopUpRequest(input: { topUpRequestId: string; reason
   }
 
   // Update status — ZERO ledger entries created
-  await db.topUpRequest.update({
-    where: { id: parsed.topUpRequestId },
-    data: {
-      status: "REJECTED",
-      reviewedByUserId: adminUserId,
-      rejectionReason: parsed.reason,
-      reviewedAt: new Date(),
-    },
+  const updated = await db.topUpRequest.updateMany({
+    where: { id: topUpRequest.id, status: "PENDING_APPROVAL" },
+    data: { status: "REJECTED", reviewedByUserId: adminUserId, reviewedAt: new Date() },
   });
+  if (updated.count === 0) {
+    throw new Error("CONFLICT: Top-up request was already reviewed by another admin");
+  }
 
   // Audit log
   await createAuditLog({

@@ -1,6 +1,7 @@
 "use server";
 
 import { db } from "@/lib/db";
+import { requireDevActionAccess } from "@/lib/dev-access";
 import { getChannels, getMessages, createMessage, pinMessage } from "@/actions/discussion";
 import { getRubric, createCriterion, deleteCriterion } from "@/actions/rubric";
 import { submitProject, getSubmissions } from "@/actions/submission";
@@ -11,6 +12,7 @@ const STUDENT_ID = "cmrwawhs9000as2dciw47l865";
 const ADMIN_ID = "cmrwawhkf0000s2dcifn2ivvd";
 
 export async function runPhase7Tests() {
+  await requireDevActionAccess("runPhase7Tests");
   const results: { name: string; passed: boolean; detail: string }[] = [];
 
   const course = await db.course.findFirst({

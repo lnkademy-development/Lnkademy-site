@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
-import { settleCourseCommissionInTx } from "@/lib/services/wallet";
+import { createWalletEntryTx, settleCourseCommissionInTx } from "@/lib/services/wallet";
 import { resolveTransactionCommission } from "@/lib/services/commission";
 import { getReferralInstructorId, clearReferralCookie } from "@/lib/services/referral";
 import {
@@ -28,7 +28,7 @@ import {
   type CreateDiplomaInput,
   type UpdateDiplomaInput,
 } from "@/lib/validations/diploma";
-import { computeEnrollmentProgress } from "@/actions/enrollment";
+import { computeEnrollmentProgressForUser } from "@/lib/services/enrollment-progress";
 import type { DiplomaPricingPolicy, DiplomaStatus, Prisma } from "@prisma/client";
 
 // ─── Session Helpers ───────────────────────────────────
@@ -576,7 +576,7 @@ export async function getMyDiplomaEnrollmentsWithCourses() {
             status: true,
           },
         }),
-        computeEnrollmentProgress(userId, courseIds),
+        computeEnrollmentProgressForUser(userId, courseIds),
       ]);
 
       const enrollmentMap = new Map(
@@ -1089,34 +1089,35 @@ export async function purchaseDiploma(input: { diplomaId: string; promoCode?: st
   }
 
   const result = await db.$transaction(async (tx) => {
-    const currentWallet = await tx.wallet.findUnique({ where: { id: wallet.id } });
-    if (!currentWallet) throw new Error("NOT_FOUND: Wallet not found");
-    const currentBalance = Number(currentWallet.balance);
-    if (currentBalance < chargedPrice) {
-      throw new Error("INSUFFICIENT_BALANCE: Insufficient wallet balance");
-    }
-    const newBalance = currentBalance - chargedPrice;
-
-    const ledgerEntry = await tx.walletLedgerEntry.create({
-      data: {
-        walletId: wallet.id,
-        amount: -chargedPrice,
-        balanceAfter: newBalance,
-        type: "ENROLLMENT_PURCHASE",
-        referenceType: "Diploma",
-        referenceId: diploma.id,
-        description: `Purchased diploma: ${diplomaTitle}${promoCodeId ? ` (promo: ${parsed.promoCode})` : ""}`,
-        createdByUserId: userId,
-        reason: `Diploma purchase: ${diplomaTitle}`,
-      },
-    });
-
-    await tx.wallet.update({
-      where: { id: wallet.id },
-      data: { balance: newBalance },
+    // Debit through the locked, transaction-aware helper. It acquires the
+    // wallet row lock (SELECT ... FOR UPDATE) and enforces the non-negative
+    // balance inside this transaction, so concurrent purchases cannot read the
+    // same stale balance and overwrite each other's debit.
+    const ledgerEntry = await createWalletEntryTx(tx, {
+      walletId: wallet.id,
+      amount: -chargedPrice,
+      type: "ENROLLMENT_PURCHASE",
+      referenceType: "Diploma",
+      referenceId: diploma.id,
+      description: `Purchased diploma: ${diplomaTitle}${promoCodeId ? ` (promo: ${parsed.promoCode})` : ""}`,
+      createdByUserId: userId,
+      reason: `Diploma purchase: ${diplomaTitle}`,
+    }).catch((error: unknown) => {
+      // Preserve the INSUFFICIENT_BALANCE contract the diploma UI relies on.
+      if (error instanceof Error && error.message === "Insufficient wallet balance") {
+        throw new Error("INSUFFICIENT_BALANCE: Insufficient wallet balance");
+      }
+      throw error;
     });
 
     if (promoCodeId) {
+      const promoForUpdate = await tx.promoCode.findUnique({
+        where: { id: promoCodeId },
+        select: { maxUses: true, currentUses: true },
+      });
+      if (promoForUpdate && promoForUpdate.maxUses !== null && promoForUpdate.currentUses >= promoForUpdate.maxUses) {
+        throw new Error("CONFLICT: Promo code usage limit reached");
+      }
       await tx.promoCode.update({
         where: { id: promoCodeId },
         data: { currentUses: { increment: 1 } },

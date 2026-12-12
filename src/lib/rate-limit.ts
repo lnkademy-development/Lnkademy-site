@@ -24,20 +24,119 @@ export interface RateLimitConfig {
   duration: number;
 }
 
-const limiters = new Map<string, RateLimiterRedis>();
+/**
+ * Process-local fallback used only when Redis is unreachable. It preserves the
+ * per-instance rate limit instead of either (a) blocking every user while the
+ * shared store is down or (b) failing fully open. Multi-instance deployments
+ * still get the shared limiter once Redis recovers.
+ *
+ * The fallback is deliberately bounded: an attacker cannot grow process memory
+ * without limit by sending traffic with unique keys during a Redis outage.
+ * Expired windows are swept periodically (and whenever the map reaches
+ * capacity), and a full map evicts its least-recently-used entry.
+ */
+export const LOCAL_RATE_LIMIT_MAX_KEYS = 10_000;
+const LOCAL_SWEEP_INTERVAL = 64;
 
-function getLimiter(key: string, config: RateLimitConfig): RateLimiterRedis {
-  let limiter = limiters.get(key);
-  if (!limiter) {
-    limiter = new RateLimiterRedis({
-      storeClient: redis,
-      keyPrefix: `rl:${key}`,
-      points: config.points,
-      duration: config.duration,
-    });
-    limiters.set(key, limiter);
+const localWindows = new Map<string, { count: number; resetAt: number }>();
+let localSweepTick = 0;
+
+function pruneExpiredLocalWindows(now: number): void {
+  for (const [key, window] of localWindows) {
+    if (window.resetAt <= now) localWindows.delete(key);
   }
-  return limiter;
+}
+
+function evictOldestLocalWindow(): void {
+  const oldest = localWindows.keys().next();
+  if (!oldest.done) localWindows.delete(oldest.value);
+}
+
+/**
+ * Test-only helpers. They are used by the deterministic RL-01 regression tests
+ * to assert capacity and expiry without relying on timing or process restarts.
+ */
+export function __resetLocalRateLimitFallback(): void {
+  localWindows.clear();
+  localSweepTick = 0;
+}
+
+export function __getLocalRateLimitFallbackSize(): number {
+  return localWindows.size;
+}
+
+function consumeLocalLimit(
+  key: string,
+  config: RateLimitConfig,
+): { allowed: boolean; retryAfterMs: number } {
+  const now = Date.now();
+
+  localSweepTick += 1;
+  if (
+    localSweepTick % LOCAL_SWEEP_INTERVAL === 0 ||
+    localWindows.size >= LOCAL_RATE_LIMIT_MAX_KEYS
+  ) {
+    pruneExpiredLocalWindows(now);
+  }
+
+  const current = localWindows.get(key);
+  if (!current || current.resetAt <= now) {
+    if (current) localWindows.delete(key);
+
+    // Strict cap: prune first, then evict the least-recently-used live window
+    // if the map is still full. New keys always get a slot.
+    while (localWindows.size >= LOCAL_RATE_LIMIT_MAX_KEYS) {
+      evictOldestLocalWindow();
+    }
+
+    localWindows.set(key, {
+      count: 1,
+      resetAt: now + config.duration * 1000,
+    });
+    return { allowed: true, retryAfterMs: 0 };
+  }
+
+  if (current.count >= config.points) {
+    return { allowed: false, retryAfterMs: current.resetAt - now };
+  }
+
+  current.count += 1;
+  // Refresh insertion order so eviction is least-recently-used rather than
+  // first-inserted.
+  localWindows.delete(key);
+  localWindows.set(key, current);
+  return { allowed: true, retryAfterMs: 0 };
+}
+
+/**
+ * rate-limiter-flexible rejects with a RateLimiterRes carrying both
+ * `remainingPoints` and `msBeforeNext`. Anything else is an infrastructure
+ * error (Redis down, TLS failure, etc.).
+ */
+function isRateLimitRejection(
+  value: unknown,
+): value is { msBeforeNext: number; remainingPoints: number } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { msBeforeNext?: unknown }).msBeforeNext === "number" &&
+    typeof (value as { remainingPoints?: unknown }).remainingPoints === "number"
+  );
+}
+
+/**
+ * Build the Redis-backed limiter for this call. Limiters are intentionally not
+ * cached per key: keys include client-derived values (IPs, user ids), so a
+ * process-local cache would itself grow without bound under abusive traffic.
+ * The limiter's counter lives in Redis (`rl:<key>:<key>`), not in this object.
+ */
+function getLimiter(key: string, config: RateLimitConfig): RateLimiterRedis {
+  return new RateLimiterRedis({
+    storeClient: redis,
+    keyPrefix: `rl:${key}`,
+    points: config.points,
+    duration: config.duration,
+  });
 }
 
 export async function checkRateLimit(
@@ -50,11 +149,16 @@ export async function checkRateLimit(
     await limiter.consume(key);
     return { allowed: true, retryAfterMs: 0 };
   } catch (rejRes: unknown) {
-    const retryAfterMs =
-      rejRes instanceof Object && "msBeforeNext" in rejRes
-        ? (rejRes as { msBeforeNext: number }).msBeforeNext
-        : config.duration * 1000;
-    return { allowed: false, retryAfterMs };
+    if (isRateLimitRejection(rejRes)) {
+      return { allowed: false, retryAfterMs: rejRes.msBeforeNext };
+    }
+
+    // Infrastructure failure, not a rate-limit rejection. Do not lock users
+    // out of sign-in because Redis is down; fall back to a local window.
+    console.error(
+      "[rate-limit] shared limiter unavailable; using local fallback",
+    );
+    return consumeLocalLimit(key, config);
   }
 }
 
@@ -79,6 +183,9 @@ export async function isRateLimiterAvailable(): Promise<boolean> {
  * counter at `rl:<key>:<key>`.
  */
 export async function resetRateLimitKey(key: string): Promise<void> {
+  // Drop the fallback window too, otherwise a reset would not take effect
+  // until the process-local window expires during a Redis outage.
+  localWindows.delete(key);
   try {
     await ensureRedisConnected();
     await redis.del(`rl:${key}:${key}`);
@@ -105,6 +212,10 @@ export const RATE_LIMITS = {
   QUIZ_SUBMIT: { points: 10, duration: 60 } as RateLimitConfig,
   QUIZ_REVIEW: { points: 20, duration: 60 } as RateLimitConfig,
   CODE_EXECUTION: { points: 10, duration: 60 } as RateLimitConfig,
+  CERTIFICATE_VERIFY_CLIENT: { points: 60, duration: 300 } as RateLimitConfig,
+  CERTIFICATE_VERIFY_CODE: { points: 12, duration: 300 } as RateLimitConfig,
   SENSITIVE: { points: 3, duration: 300 } as RateLimitConfig,
+  PASSWORD_RESET_REQUEST: { points: 5, duration: 900 } as RateLimitConfig,
+  PASSWORD_RESET_SUBMIT: { points: 10, duration: 900 } as RateLimitConfig,
   AI_CHAT: { points: 30, duration: 60 } as RateLimitConfig,
 } as const;

@@ -1,6 +1,7 @@
 "use server";
 
 import { db } from "@/lib/db";
+import { requireDevActionAccess } from "@/lib/dev-access";
 import { emailCampaignSchema } from "@/lib/validations/email-campaigns";
 import {
   countEmailSegmentRecipients,
@@ -32,6 +33,7 @@ const VALID_BLOCKS = [
 ];
 
 export async function runEmailCampaignTests(): Promise<Result[]> {
+  await requireDevActionAccess("runEmailCampaignTests");
   const results: Result[] = [];
   const email = `verify-campaign-${Date.now()}@lnkademy.test`;
   let campaignId = "";

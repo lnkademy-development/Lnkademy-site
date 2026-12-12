@@ -5,7 +5,12 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getUserWithRoles, can } from "@/lib/authorization";
 import { hashPassword, verifyPassword } from "@better-auth/utils/password";
-import { DEMO_ACCOUNT_PASSWORDS } from "@/lib/demo-accounts";
+import {
+  DEMO_ACCOUNT_EMAILS,
+  getDemoAccountPassword,
+  isDemoAccountEmail,
+} from "@/lib/demo-accounts";
+import { assertDevelopmentEnvironment } from "@/lib/dev-access";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { createAuditLog } from "@/lib/services/audit";
 
@@ -17,7 +22,8 @@ export interface DemoAccountStatus {
   roles: string[];
   exists: boolean;
   hasCredential: boolean;
-  documentedPassword: string | null;
+  /** Whether DEMO_ACCOUNT_PASSWORD is configured. Never exposes the value. */
+  passwordConfigured: boolean;
   passwordMatches: boolean;
   error: string | null;
 }
@@ -31,7 +37,10 @@ async function requireSuperAdminSession() {
   return { userId: session.user.id };
 }
 
-async function statusFor(email: string, documentedPassword: string): Promise<DemoAccountStatus> {
+async function statusFor(
+  email: string,
+  configuredPassword: string | null
+): Promise<DemoAccountStatus> {
   const user = await db.user.findUnique({
     where: { email },
     include: {
@@ -39,52 +48,91 @@ async function statusFor(email: string, documentedPassword: string): Promise<Dem
       roleAssignments: { where: { revokedAt: null }, select: { role: true } },
     },
   });
+
   if (!user) {
     return {
       email, name: null, username: null, userId: null, roles: [],
-      exists: false, hasCredential: false, documentedPassword, passwordMatches: false,
-      error: "USER_MISSING",
+      exists: false, hasCredential: false,
+      passwordConfigured: configuredPassword !== null,
+      passwordMatches: false,
+      error: configuredPassword ? "USER_MISSING" : "PASSWORD_NOT_CONFIGURED",
     };
   }
+
   const credential = user.accounts.find((a) => a.providerId === "credential");
+  const base = {
+    email,
+    name: user.name,
+    username: user.username,
+    userId: user.id,
+    roles: user.roleAssignments.map((r) => r.role),
+    exists: true,
+  };
+
+  if (!configuredPassword) {
+    return {
+      ...base,
+      hasCredential: Boolean(credential?.password),
+      passwordConfigured: false,
+      passwordMatches: false,
+      error: "PASSWORD_NOT_CONFIGURED",
+    };
+  }
+
   if (!credential?.password) {
     return {
-      email, name: user.name, username: user.username, userId: user.id,
-      roles: user.roleAssignments.map((r) => r.role),
-      exists: true, hasCredential: false, documentedPassword, passwordMatches: false,
+      ...base,
+      hasCredential: false,
+      passwordConfigured: true,
+      passwordMatches: false,
       error: "NO_CREDENTIAL_ACCOUNT",
     };
   }
+
   let passwordMatches = false;
   let error: string | null = null;
   try {
-    passwordMatches = await verifyPassword(credential.password, documentedPassword);
+    passwordMatches = await verifyPassword(credential.password, configuredPassword);
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
   }
+
   return {
-    email, name: user.name, username: user.username, userId: user.id,
-    roles: user.roleAssignments.map((r) => r.role),
-    exists: true, hasCredential: true, documentedPassword, passwordMatches, error,
+    ...base,
+    hasCredential: true,
+    passwordConfigured: true,
+    passwordMatches,
+    error,
   };
 }
 
 export async function verifyDemoAccounts(): Promise<DemoAccountStatus[]> {
+  assertDevelopmentEnvironment();
   await requireSuperAdminSession();
+  const configuredPassword = getDemoAccountPassword();
   const statuses: DemoAccountStatus[] = [];
-  for (const [email, password] of Object.entries(DEMO_ACCOUNT_PASSWORDS)) {
-    statuses.push(await statusFor(email, password));
+  for (const email of DEMO_ACCOUNT_EMAILS) {
+    statuses.push(await statusFor(email, configuredPassword));
   }
   return statuses;
 }
 
 export async function repairDemoAccount(email: string): Promise<DemoAccountStatus> {
+  assertDevelopmentEnvironment();
   const { userId } = await requireSuperAdminSession();
   const { allowed } = await checkRateLimit(`demoRepair:${userId}`, RATE_LIMITS.ADMIN_ACTION);
   if (!allowed) throw new Error("RATE_LIMITED: Too many actions. Please wait.");
 
-  const documentedPassword = DEMO_ACCOUNT_PASSWORDS[email];
-  if (!documentedPassword) throw new Error("NOT_FOUND: Not a documented demo account");
+  if (!isDemoAccountEmail(email)) {
+    throw new Error("NOT_FOUND: Not a documented demo account");
+  }
+
+  const configuredPassword = getDemoAccountPassword();
+  if (!configuredPassword) {
+    throw new Error(
+      "PASSWORD_NOT_CONFIGURED: DEMO_ACCOUNT_PASSWORD is not configured. Set it locally to repair demo accounts."
+    );
+  }
 
   const user = await db.user.findUnique({
     where: { email },
@@ -92,7 +140,7 @@ export async function repairDemoAccount(email: string): Promise<DemoAccountStatu
   });
   if (!user) throw new Error("NOT_FOUND: User not found");
 
-  const hashedPassword = await hashPassword(documentedPassword);
+  const hashedPassword = await hashPassword(configuredPassword);
   const credential = user.accounts.find((a) => a.providerId === "credential");
   if (credential) {
     await db.account.update({
@@ -115,8 +163,8 @@ export async function repairDemoAccount(email: string): Promise<DemoAccountStatu
     action: "demo.password.repair",
     targetType: "User",
     targetId: user.id,
-    details: { email, reason: "reset to documented demo password" },
+    details: { email, reason: "reset to configured demo password" },
   });
 
-  return statusFor(email, documentedPassword);
+  return statusFor(email, configuredPassword);
 }

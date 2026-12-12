@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { fetchBunnyTranscript } from "../src/lib/services/bunny-stream.ts";
+import { fetchBunnyTranscript } from "../src/lib/services/bunny-stream";
 
 /**
  * One-off: pull Bunny captions for lessons whose upload is still "processing".

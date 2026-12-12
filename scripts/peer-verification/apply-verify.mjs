@@ -1,6 +1,11 @@
+import { randomBytes } from "node:crypto";
 import { launch, sleep } from "./harness.mjs";
 
 const EMAIL = `applytest${Date.now()}@lnkademy.com`;
+// This script signs up a brand-new throwaway account, so there is no existing
+// credential to configure. Generate a high-entropy password at runtime instead
+// of embedding one in tracked source.
+const PASSWORD = `Apply-${randomBytes(18).toString("base64url")}1!`;
 
 async function fillN(s, selector, n, value) {
   const ok = await s.eval(`(() => {
@@ -27,8 +32,8 @@ await s.goto("/en/sign-up");
 await fillN(s, "input", 0, "Apply Test User");       // name
 await fillN(s, "input", 1, "applytest");             // username
 await fillN(s, "input", 2, EMAIL);                   // email
-await fillN(s, "input", 3, "Apply123!");             // password
-await fillN(s, "input", 4, "Apply123!");             // confirmPassword
+await fillN(s, "input", 3, PASSWORD);                // password
+await fillN(s, "input", 4, PASSWORD);                // confirmPassword
 await s.eval(`document.querySelector("button[type=submit]").click()`);
 await sleep(4000);
 const path = await s.eval(`location.pathname`);

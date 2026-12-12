@@ -1,4 +1,5 @@
 import jsPDF from "jspdf";
+import { sanitizePdfText } from "@/lib/certificates/security";
 
 export interface CertificatePdfData {
   recipientName: string;
@@ -41,14 +42,25 @@ const SYLLABUS_COL_WIDTH = 85;
 const SYLLABUS_ROW_HEIGHT = 5;
 
 function hexToRgb(hex: string): [number, number, number] {
+  if (!/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(hex)) {
+    return [26, 58, 143];
+  }
   const clean = hex.replace("#", "");
   const full =
     clean.length === 3
       ? clean.split("").map((c) => c + c).join("")
       : clean;
   const num = parseInt(full, 16);
-  if (Number.isNaN(num)) return [26, 58, 143];
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+function safeLogoDataUrl(dataUrl: string | null | undefined): string | null {
+  if (!dataUrl) return null;
+  return /^data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/.test(
+    dataUrl,
+  )
+    ? dataUrl
+    : null;
 }
 
 function resolveJsFont(fontFamily: string): { family: string; style: "normal" | "bold" } {
@@ -198,6 +210,41 @@ function drawSyllabusSection(
  * Professional layout with decorative corners, logo row, syllabus, and grade.
  */
 export function buildCertificatePdf(template: CertificateTemplateLike, data: CertificatePdfData): jsPDF {
+  // All text and image inputs are untrusted (course/org/user fields). Normalize
+  // them here so every renderer call site shares one safety boundary.
+  template = {
+    ...template,
+    organizationName: sanitizePdfText(template.organizationName, 80) || "LNKADEMY",
+    title: sanitizePdfText(template.title, 120) || "Certificate",
+    recipientLabel: sanitizePdfText(template.recipientLabel, 120),
+    achievementLabel: sanitizePdfText(template.achievementLabel, 120),
+    message: template.message ? sanitizePdfText(template.message, 500) : null,
+    accentColor: /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(template.accentColor)
+      ? template.accentColor
+      : "#1a3a8f",
+    fontFamily: Object.prototype.hasOwnProperty.call(FONT_FALLBACK, template.fontFamily)
+      ? template.fontFamily
+      : "Inter",
+    logoDataUrl: safeLogoDataUrl(template.logoDataUrl),
+  };
+  data = {
+    ...data,
+    recipientName: sanitizePdfText(data.recipientName, 120) || "Recipient",
+    mainLine: sanitizePdfText(data.mainLine, 160),
+    details: data.details.map((detail) => ({
+      label: sanitizePdfText(detail.label, 60),
+      value: sanitizePdfText(detail.value, 300),
+    })),
+    message: data.message ? sanitizePdfText(data.message, 500) : undefined,
+    code: sanitizePdfText(data.code, 64),
+    dateIssued: sanitizePdfText(data.dateIssued, 80),
+    verifyUrl: sanitizePdfText(data.verifyUrl, 300),
+    syllabus: data.syllabus?.map((item) => sanitizePdfText(item, 160)),
+    gradeText: data.gradeText ? sanitizePdfText(data.gradeText, 160) : null,
+    instructorLogoDataUrl: safeLogoDataUrl(data.instructorLogoDataUrl),
+    organizationLogoDataUrl: safeLogoDataUrl(data.organizationLogoDataUrl),
+  };
+
   const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
 
   const width = pdf.internal.pageSize.getWidth();

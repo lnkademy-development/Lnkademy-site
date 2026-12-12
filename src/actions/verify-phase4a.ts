@@ -3,6 +3,7 @@
 import { generateSlug } from "@/lib/slug";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles } from "@/lib/authorization";
+import { requireDevActionAccess } from "@/lib/dev-access";
 
 export interface SlugTest {
   input: string;
@@ -12,6 +13,7 @@ export interface SlugTest {
 }
 
 export async function runSlugTests(): Promise<SlugTest[]> {
+  await requireDevActionAccess("runSlugTests");
   const cases: [string, string][] = [
     ["Web Development & Design", "web-development-and-design"],
     ["C++ Programming", "c-plus-plus-programming"],
@@ -41,6 +43,7 @@ export interface AuthDenialTest {
 }
 
 export async function runAuthorizationDenialTests(): Promise<AuthDenialTest[]> {
+  await requireDevActionAccess("runAuthorizationDenialTests");
   const admin = await db.user.findUnique({ where: { email: "admin@lnkademy.com" } });
   const instructor = await db.user.findUnique({ where: { email: "instructor@lnkademy.com" } });
   const student = await db.user.findUnique({ where: { email: "student@lnkademy.com" } });
@@ -89,6 +92,7 @@ export interface DraftVisibilityTest {
 }
 
 export async function runDraftVisibilityTests(): Promise<DraftVisibilityTest[]> {
+  await requireDevActionAccess("runDraftVisibilityTests");
   const draft = await db.course.findFirst({ where: { status: "DRAFT" } });
   if (!draft) throw new Error("No DRAFT course found — create one via createCourse first");
 

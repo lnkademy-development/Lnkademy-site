@@ -6,14 +6,24 @@ import { db } from "@/lib/db";
 import { can, getUserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
-import { createWalletEntry } from "@/lib/services/wallet";
+import { createWalletEntryTx } from "@/lib/services/wallet";
 import {
   isGloballyEnabled,
   isCourseAiQualifying,
+  isCourseAiEnabled,
   getAiPricingForCourse,
   hasAiEntitlement,
 } from "@/lib/services/ai";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "P2002"
+  );
+}
 
 // ─── Session Helper ──────────────────────────────────────
 
@@ -55,6 +65,10 @@ export async function getAiAddOnOptions(
     const price = Number(course?.price ?? 0);
     if (price < 200) return [];
 
+    // Respect the per-course instructor toggle and the platform instructor
+    // switch before offering the add-on at all.
+    if (!(await isCourseAiEnabled(courseId))) return [];
+
     if (await hasAiEntitlement(session.user.id, courseId)) return [];
 
     return getAiPricingForCourse(courseId);
@@ -74,6 +88,12 @@ export async function purchaseAiEntitlement(input: {
 
   if (!(await isCourseAiQualifying(input.courseId))) {
     throw new Error("FORBIDDEN: Course does not qualify for AI (minimum 200 LE required)");
+  }
+
+  // Server-side kill switch: global enable, platform instructor toggle, and
+  // the course's own aiAssistantEnabled flag must all be on before money moves.
+  if (!(await isCourseAiEnabled(input.courseId))) {
+    throw new Error("FORBIDDEN: AI assistant is disabled for this course");
   }
 
   const { allowed } = await checkRateLimit(
@@ -121,12 +141,21 @@ export async function purchaseAiEntitlement(input: {
 
   // Free entitlement (price = 0)
   if (price === 0) {
-    const entitlement = await db.courseAiEntitlement.create({
-      data: {
-        userId,
-        courseId: input.courseId,
-      },
-    });
+    let entitlement;
+    try {
+      entitlement = await db.courseAiEntitlement.create({
+        data: {
+          userId,
+          courseId: input.courseId,
+        },
+      });
+    } catch (error) {
+      // Lost the unique (userId, courseId) race — the other request won.
+      if (isUniqueConstraintError(error)) {
+        throw new Error("CONFLICT: AI entitlement already active for this course");
+      }
+      throw error;
+    }
 
     await createAuditLog({
       actorUserId: userId,
@@ -150,53 +179,50 @@ export async function purchaseAiEntitlement(input: {
     return entitlement;
   }
 
-  // Paid entitlement — wallet debit
+  // Paid entitlement — wallet debit. The balance read/update and the
+  // entitlement insert share one transaction and the wallet is locked via
+  // createWalletEntryTx, so concurrent purchases cannot double-spend the same
+  // balance. A duplicate entitlement insert rolls the debit back (P2002).
   const wallet = await db.wallet.findUnique({ where: { userId } });
   if (!wallet) throw new Error("NOT_FOUND: Wallet not found");
 
-  const result = await db.$transaction(async (tx) => {
-    const currentWallet = await tx.wallet.findUnique({
-      where: { id: wallet.id },
-    });
-    if (!currentWallet) throw new Error("NOT_FOUND: Wallet not found");
-
-    const currentBalance = Number(currentWallet.balance);
-    if (currentBalance < price) {
-      throw new Error("INSUFFICIENT_BALANCE: Insufficient wallet balance");
-    }
-
-    const newBalance = currentBalance - price;
-
-    const ledgerEntry = await tx.walletLedgerEntry.create({
-      data: {
+  let result: { entitlement: { id: string }; ledgerEntry: { id: string } };
+  try {
+    result = await db.$transaction(async (tx) => {
+      const ledgerEntry = await createWalletEntryTx(tx, {
         walletId: wallet.id,
         amount: -price,
-        balanceAfter: newBalance,
         type: "AI_ENTITLEMENT",
         referenceType: "Course",
         referenceId: input.courseId,
         description: `AI Assistant: ${rule.label} for "${course.title}"`,
         createdByUserId: userId,
         reason: `AI entitlement purchase: ${rule.label}`,
-      },
-    });
+      });
 
-    await tx.wallet.update({
-      where: { id: wallet.id },
-      data: { balance: newBalance },
-    });
+      const entitlement = await tx.courseAiEntitlement.create({
+        data: {
+          userId,
+          courseId: input.courseId,
+          pricePaid: price,
+          ledgerEntryId: ledgerEntry.id,
+        },
+      });
 
-    const entitlement = await tx.courseAiEntitlement.create({
-      data: {
-        userId,
-        courseId: input.courseId,
-        pricePaid: price,
-        ledgerEntryId: ledgerEntry.id,
-      },
+      return { entitlement, ledgerEntry };
     });
-
-    return { entitlement, ledgerEntry };
-  });
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      throw new Error("CONFLICT: AI entitlement already active for this course");
+    }
+    if (
+      error instanceof Error &&
+      /insufficient wallet balance/i.test(error.message)
+    ) {
+      throw new Error("INSUFFICIENT_BALANCE: Insufficient wallet balance");
+    }
+    throw error;
+  }
 
   await createAuditLog({
     actorUserId: userId,

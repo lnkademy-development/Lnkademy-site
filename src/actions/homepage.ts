@@ -3,7 +3,8 @@
 import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
-import { computeEnrollmentProgress } from "@/actions/enrollment";
+import { requireSessionActor } from "@/lib/session";
+import { computeEnrollmentProgressForUser } from "@/lib/services/enrollment-progress";
 import { getRecommendedCourses } from "@/lib/services/recommendation";
 import {
   getInstructorBadgePointsMap,
@@ -604,6 +605,9 @@ export interface StudentRecommendations {
 }
 
 export async function getStudentRecommendations(userId: string): Promise<StudentRecommendations> {
+  // Reject arbitrary user ids; private progress must be scoped to the session.
+  userId = await requireSessionActor(userId);
+
   let continueLearning: ContinueLearningCourse[] = [];
   let personalizedRecs: RecommendedCourseData[] = [];
 
@@ -639,7 +643,7 @@ export async function getStudentRecommendations(userId: string): Promise<Student
       take: 5,
     });
 
-    const progressMap = await computeEnrollmentProgress(
+    const progressMap = await computeEnrollmentProgressForUser(
       userId,
       enrollments.map((e) => e.courseId),
     );
@@ -673,12 +677,12 @@ export interface LayoutConfig {
 }
 
 async function requireAdminSession() {
-  const { can, getUserWithRoles } = await import("@/lib/authorization");
+  const { can, getUserWithRoles, isSuperAdmin } = await import("@/lib/authorization");
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
   const user = await getUserWithRoles(session.user.id);
   if (!user) throw new Error("UNAUTHORIZED: User not found");
-  if (!can(user, "admin.users.manage")) throw new Error("FORBIDDEN: Admin role required");
+  if (!isSuperAdmin(user) && !can(user, "admin.users.manage")) throw new Error("FORBIDDEN: Admin role required");
   return { userId: session.user.id, user };
 }
 

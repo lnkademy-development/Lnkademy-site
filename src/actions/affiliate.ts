@@ -3,7 +3,7 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
-import { can, getUserWithRoles, hasRole } from "@/lib/authorization";
+import { can, getUserWithRoles, hasRole, isSuperAdmin } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { getWithdrawableBalance } from "@/lib/services/wallet";
@@ -46,12 +46,23 @@ async function requireAffiliateSession() {
   return { userId: session.user.id, user };
 }
 
-async function requireAdminSession() {
+async function requireAffiliateReviewSession() {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
   const user = await getUserWithRoles(session.user.id);
   if (!user) throw new Error("UNAUTHORIZED: User not found");
-  if (!can(user, "affiliate.application.review")) {
+  if (!isSuperAdmin(user) && !can(user, "affiliate.application.review")) {
+    throw new Error("FORBIDDEN: Admin role required");
+  }
+  return { userId: session.user.id, user };
+}
+
+async function requireAffiliateProgramSession() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!isSuperAdmin(user) && !can(user, "affiliate.program.manage")) {
     throw new Error("FORBIDDEN: Admin role required");
   }
   return { userId: session.user.id, user };
@@ -122,7 +133,7 @@ export async function getMyAffiliateApplication() {
 // ─── Admin: Get All Affiliate Applications ─────────────
 
 export async function getAffiliateApplications() {
-  await requireAdminSession();
+  await requireAffiliateReviewSession();
 
   return db.roleApplication.findMany({
     where: { targetRole: "AFFILIATE" },
@@ -137,7 +148,7 @@ export async function getAffiliateApplications() {
 // ─── Admin: Review Application ─────────────────────────
 
 export async function reviewAffiliateApplication(input: ReviewAffiliateApplicationInput) {
-  const { userId: adminUserId } = await requireAdminSession();
+  const { userId: adminUserId } = await requireAffiliateReviewSession();
   const parsed = reviewAffiliateApplicationSchema.parse(input);
 
   const application = await db.roleApplication.findUnique({
@@ -147,6 +158,9 @@ export async function reviewAffiliateApplication(input: ReviewAffiliateApplicati
   if (!application) throw new Error("NOT_FOUND: Application not found");
   if (application.status !== "APPLIED") {
     throw new Error(`CONFLICT: Application is ${application.status} — only APPLIED can be reviewed`);
+  }
+  if (application.userId === adminUserId) {
+    throw new Error("FORBIDDEN: Cannot review your own application");
   }
 
   const updated = await db.roleApplication.update({
@@ -272,7 +286,7 @@ export async function getMyAffiliateDashboard() {
 // ─── Admin: Program Configuration ──────────────────────
 
 export async function getAffiliateProgramConfig() {
-  await requireAdminSession();
+  await requireAffiliateProgramSession();
 
   return {
     enabled: await getAffiliateProgramEnabled(),
@@ -282,7 +296,7 @@ export async function getAffiliateProgramConfig() {
 }
 
 export async function updateAffiliateProgramConfig(input: UpdateAffiliateProgramInput) {
-  const { userId: adminUserId } = await requireAdminSession();
+  const { userId: adminUserId } = await requireAffiliateProgramSession();
   const parsed = updateAffiliateProgramSchema.parse(input);
 
   await setSetting(

@@ -14,6 +14,7 @@ export type WalletLedgerTypeName =
   | "PAYOUT"
   | "SPONSORED_PLACEMENT"
   | "PROMO_DISCOUNT"
+  | "ADVERTISING"
   | "AFFILIATE_COMMISSION"
   | "PLATFORM_COMMISSION"
   | "HUB_SERVICE"
@@ -31,6 +32,7 @@ export const WALLET_LEDGER_TYPES: WalletLedgerTypeName[] = [
   "PAYOUT",
   "SPONSORED_PLACEMENT",
   "PROMO_DISCOUNT",
+  "ADVERTISING",
   "AFFILIATE_COMMISSION",
   "PLATFORM_COMMISSION",
   "HUB_SERVICE",
@@ -61,9 +63,10 @@ export interface WalletOperationParams {
 }
 
 export async function createWalletEntryTx(tx: Prisma.TransactionClient, params: WalletOperationParams) {
-  const wallet = await tx.wallet.findUnique({
-    where: { id: params.walletId },
-  });
+  const wallets = await tx.$queryRaw<{ id: string; balance: string }[]>`
+    SELECT id, balance FROM "Wallet" WHERE id = ${params.walletId} FOR UPDATE
+  `;
+  const wallet = wallets[0];
 
   if (!wallet) {
     throw new Error("Wallet not found");
@@ -179,6 +182,55 @@ export async function getWithdrawableBalance(walletId: string): Promise<number> 
  */
 export async function assertSufficientWithdrawableBalance(walletId: string, amount: number): Promise<number> {
   const withdrawable = await getWithdrawableBalance(walletId);
+  if (amount > withdrawable) {
+    throw new Error(
+      `INSUFFICIENT_BALANCE: Only ${withdrawable} EGP is withdrawable (self-deposited or earned funds). Admin-credited funds cannot be withdrawn.`
+    );
+  }
+  return withdrawable;
+}
+
+/**
+ * Transaction-aware variant of assertSufficientWithdrawableBalance.
+ *
+ * Locks the wallet row with SELECT ... FOR UPDATE, then recomputes the
+ * withdrawable cap entirely through `tx`. It must run inside the same
+ * transaction that debits the payout so concurrent approvals of different
+ * requests for the same wallet serialize: the second approval observes the
+ * first payout's committed debit and cannot exceed the remaining pool.
+ */
+export async function assertSufficientWithdrawableBalanceTx(
+  tx: Prisma.TransactionClient,
+  walletId: string,
+  amount: number
+): Promise<number> {
+  // Lock first: the ledger reads below must not use a pre-lock snapshot.
+  const wallets = await tx.$queryRaw<{ id: string; balance: string }[]>`
+    SELECT id, balance FROM "Wallet" WHERE id = ${walletId} FOR UPDATE
+  `;
+  const wallet = wallets[0];
+
+  if (!wallet) {
+    throw new Error("Wallet not found");
+  }
+
+  // Keep these sequential. They must run on the transaction client so they
+  // observe the transaction's own view and participate in the same lock scope.
+  const eligible = await tx.walletLedgerEntry.groupBy({
+    by: ["walletId"],
+    where: { walletId, type: { in: WITHDRAWABLE_LEDGER_TYPES } },
+    _sum: { amount: true },
+  });
+  const payouts = await tx.walletLedgerEntry.groupBy({
+    by: ["walletId"],
+    where: { walletId, type: "PAYOUT" },
+    _sum: { amount: true },
+  });
+
+  const pool =
+    Number(eligible[0]?._sum.amount ?? 0) + Number(payouts[0]?._sum.amount ?? 0);
+  const withdrawable = Math.max(0, Math.min(Number(wallet.balance), pool));
+
   if (amount > withdrawable) {
     throw new Error(
       `INSUFFICIENT_BALANCE: Only ${withdrawable} EGP is withdrawable (self-deposited or earned funds). Admin-credited funds cannot be withdrawn.`

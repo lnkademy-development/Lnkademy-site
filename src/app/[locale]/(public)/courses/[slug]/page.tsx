@@ -31,6 +31,7 @@ import { getCourseDiplomas } from "@/actions/diploma";
 import { formatPrice } from "@/lib/format";
 import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
+import { serializeJsonLd } from "@/lib/sanitize/json-ld";
 import { EnrollButtonClient } from "@/components/courses/enroll-button-client";
 import { AiAddOnSection } from "@/components/courses/ai-addon-section";
 import { CourseReviewForm } from "@/components/courses/course-review-form";
@@ -227,7 +228,7 @@ export default async function CourseDetailPage(props: CourseDetailPageProps) {
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
+          __html: serializeJsonLd({
             "@context": "https://schema.org",
             "@type": "Course",
             name: course.title,

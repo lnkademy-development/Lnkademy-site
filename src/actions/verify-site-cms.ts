@@ -1,6 +1,7 @@
 "use server";
 
 import { db } from "@/lib/db";
+import { requireDevActionAccess } from "@/lib/dev-access";
 import {
   subscribeNewsletter,
   unsubscribeNewsletter,
@@ -22,6 +23,7 @@ function fail(name: string, detail: string): Result {
 }
 
 export async function runSiteCmsTests(): Promise<Result[]> {
+  await requireDevActionAccess("runSiteCmsTests");
   const results: Result[] = [];
   const email = `verify-${Date.now()}@lnkademy.test`;
   const tokenSuffix = Date.now().toString(36);

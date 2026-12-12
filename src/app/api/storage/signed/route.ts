@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { promises as fs } from "fs";
 import path from "path";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getUserWithRoles, can } from "@/lib/authorization";
 import { db } from "@/lib/db";
-import { validateSignedUrl } from "@/lib/storage";
+import { storage, validateSignedUrl } from "@/lib/storage";
+import { isSafeDbId } from "@/lib/certificates/security";
 
 const MIME_BY_EXT: Record<string, string> = {
   ".jpg": "image/jpeg",
@@ -63,15 +63,125 @@ function extractCourseId(key: string): string | null {
   return match?.[1] ?? null;
 }
 
+/** Does a stored file URL point at exactly this storage key? */
+function urlReferencesKey(url: string | null | undefined, key: string): boolean {
+  if (!url) return false;
+  if (url === key) return true;
+  try {
+    const parsed = new URL(url, "https://placeholder.invalid");
+    return parsed.searchParams.get("key") === key;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A course file is publicly readable only when it is the exact asset attached
+ * to a preview lesson of a PUBLISHED course. "The course has some preview
+ * lesson" is NOT sufficient: that previously exposed every file of the course
+ * (including paid attachments) to anonymous callers.
+ */
+async function isPreviewLessonAsset(
+  courseId: string,
+  key: string,
+): Promise<boolean> {
+  const course = await db.course.findUnique({
+    where: { id: courseId },
+    select: { status: true, deletedAt: true },
+  });
+  if (!course || course.deletedAt || course.status !== "PUBLISHED") return false;
+
+  const previewLessons = await db.lesson.findMany({
+    where: { isPreview: true, module: { courseId } },
+    select: {
+      videoUrl: true,
+      attachments: { select: { fileUrl: true } },
+    },
+  });
+
+  return previewLessons.some(
+    (lesson) =>
+      urlReferencesKey(lesson.videoUrl, key) ||
+      lesson.attachments.some((attachment) =>
+        urlReferencesKey(attachment.fileUrl, key),
+      ),
+  );
+}
+
+type StorageUser = Awaited<ReturnType<typeof getUserWithRoles>>;
+
+/**
+ * Stored certificate PDF keys are deterministic. Allow the certificate owner
+ * and administrators only; there is no business rule granting instructors
+ * access to another student's private certificate file.
+ */
+export async function authorizeCertificatePdfKey(
+  key: string,
+  userId: string,
+  user: StorageUser,
+): Promise<boolean | null> {
+  const patterns: { prefix: string; regex: RegExp; find: (id: string) => Promise<{ userId: string } | null> }[] = [
+    {
+      prefix: "certificates/course/",
+      regex: /^certificates\/course\/([^/]+)\.pdf$/,
+      find: (id) =>
+        db.certificate.findUnique({
+          where: { id },
+          select: { userId: true },
+        }),
+    },
+    {
+      prefix: "certificates/diploma/",
+      regex: /^certificates\/diploma\/([^/]+)\.pdf$/,
+      find: (id) =>
+        db.diplomaCertificate.findUnique({
+          where: { id },
+          select: { userId: true },
+        }),
+    },
+    {
+      prefix: "certificates/hub/",
+      regex: /^certificates\/hub\/([^/]+)\.pdf$/,
+      find: (id) =>
+        db.hubCertificate.findUnique({
+          where: { id },
+          select: { userId: true },
+        }),
+    },
+    {
+      prefix: "certificates/volunteer/",
+      regex: /^certificates\/volunteer\/([^/]+)\.pdf$/,
+      find: (id) =>
+        db.volunteerCertificate.findUnique({
+          where: { id },
+          select: { userId: true },
+        }),
+    },
+  ];
+
+  const match = patterns.find((pattern) => pattern.regex.test(key));
+  if (!match) return null;
+
+  if (!userId || !user) return false;
+  if (can(user, "admin.settings.edit")) return true;
+
+  const id = match.regex.exec(key)?.[1];
+  if (!id || !isSafeDbId(id)) return false;
+  const certificate = await match.find(id);
+  return certificate?.userId === userId;
+}
+
 /**
  * Check if the authenticated user is authorized to access the given storage key.
- * Unauthenticated users may access course-files for courses that have preview
- * lessons (marketing preview content).
+ *
+ * Course files require an authenticated session AND ownership/enrollment.
+ * The only anonymous exception is an exact asset of a preview lesson on a
+ * published course (explicit marketing content), never the whole course.
  */
 async function authorizeKey(
   key: string,
   userId: string,
-  user: Awaited<ReturnType<typeof getUserWithRoles>>
+  user: StorageUser
 ): Promise<boolean> {
   const isAdmin = user ? can(user, "admin.settings.edit") : false;
 
@@ -80,7 +190,6 @@ async function authorizeKey(
   if (courseId) {
     if (isAdmin) return true;
 
-    // Authenticated: check enrollment or ownership
     if (userId) {
       const course = await db.course.findUnique({
         where: { id: courseId },
@@ -90,19 +199,26 @@ async function authorizeKey(
 
       const enrollment = await db.enrollment.findUnique({
         where: { userId_courseId: { userId, courseId } },
-        select: { id: true },
+        select: { status: true },
       });
-      if (enrollment) return true;
+      if (
+        enrollment &&
+        (enrollment.status === "ACTIVE" || enrollment.status === "COMPLETED")
+      ) {
+        return true;
+      }
     }
 
-    // Unauthenticated or not enrolled: allow if course has preview lessons
-    // (preview content is public marketing material)
-    const hasPreview = await db.lesson.findFirst({
-      where: { isPreview: true, module: { courseId } },
-      select: { id: true },
-    });
-    return !!hasPreview;
+    // Anonymous/preview: only the exact files referenced by a preview lesson.
+    return isPreviewLessonAsset(courseId, key);
   }
+
+  const certificateOwnerAllowed = await authorizeCertificatePdfKey(
+    key,
+    userId,
+    user,
+  );
+  if (certificateOwnerAllowed !== null) return certificateOwnerAllowed;
 
   // Certificate logos — any authenticated user may view (used for previews)
   if (key.startsWith("certificates/logos/")) {
@@ -170,7 +286,8 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const file = await fs.readFile(resolved);
+    const file = await storage.getObject?.(key);
+    if (!file) return new NextResponse("Not found", { status: 404 });
     const disposition = INLINE_EXTS.has(ext)
       ? "inline"
       : `attachment; filename="${encodeURIComponent(path.basename(key))}"`;

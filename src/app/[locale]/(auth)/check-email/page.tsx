@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Mail, Loader2, CheckCircle2, ArrowLeft } from "lucide-react";
-import { resendVerificationEmail } from "@/actions/auth";
+import { authClient } from "@/lib/auth-client";
 import { useTranslations, useLocale } from "next-intl";
 import { useSearchParams } from "next/navigation";
 
@@ -19,7 +19,15 @@ export default function CheckEmailPage() {
     setLoading(true);
     setError("");
     try {
-      await resendVerificationEmail();
+      if (!email) throw new Error("Missing email");
+      // A fresh signup has no Better Auth session, so use the public,
+      // anti-enumeration/rate-limited endpoint instead of the session-gated
+      // Server Action. This preserves the verification resend flow.
+      const result = await authClient.sendVerificationEmail({
+        email,
+        callbackURL: "/dashboard",
+      });
+      if (result.error) throw new Error(result.error.message ?? "Resend failed");
       setSent(true);
     } catch {
       setError(t("resendError"));

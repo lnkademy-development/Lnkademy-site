@@ -46,9 +46,16 @@ export async function submitProject(input: {
   // For lesson-scoped submissions, check duplicate per user+lesson
   // For course-level submissions, check duplicate per user+course (existing behavior)
   if (parsed.lessonId) {
-    const lesson = await db.lesson.findUnique({ where: { id: parsed.lessonId }, select: { type: true, moduleId: true } });
+    const lesson = await db.lesson.findUnique({
+      where: { id: parsed.lessonId },
+      select: { type: true, module: { select: { courseId: true } } },
+    });
     if (!lesson || (lesson.type !== "PEER_REVIEW" && lesson.type !== "ASSIGNMENT")) {
       throw new Error("NOT_FOUND: Lesson not found or does not accept submissions");
+    }
+    // A lesson from another course must never satisfy this course's completion.
+    if (lesson.module.courseId !== parsed.courseId) {
+      throw new Error("FORBIDDEN: Lesson does not belong to this course");
     }
     const existingSubmission = await db.projectSubmission.findFirst({
       where: { userId, lessonId: parsed.lessonId },

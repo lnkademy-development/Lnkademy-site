@@ -3,8 +3,14 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
-import { can, getUserWithRoles } from "@/lib/authorization";
-import { createWalletEntry, assertSufficientWithdrawableBalance, resolvePayoutSource } from "@/lib/services/wallet";
+import { can, getUserWithRoles, isSuperAdmin } from "@/lib/authorization";
+import {
+  assertSufficientWithdrawableBalance,
+  assertSufficientWithdrawableBalanceTx,
+  createWalletEntryTx,
+  resolvePayoutSource,
+} from "@/lib/services/wallet";
+import { Prisma } from "@prisma/client";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { getNumberSetting } from "@/lib/services/settings";
@@ -27,7 +33,9 @@ async function requireAdminSession() {
   if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
   const user = await getUserWithRoles(session.user.id);
   if (!user) throw new Error("UNAUTHORIZED: User not found");
-  if (!can(user, "payout.approve")) throw new Error("FORBIDDEN: Admin role required");
+  if (!isSuperAdmin(user) && !can(user, "payout.approve")) {
+    throw new Error("FORBIDDEN: Admin role required");
+  }
   return { userId: session.user.id, user };
 }
 
@@ -112,33 +120,43 @@ export async function approvePayoutRequest(input: PayoutReviewInput) {
   if (payoutRequest.status !== "PENDING_APPROVAL") {
     throw new Error(`CONFLICT: Cannot approve ${payoutRequest.status} request`);
   }
+  if (payoutRequest.userId === adminUserId) {
+    throw new Error("FORBIDDEN: Cannot approve your own payout request");
+  }
 
-  // Re-validate the withdrawable cap at approval time. The request was checked
-  // when created, but the pool can shrink before approval (spending, an earlier
-  // payout), and the wallet debits the pooled balance — so an admin must never
-  // approve a payout that would cash out admin-granted funds.
-  await assertSufficientWithdrawableBalance(payoutRequest.walletId, Number(payoutRequest.amount));
+  // Claim the request first, then re-check the withdrawable cap and debit in the
+  // same transaction. The claim serializes same-request approvals; the wallet
+  // row lock in assertSufficientWithdrawableBalanceTx serializes different
+  // payouts against the same wallet so they cannot collectively exceed the cap.
+  const debitEntry = await db.$transaction(
+    async (tx) => {
+      const claimed = await tx.payoutRequest.updateMany({
+        where: { id: payoutRequest.id, status: "PENDING_APPROVAL" },
+        data: { status: "APPROVED", reviewedByUserId: adminUserId, reviewedAt: new Date() },
+      });
+      if (claimed.count === 0) {
+        throw new Error("CONFLICT: Payout request was already reviewed by another admin");
+      }
 
-  // Debit wallet
-  const debitEntry = await createWalletEntry({
-    walletId: payoutRequest.walletId,
-    amount: -Number(payoutRequest.amount),
-    type: "PAYOUT",
-    description: `Payout processed for request`,
-    referenceType: "PayoutRequest",
-    referenceId: payoutRequest.id,
-    createdByUserId: adminUserId,
-    reason: `Payout approved by admin`,
-  });
+      await assertSufficientWithdrawableBalanceTx(
+        tx,
+        payoutRequest.walletId,
+        Number(payoutRequest.amount)
+      );
 
-  await db.payoutRequest.update({
-    where: { id: parsed.payoutRequestId },
-    data: {
-      status: "APPROVED",
-      reviewedByUserId: adminUserId,
-      reviewedAt: new Date(),
+      return createWalletEntryTx(tx, {
+        walletId: payoutRequest.walletId,
+        amount: -Number(payoutRequest.amount),
+        type: "PAYOUT",
+        description: `Payout processed for request`,
+        referenceType: "PayoutRequest",
+        referenceId: payoutRequest.id,
+        createdByUserId: adminUserId,
+        reason: `Payout approved by admin`,
+      });
     },
-  });
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
+  );
 
   await createAuditLog({
     actorUserId: adminUserId,
@@ -178,15 +196,13 @@ export async function rejectPayoutRequest(input: PayoutReviewInput) {
     throw new Error(`CONFLICT: Cannot reject ${payoutRequest.status} request`);
   }
 
-  await db.payoutRequest.update({
-    where: { id: parsed.payoutRequestId },
-    data: {
-      status: "REJECTED",
-      reviewedByUserId: adminUserId,
-      rejectionReason: parsed.reason,
-      reviewedAt: new Date(),
-    },
+  const updated = await db.payoutRequest.updateMany({
+    where: { id: payoutRequest.id, status: "PENDING_APPROVAL" },
+    data: { status: "REJECTED", reviewedByUserId: adminUserId, reviewedAt: new Date() },
   });
+  if (updated.count === 0) {
+    throw new Error("CONFLICT: Payout request was already reviewed by another admin");
+  }
 
   await createAuditLog({
     actorUserId: adminUserId,

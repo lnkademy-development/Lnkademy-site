@@ -13,11 +13,13 @@ import { createHmac, createHash, randomUUID } from "node:crypto";
  *  - Signed playback URLs are generated on the server, carry a short TTL, and
  *    are only ever handed to an authorized (enrolled/owner) client.
  *
- * Playback signing follows bunny.net token authentication (advanced,
- * HMAC-SHA256, `HS256-` base64url format as documented in
- * BunnyWay/BunnyCDN.TokenAuthentication and docs.bunny.net Advanced Token
- * Authentication). The signature never touches the browser; the player
- * receives the final signed URL string.
+ * Playback signing uses Bunny Stream's documented **Embed view token
+ * authentication**: `token = HEX(SHA256(tokenKey + videoId + expires))`, with
+ * `expires` in Unix seconds, appended to the player embed URL. This is a
+ * SHA-256 digest (not an HMAC scheme). CDN pull-zone URLs use Bunny's separate
+ * advanced token authentication (`HS256-...` HMAC-SHA256); see
+ * `signBunnyPlaybackUrl`. The signing key never touches the browser; the
+ * player receives only the final signed URL string.
  *
  * Live Bunny calls are NOT executed from this sandbox (the direct-upload host
  * `upload.bunnycdn.com` does not resolve here and the API key is being
@@ -243,9 +245,43 @@ export function bunnyVideoPath(videoId: string, suffix = ""): string {
 }
 
 /**
- * Build the Bunny Stream player embed URL for a video.
- * No signing happens here: the library id is not a secret, and whether playback
- * itself requires a token is governed by the library's own token-auth setting.
+ * Sign a Bunny Stream **player embed** URL using the library's Embed view token
+ * authentication.
+ *
+ * Bunny's documented algorithm is a hex SHA-256 over `tokenKey + videoId +
+ * expires` (Unix seconds), not an HMAC. The URL is only produced server-side
+ * for a caller that has already been authorized (enrolled student, course
+ * owner, or admin); signing an arbitrary client-supplied video id would make
+ * token auth meaningless.
+ */
+export function signBunnyEmbedUrl(
+  videoId: string,
+  expiresInSec = 3600,
+): string {
+  const libraryId = process.env.BUNNY_STREAM_LIBRARY_ID?.trim();
+  const tokenKey = process.env.BUNNY_STREAM_TOKEN_AUTH_KEY?.trim();
+  const missing = [
+    !libraryId && "BUNNY_STREAM_LIBRARY_ID",
+    !tokenKey && "BUNNY_STREAM_TOKEN_AUTH_KEY",
+  ].filter(Boolean);
+  if (missing.length > 0 || !libraryId || !tokenKey) {
+    throw new BunnyConfigError(
+      `Bunny Stream is not configured; missing environment variable(s): ${missing.join(", ")}`,
+    );
+  }
+
+  const expires = Math.floor(Date.now() / 1000) + expiresInSec;
+  const token = createHash("sha256")
+    .update(`${tokenKey}${videoId}${expires}`)
+    .digest("hex");
+  const query = new URLSearchParams({ token, expires: String(expires) });
+  return `https://player.mediadelivery.net/embed/${libraryId}/${videoId}?${query}`;
+}
+
+/**
+ * Build the Bunny Stream player embed URL for a video without signing.
+ * Only use for libraries whose embed token authentication is intentionally
+ * disabled; private libraries must use {@link signBunnyEmbedUrl}.
  */
 export function bunnyVideoEmbedUrl(videoId: string): string {
   const env = getEnv(["BUNNY_STREAM_LIBRARY_ID"], []);

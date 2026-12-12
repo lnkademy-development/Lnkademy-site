@@ -1,9 +1,9 @@
 // Diploma post-browser verification + certificate auto-issue test.
 // Runs AFTER diploma-e2e.mjs. Verifies DB invariants of the atomic purchases,
-// then drives the REAL course-certificate action to COMPLETED status for the
+// then drives the REAL course-certificate service to COMPLETED status for the
 // lesson-bearing component (java-course), simulates the remaining component
 // completion (zero-lesson courses have no completion path), and calls the same
-// tryIssueDiplomaCertificate function the app's hook fires, then asserts the
+// issueDiplomaCertificate service the app's hook fires, then asserts the
 // diploma certificate + PDF + notification + audit trail exist.
 
 import { readFileSync } from "node:fs";
@@ -13,8 +13,8 @@ const env = Object.fromEntries(
 );
 for (const k of Object.keys(env)) if (process.env[k] === undefined) process.env[k] = env[k];
 const { db } = await import("@/lib/db");
-const { issueCertificate } = await import("@/actions/certificate");
-const { tryIssueDiplomaCertificate } = await import("@/actions/diploma-certificates");
+const { issueCourseCertificate } = await import("@/lib/certificates/issue-course-certificate");
+const { issueDiplomaCertificate } = await import("@/lib/certificates/issue-diploma-certificate");
 
 const STUDENT_EMAIL = "student@lnkademy.com";
 const JAVA_SLUG = "java-course";
@@ -99,8 +99,8 @@ await db.lessonProgress.createMany({
     lastPingAt: new Date(),
   })),
 });
-const javaCert = await issueCertificate({ userId: student.id, courseId: java.id });
-assert(javaCert.issued === true, "real issueCertificate action issued java course certificate");
+const javaCert = await issueCourseCertificate({ userId: student.id, courseId: java.id });
+assert(javaCert.issued === true, "real issueCourseCertificate service issued java course certificate");
 
 const javaEnrAfter = await db.enrollment.findUnique({
   where: { userId_courseId: { userId: student.id, courseId: java.id } },
@@ -119,8 +119,8 @@ await db.enrollment.update({
 });
 
 // 8c. Same call the app's hook makes after the last component completes.
-const issued = await tryIssueDiplomaCertificate(student.id, diplomaA.id);
-assert(issued.issued === true, "tryIssueDiplomaCertificate issued for diploma A");
+const issued = await issueDiplomaCertificate(student.id, diplomaA.id);
+assert(issued.issued === true, "issueDiplomaCertificate issued for diploma A");
 
 const certA = await db.diplomaCertificate.findUnique({
   where: { userId_diplomaId: { userId: student.id, diplomaId: diplomaA.id } },
@@ -145,7 +145,7 @@ const certAudit = await db.auditLog.findFirst({
 assert(certAudit && certAudit.details.verificationCode === certA.verificationCode, "certificate.diploma.issued audit logged");
 
 // 8d. idempotence: calling again returns the existing certificate.
-const again = await tryIssueDiplomaCertificate(student.id, diplomaA.id);
+const again = await issueDiplomaCertificate(student.id, diplomaA.id);
 assert(again.issued === false && again.certificateId === certA.id, "repeat call is idempotent");
 
 // 8e. diploma B still has uncompleted components → no certificate yet.

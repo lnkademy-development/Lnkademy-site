@@ -3,7 +3,6 @@
 import { useState } from "react";
 import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
-import { completeSignUp } from "@/actions/auth";
 import { useTranslations } from "next-intl";
 
 export default function SignUpPage() {
@@ -48,11 +47,9 @@ export default function SignUpPage() {
       if (result.error) {
         setError(result.error.message ?? t('errorGeneric'));
       } else {
-        let needsVerification = true;
-        if (result.data?.user?.id) {
-          const signupResult = await completeSignUp(result.data.user.id);
-          needsVerification = signupResult.needsVerification;
-        }
+        // Provisioning now happens server-side in Better Auth's user.create hook,
+        // and emailVerified reflects the app's signup_verification_enabled setting.
+        const needsVerification = result.data?.user?.emailVerified !== true;
         if (needsVerification) {
           window.location.assign(`/check-email?email=${encodeURIComponent(email)}`);
         } else {

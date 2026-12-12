@@ -1,0 +1,4 @@
+{
+  "description": "Known high/critical npm advisories in production dependencies that are accepted by the CI security gate. CI fails when a high/critical advisory appears that is not listed here. This list is currently empty: every previously accepted production advisory has been remediated by upgrading the owning dependency or pinning a patched transitive version. Do not add entries without a documented, independent exploitability assessment.",
+  "knownAdvisories": []
+}

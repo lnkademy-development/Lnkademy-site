@@ -3,9 +3,9 @@ import { Award, CheckCircle, ExternalLink, Heart, GraduationCap } from "lucide-r
 import { getCertificateByCode } from "@/actions/certificate";
 import { getHubCertificateByCode } from "@/actions/hub-certificates";
 import { getDiplomaCertificateByCode } from "@/actions/diploma-certificates";
+import { getVolunteerCertificateByCode } from "@/actions/volunteer-certificates";
 import { PdfDownloadButton } from "@/components/certificates/pdf-download-button";
 import { resolveCertificateTemplate } from "@/lib/certificates/templates";
-import { db } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
 
 interface VerifyPageProps {
@@ -17,16 +17,7 @@ export default async function VerifyCertificatePage(props: VerifyPageProps) {
   const t = await getTranslations('certificates');
 
   const course = await getCertificateByCode(code);
-  const volunteer = !course
-    ? await db.volunteerCertificate.findUnique({
-        where: { verificationCode: code.toUpperCase() },
-        include: {
-          user: { select: { name: true } },
-          committee: { select: { name: true } },
-          issuedBy: { select: { name: true } },
-        },
-      })
-    : null;
+  const volunteer = !course ? await getVolunteerCertificateByCode(code) : null;
   const hub = !course && !volunteer ? await getHubCertificateByCode(code) : null;
   const diploma = !course && !volunteer && !hub ? await getDiplomaCertificateByCode(code) : null;
 
@@ -83,7 +74,7 @@ async function CourseView({
   t: Awaited<ReturnType<typeof getTranslations<"certificates">>>;
 }) {
   const formattedDate = formatDate(certificate.issuedAt);
-  const template = await resolveCertificateTemplate("COURSE", certificate.certificateTemplateId);
+  const template = await resolveCertificateTemplate("COURSE");
 
   return (
     <div className="min-h-screen bg-surface-alt flex items-center justify-center p-4">
@@ -189,7 +180,7 @@ async function DiplomaView({
   t: Awaited<ReturnType<typeof getTranslations<"certificates">>>;
 }) {
   const formattedDate = formatDate(certificate.issuedAt);
-  const template = await resolveCertificateTemplate("DIPLOMA", certificate.certificateTemplateId);
+  const template = await resolveCertificateTemplate("DIPLOMA");
 
   return (
     <div className="min-h-screen bg-surface-alt flex items-center justify-center p-4">
@@ -281,7 +272,6 @@ async function VolunteerView({
   certificate: {
     verificationCode: string;
     issuedAt: Date;
-    certificateTemplateId: string | null;
     title: string;
     message: string | null;
     user: { name: string };
@@ -291,7 +281,7 @@ async function VolunteerView({
   t: Awaited<ReturnType<typeof getTranslations<"certificates">>>;
 }) {
   const formattedDate = formatDate(certificate.issuedAt);
-  const template = await resolveCertificateTemplate("VOLUNTEER", certificate.certificateTemplateId);
+  const template = await resolveCertificateTemplate("VOLUNTEER");
 
   return (
     <div className="min-h-screen bg-surface-alt flex items-center justify-center p-4">
@@ -380,15 +370,13 @@ async function HubView({
   certificate: {
     verificationCode: string;
     issuedAt: Date;
-    certificateTemplateId: string | null;
-    pdfUrl: string | null;
-    user: { name: string; username: string };
-    program: { title: string; slug: string; description: string; track: string };
+    user: { name: string };
+    program: { title: string; track: string };
   };
   t: Awaited<ReturnType<typeof getTranslations<"certificates">>>;
 }) {
   const formattedDate = formatDate(certificate.issuedAt);
-  const template = await resolveCertificateTemplate("HUB", certificate.certificateTemplateId);
+  const template = await resolveCertificateTemplate("HUB");
 
   return (
     <div className="min-h-screen bg-surface-alt flex items-center justify-center p-4">

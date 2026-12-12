@@ -1,6 +1,7 @@
 "use server";
 
 import { db } from "@/lib/db";
+import { requireDevActionAccess } from "@/lib/dev-access";
 import { createWalletEntry } from "@/lib/services/wallet";
 import { createAuditLog } from "@/lib/services/audit";
 import { getNumberSetting } from "@/lib/services/settings";
@@ -91,6 +92,7 @@ async function cleanState(): Promise<{
 }
 
 export async function runAllPhase5cTests(): Promise<TestResult[]> {
+  await requireDevActionAccess("runAllPhase5cTests");
   const results: TestResult[] = [];
   const state = await cleanState();
   const instructorEarningPercent = await getNumberSetting("instructor_earning_percent", 70);

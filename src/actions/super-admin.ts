@@ -8,12 +8,13 @@ import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { inviteAdminSchema } from "@/lib/validations/admin";
-import { DEMO_ACCOUNT_PASSWORDS } from "@/lib/demo-accounts";
+import { toDemoAccountSummary } from "@/lib/demo-accounts";
 import crypto from "crypto";
 import { hashPassword } from "@better-auth/utils/password";
 
 function generateTempPassword(): string {
-  return crypto.randomBytes(4).toString("hex").toUpperCase();
+  // 24 random bytes -> 32-character base64url string (~192 bits of entropy).
+  return crypto.randomBytes(24).toString("base64url");
 }
 
 async function requireSuperAdminSession() {
@@ -206,7 +207,9 @@ export async function inviteAdmin(input: { name: string; email: string; pages: s
       email: parsed.email,
       name: parsed.name,
       username,
-      emailVerified: true,
+      // Never pre-verify an invited administrator: the address must be
+      // proven through the standard verification email before sign-in.
+      emailVerified: false,
     },
   });
 
@@ -219,6 +222,24 @@ export async function inviteAdmin(input: { name: string; email: string; pages: s
       password: hashedPassword,
     },
   });
+
+  // The invited admin must verify their email before sign-in. The standard
+  // verification flow is used instead of marking the address verified.
+  try {
+    await auth.api.sendVerificationEmail({
+      body: {
+        email: parsed.email,
+        callbackURL: process.env.NEXT_PUBLIC_APP_URL
+          ? `${process.env.NEXT_PUBLIC_APP_URL}/dashboard`
+          : "/dashboard",
+      },
+    });
+  } catch (error) {
+    console.error(
+      "[super-admin] Failed to send admin invite verification email:",
+      error instanceof Error ? error.message : error
+    );
+  }
 
   await db.roleAssignment.create({
     data: {
@@ -243,7 +264,7 @@ export async function inviteAdmin(input: { name: string; email: string; pages: s
     userId: newUser.id,
     type: "role_granted",
     title: "Admin Role Granted",
-    body: `You have been granted the Admin role by a Super Admin. Sign in with your email and this temporary password: ${tempPassword}`,
+    body: "You have been granted the Admin role by a Super Admin. Verify your email address, then sign in with the temporary password shared with you by the inviting Super Admin.",
     link: "/dashboard/admin",
   });
 
@@ -319,14 +340,7 @@ export async function listDemoAccounts() {
     orderBy: { createdAt: "asc" },
   });
 
-  return users.map((u) => ({
-    id: u.id,
-    email: u.email,
-    name: u.name,
-    roles: u.roleAssignments.map((r) => r.role),
-    scopeTypes: u.roleAssignments.map((r) => r.scopeType),
-    password: DEMO_ACCOUNT_PASSWORDS[u.email] ?? null,
-  }));
+  return users.map(toDemoAccountSummary);
 }
 
 export async function demoteFromAdmin(roleAssignmentId: string) {

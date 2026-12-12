@@ -10,6 +10,7 @@ import { createNotification } from "@/lib/services/notification";
 import { isFeatureEnabled } from "@/lib/services/feature-flags";
 import { enqueueAdvertisingBlast } from "@/lib/queue";
 import { serializeSegment } from "@/lib/services/advertising-segments";
+import { createWalletEntryTx } from "@/lib/services/wallet";
 import {
   createAdvertisingPlanSchema,
   updateAdvertisingPlanSchema,
@@ -325,30 +326,44 @@ export async function approveAdvertisingPurchase(input: ReviewAdvertisingPurchas
   endDate.setDate(endDate.getDate() + purchase.plan.durationDays);
 
   await db.$transaction(async (tx) => {
-    const currentWallet = await tx.wallet.findUnique({ where: { id: walletId } });
-    if (!currentWallet) throw new Error("CONFLICT: Wallet disappeared");
-    const currentBalance = Number(currentWallet.balance);
-    const newBalance = currentBalance - price;
-    if (newBalance < 0) throw new Error("CONFLICT: Insufficient wallet balance");
-
-    const ledgerEntry = await tx.walletLedgerEntry.create({
+    // Claim the purchase first so concurrent approvals serialize on the
+    // purchase row. A second approval aborts before any wallet mutation.
+    const claimed = await tx.advertisingPurchase.updateMany({
+      where: { id: purchase.id, status: "PENDING_APPROVAL" },
       data: {
+        status: "APPROVED",
+        price,
+        startDate: now,
+        endDate,
+        reviewedByUserId: adminId,
+        reviewedAt: now,
+      },
+    });
+    if (claimed.count !== 1) {
+      throw new Error("CONFLICT: Purchase was already reviewed by another admin");
+    }
+
+    let ledgerEntry: Awaited<ReturnType<typeof createWalletEntryTx>>;
+    try {
+      ledgerEntry = await createWalletEntryTx(tx, {
         walletId,
         amount: -price,
-        balanceAfter: newBalance,
         type: "ADVERTISING",
         referenceType: "AdvertisingPurchase",
         referenceId: purchase.id,
         description: `Advertising "${purchase.plan.name}" for "${purchase.course.title}"`,
         createdByUserId: adminId,
         reason: "Advertising purchase approval",
-      },
-    });
-
-    await tx.wallet.update({
-      where: { id: walletId },
-      data: { balance: newBalance },
-    });
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message === "Insufficient wallet balance") {
+        throw new Error("CONFLICT: Insufficient wallet balance");
+      }
+      if (error instanceof Error && error.message === "Wallet not found") {
+        throw new Error("CONFLICT: Wallet disappeared");
+      }
+      throw error;
+    }
 
     if (purchase.plan.adType === "TOP_PLACEMENT" || purchase.plan.adType === "BOTH") {
       await tx.sponsoredPlacement.create({
@@ -361,18 +376,6 @@ export async function approveAdvertisingPurchase(input: ReviewAdvertisingPurchas
         },
       });
     }
-
-    await tx.advertisingPurchase.update({
-      where: { id: purchase.id },
-      data: {
-        status: "APPROVED",
-        price,
-        startDate: now,
-        endDate,
-        reviewedByUserId: adminId,
-        reviewedAt: now,
-      },
-    });
   });
 
   await createNotification({
@@ -437,15 +440,13 @@ export async function rejectAdvertisingPurchase(input: ReviewAdvertisingPurchase
   if (!purchase) throw new Error("NOT_FOUND: Purchase not found");
   if (purchase.status !== "PENDING_APPROVAL") throw new Error("CONFLICT: Purchase already reviewed");
 
-  await db.advertisingPurchase.update({
-    where: { id: purchase.id },
-    data: {
-      status: "REJECTED",
-      rejectionReason: parsed.reason ?? "Rejected by admin",
-      reviewedByUserId: adminId,
-      reviewedAt: new Date(),
-    },
+  const updated = await db.advertisingPurchase.updateMany({
+    where: { id: purchase.id, status: "PENDING_APPROVAL" },
+    data: { status: "REJECTED", reviewedByUserId: adminId, reviewedAt: new Date() },
   });
+  if (updated.count === 0) {
+    throw new Error("CONFLICT: Purchase was already reviewed by another admin");
+  }
 
   await createNotification({
     userId: purchase.instructorId,

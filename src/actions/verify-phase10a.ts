@@ -1,13 +1,16 @@
 "use server";
 
-import { auth } from "@/lib/auth";
-import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { getUserWithRoles } from "@/lib/authorization";
+import { requireDevActionAccess } from "@/lib/dev-access";
 import { getAllSettings, setSetting } from "@/lib/services/settings";
 import { getAuditLogs } from "@/lib/services/audit";
 
 type Result = { name: string; status: "PASS" | "FAIL"; detail: string };
+
+const TEST_TARGET_EMAIL = "student@lnkademy.com";
+const TEST_ROLE = "VOLUNTEER" as const;
+const TEST_ROLE_SCOPE = "GLOBAL" as const;
 
 function pass(name: string, detail: string): Result {
   return { name, status: "PASS", detail };
@@ -18,17 +21,11 @@ function fail(name: string, detail: string): Result {
 
 export async function runPhase10aTests(): Promise<Result[]> {
   const results: Result[] = [];
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session?.user?.id) {
-    results.push(fail("Session check", "No authenticated session"));
-    return results;
-  }
-
-  const user = await getUserWithRoles(session.user.id);
-  if (!user) {
-    results.push(fail("User check", "User not found"));
-    return results;
-  }
+  // SA-01/SA-10: dev-only, session-derived actor, explicit admin permissions.
+  const { userId: actorUserId } = await requireDevActionAccess(
+    "runPhase10aTests",
+    ["admin.users.manage", "admin.settings.edit"]
+  );
 
   // Test 1: Dashboard stats
   try {
@@ -64,20 +61,30 @@ export async function runPhase10aTests(): Promise<Result[]> {
   // Test 3: Role assignment (grant + revoke cycle)
   try {
     const student = await db.user.findUnique({
-      where: { email: "student@lnkademy.com" },
+      where: { email: TEST_TARGET_EMAIL },
       select: { id: true },
     });
-    if (!student) throw new Error("Student not found");
+    if (!student) throw new Error("Test target user not found");
+    const targetUser = await getUserWithRoles(student.id);
+    if (!targetUser) throw new Error("Test target user is not eligible");
 
     const assignment = await db.roleAssignment.create({
       data: {
-        userId: student.id,
-        role: "VOLUNTEER",
-        scopeType: "GLOBAL",
-        grantedByUserId: session.user.id,
+        userId: targetUser.id,
+        role: TEST_ROLE,
+        scopeType: TEST_ROLE_SCOPE,
+        grantedByUserId: actorUserId,
         notes: "Phase 10a test grant",
       },
     });
+
+    if (
+      assignment.userId !== targetUser.id ||
+      assignment.role !== TEST_ROLE ||
+      assignment.scopeType !== TEST_ROLE_SCOPE
+    ) {
+      throw new Error("Role assignment target/scope validation failed");
+    }
 
     await db.roleAssignment.update({
       where: { id: assignment.id },
@@ -85,6 +92,9 @@ export async function runPhase10aTests(): Promise<Result[]> {
     });
 
     const check = await db.roleAssignment.findUnique({ where: { id: assignment.id } });
+    if (check?.userId !== targetUser.id || check?.role !== TEST_ROLE) {
+      throw new Error("Role assignment revoke validation failed");
+    }
     if (check?.revokedAt) {
       results.push(pass("3. Role grant/revoke cycle", `Granted VOLUNTEER, revoked at ${check.revokedAt.toISOString()}`));
     } else {
@@ -113,7 +123,7 @@ export async function runPhase10aTests(): Promise<Result[]> {
     const testKey = "phase10a_test_setting";
     const originalValue = "999";
 
-    await setSetting(testKey, originalValue, "NUMBER", "Phase 10a test setting", session.user.id);
+    await setSetting(testKey, originalValue, "NUMBER", "Phase 10a test setting", actorUserId);
 
     const settings = await getAllSettings();
     const found = settings.find((s) => s.key === testKey);

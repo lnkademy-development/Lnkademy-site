@@ -3,6 +3,12 @@
 
 ---
 
+## Operational Runbooks
+
+- [Backup and restore runbook](docs/runbooks/backup-restore.md) — PostgreSQL (Neon PITR/snapshots/logical dump) and Bunny Storage recovery procedure, verified provider capabilities vs dashboard assumptions, validation queries, and quarterly drill checklist (RL-09).
+
+---
+
 ## 1. Integration-Point Checklist
 
 ### Notification Transport (Email)
@@ -154,6 +160,9 @@ AI_MODEL="gpt-4o"
 | `NEXT_PUBLIC_APP_URL` | `http://localhost:3000` | `https://yourdomain.com` | `http://localhost:3000` in code | 🔴 Must change |
 | `NEXT_PUBLIC_BASE_URL` | `http://localhost:3000` | `https://yourdomain.com` | `http://localhost:3000` in code | 🔴 Must change |
 | `REDIS_URL` | `redis://localhost:6379` | Production Redis URL | No | 🔴 Must change |
+| `STORAGE_SIGNING_SECRET` | — | Random 32+ char secret (falls back to `BETTER_AUTH_SECRET`) | Falls back | 🟠 Recommended |
+| `BUNNY_STORAGE_TOKEN_AUTH_KEY` | — | Bunny CDN token-auth key (required when Bunny storage is enabled) | Fails closed | 🔴 Required if Bunny storage is used |
+| `RUN_BACKGROUND_WORKERS` | — | `true` only on a dedicated worker; unset/`false` on web replicas | Dev on, production off | 🟠 Required for worker separation |
 
 **Action required before deploy:**
 - Generate a new `BETTER_AUTH_SECRET` (32+ random characters)
@@ -170,39 +179,97 @@ AI_MODEL="gpt-4o"
 - **Run** `npx prisma migrate deploy` — applies only unapplied migrations from the `prisma/migrations/` directory, does NOT seed
 - 9 migrations are already defined (init through promo purchase code fields)
 
-### Seed Data Separation
+### Seed Data Separation (H-11 remediation — implemented)
 
-The current `prisma/seed.ts` mixes two categories:
+The seed is split so the default/configured seed can never create demo or privileged accounts.
 
-**Production-safe data (seeds only on empty DB via `upsert`/`findFirst`):**
-- `PLATFORM_SETTINGS` — 12 settings (pricing, thresholds, defaults)
-- `DEFAULT_CATEGORIES` — 10 categories (Web Dev, Data Science, etc.)
-- `HomepageLayoutConfig` — en + ar layouts
-- `SponsoredPlacementRate` — homepage sponsored rail rate
-- `defaultCommissionRules` — GLOBAL 30%, REFERRAL 15%
-- `PromoCodePricingSetting` — baseFee=2, perHourFee=0.5
-- `defaultValidityTiers` — 5 tiers (1mo through 2-week custom)
+**`prisma/seed.production.ts` — production-safe (default)**
+- Seeds platform settings, categories, homepage layouts, sponsored placement rate, commission rules, promo-code pricing, validity tiers, feature flags, payment method configs, instructor badges, and certificate templates.
+- Creates **no** users, credential accounts, role assignments, demo accounts, or passwords.
+- Audit-style foreign keys (`updatedByUserId` / `createdByUserId`) reuse an existing ADMIN/SUPER_ADMIN actor (`SEED_ADMIN_USER_ID`, otherwise the earliest active admin). If no actor exists, actor-attributed rows are skipped with a warning; create the first administrator with `scripts/create-admin.ts` and re-run.
+- Creates **no user rows at all**, under any environment configuration (including legacy `ALLOW_PLATFORM_ACCOUNT_BOOTSTRAP=true`).
+- The system-owned platform revenue account (`platform@lnkademy.com`, `isSystem: true`, **no** login credential, **no** role) is created only by the separate explicit operator script `scripts/bootstrap-platform-account.ts`, which requires `PLATFORM_ACCOUNT_BOOTSTRAP=true`. It is never invoked by `db:seed`, `prisma db seed`, migrations, or deployment startup, and it is idempotent.
+- Wired as the Prisma configured seed (`prisma.config.ts` `migrations.seed`, `package.json` `prisma.seed`) and `npm run db:seed`.
 
-**Dev/Demo-only data (must NOT ship to production):**
-- 3 demo user accounts: `admin@lnkademy.com`, `instructor@lnkademy.com`, `student@lnkademy.com`
-- `InstructorProfile` for demo instructor
-- Associated `Wallet` records (created via `seedUser`)
+**`prisma/seed.dev.ts` — development only**
+- Runs the shared production-safe initialization through `seedProductionCore`, then creates demo users and development content.
+- Reads the demo password only from `DEMO_ACCOUNT_PASSWORD`; there is no hardcoded password fallback.
+- Refuses to run when `NODE_ENV=production` or `VERCEL_ENV=production`, without `ALLOW_DEV_SEED=true`, or against a non-local `DATABASE_URL`.
+- Run with `npm run db:seed:dev`.
 
-**Recommendation:**
-1. Split `prisma/seed.ts` into two files:
-   - `prisma/seed.production.ts` — platform settings, categories, homepage layouts, commission rules, pricing settings, validity tiers only
-   - `prisma/seed.dev.ts` — demo accounts + test data (imports and calls production seed first)
-2. Update `package.json` scripts:
-   - `"seed": "tsx prisma/seed.production.ts"` — safe for production
-   - `"seed:dev": "tsx prisma/seed.dev.ts"` — dev/staging only
-3. After deployment, run `npx prisma migrate deploy && npx prisma db seed` to populate platform data without demo accounts
+`prisma/seed.ts` is a deprecated shim that runs the production-safe seed. `prisma/seed-volunteers.ts` is development-only and requires `ALLOW_DEV_SEED=true` plus a local database. `scripts/create-admin.ts` is an explicit privileged bootstrap: `ALLOW_ADMIN_BOOTSTRAP=true`, explicit `ADMIN_EMAIL` and `ADMIN_ROLE` (`ADMIN` or `SUPER_ADMIN`), and a strong `ADMIN_TEMP_PASSWORD` are all required.
+
+After deployment, run `npx prisma migrate deploy && npx prisma db seed` to populate platform data without demo accounts.
 
 ### Docker Compose
 - ✅ Postgres 16 Alpine with `restart: unless-stopped`
 - ✅ Redis 7 Alpine with `restart: unless-stopped`
+- ✅ Postgres and Redis ports bound to `127.0.0.1` only (not reachable from the network)
+- ✅ `POSTGRES_PASSWORD` is required via `${POSTGRES_PASSWORD:?...}` — no shipped default password
 - ❌ No health checks defined
 - ❌ No resource limits
 - These are acceptable for a single-server deploy; container orchestration (Kubernetes / ECS) should add health checks
+
+### Security Hardening — P0 Batch (2026-12-11)
+
+Code-level fixes implemented in the P0 remediation batch. Each entry is enforced
+server-side and covered by focused Vitest regressions.
+
+| Finding | Change | Status |
+|---|---|---|
+| H-01 | Scoped `ADMIN` assignments no longer satisfy unscoped platform actions; `can()` requires a GLOBAL `ADMIN` (SUPER_ADMIN and non-ADMIN roles unchanged). `canAdminPage()` default pages require GLOBAL `ADMIN` unless an explicit page grant exists. | ✅ Fixed |
+| H-03 | `/api/storage/signed` course files require session + owner or ACTIVE/COMPLETED enrollment. Anonymous access limited to the exact file referenced by a preview lesson of a PUBLISHED course (not every file of a preview course). | ✅ Fixed |
+| H-04 | AI entitlement purchase debits via `createWalletEntryTx` inside one transaction; duplicate `(userId, courseId)` insert rolls the debit back (`P2002` → `CONFLICT`); insufficient balance → `INSUFFICIENT_BALANCE`. | ✅ Fixed |
+| H-05 | Course transcript reads require ACTIVE/COMPLETED enrollment in addition to AI eligibility (owner/admin exempt). | ✅ Fixed |
+| H-06 | `chatWithCourseAi` enforces global AI switch, instructor toggle, per-course `aiAssistantEnabled`, minimum price, daily limit, and student-visibility flag server-side. | ✅ Fixed |
+| H-07 | Deep-analysis submit uses the locked wallet helper; cancel atomically claims `PENDING → CANCELLED` and refunds through the same helper, preventing double refunds/lost updates. | ✅ Fixed |
+| H-08 | CSP, COOP `same-origin`, CORP `same-origin`, tightened Permissions-Policy, and production-only HSTS added in `next.config.ts`. | ✅ Fixed (code) |
+| H-09 | Docker Compose database/Redis loopback binding + required `POSTGRES_PASSWORD`. | ✅ Fixed |
+| H-10 | Local storage URLs are HMAC-SHA256 signed (payload + expiry) and validated with a timing-safe compare. Bunny storage URLs use CDN advanced token auth and fail closed without a key. | ✅ Fixed (code) |
+| H-12 | Bunny Stream private playback uses Bunny's documented **Embed view token authentication**: `token = HEX(SHA256(tokenKey + videoId + expires))` on `player.mediadelivery.net`, generated only after enrollment authorization. | ✅ Fixed (code) |
+| INT-01 | Private-asset access is enforced before any URL is issued; no unsigned public fallback for private course assets. | ✅ Fixed (code) |
+| RL-01 | Redis outages no longer block every user: only genuine rate-limit rejections deny; infrastructure errors use a process-local fallback window. | ✅ Fixed |
+| RL-02 | Background workers are gated behind `RUN_BACKGROUND_WORKERS` (opt-in in production) and production env validation fails closed at boot. | ✅ Fixed |
+| RL-05/06 | `/api/health` returns only `{"status":"ok"}` with `Cache-Control: no-store` — no DB/Redis/topology/secret details. | ✅ Fixed |
+| H-02 | Tracked source files are clean (env-only credentials); historical purge + rotation require an owner-approved plan and production access — see the P1 closure steps below. | ⛔ Partial (code fixed) |
+| H-11 | Code-level seed split + credential-safety tests complete; live credential rotation and session invalidation remain operator actions — see the P1 closure steps below. | ⛔ Partial |
+
+**Operator actions required before/at deploy:**
+- Enable Bunny Stream **Embed view token authentication** in the library dashboard, then set `BUNNY_STREAM_TOKEN_AUTH_KEY`.
+- Enable Bunny CDN token authentication on the storage pull zone, then set `BUNNY_STORAGE_TOKEN_AUTH_KEY`.
+- Set `STORAGE_SIGNING_SECRET` (or guarantee a strong `BETTER_AUTH_SECRET`) so local signed URLs are unforgeable.
+- Run background workers only on a dedicated process with `RUN_BACKGROUND_WORKERS=true`; leave it unset/`false` on web replicas.
+- Rotate any previously exposed credentials (including the demo account) and invalidate affected sessions; purge historical values outside the app database where applicable.
+- Verify the production CSP against real third-party embeds (analytics/media) before enforcing `upgrade-insecure-requests`; extend `frame-src`/`connect-src` explicitly if a new host is added.
+- `next build` was deliberately not run in this environment because the configured `DATABASE_URL` points at a non-local host; run it in CI/staging with safe credentials.
+
+### Security Hardening — P1 Batch (2026-12-12): dependencies, test harness, CI, credential hygiene
+
+| Finding | Change | Status |
+|---|---|---|
+| DEP-01 | Production dependency tree is clean: `npm run security:audit` (`npm audit --omit=dev`) reports 0 advisories. `better-auth` upgraded 1.6.23 → 1.7.30, Prisma 7.10.1, zod 4.6.7, and patched transitive versions pinned for `cross-spawn`, `dompurify`, `effect`, `fast-uri`, `undici`, `js-yaml`, `brace-expansion`. | ✅ Fixed |
+| DEP-02 | The 7 remaining advisories are dev-only `@typescript-eslint/*` / `typescript-eslint` / `minimatch` tooling findings — not shipped to the runtime and not reachable from application requests. `.github/security-audit-baseline.json` is now empty, so any new high/critical production advisory fails CI. | ✅ Accepted (dev-only) |
+| TS-02 | `tests/integration` runs only with `TEST_DATABASE_URL`, refuses non-loopback hosts or database names without `test`, and skips cleanly when unset. | ✅ Fixed |
+| TS-03 | Wallet concurrency and refund-race regressions run on real PostgreSQL row locks (`SELECT … FOR UPDATE`), proving no double-spend or double-refund under parallel requests. | ✅ Fixed |
+| TS-06 | `.github/workflows/ci.yml` adds `quality` (typecheck + unit tests), `integration` (PostgreSQL 17 service + `prisma migrate deploy` + integration tests), and `security` (production-only audit gate) jobs. | ✅ Implemented (not yet executed on GitHub) |
+| UX-01 | Password reset end-to-end: Better Auth request/confirm flow plus an expiry-enforcing `/api/auth/reset-password` POST wrapper and IP-keyed limits, covered by unit and real-DB tests. | ✅ Fixed |
+| RL-09 | Backup/restore runbook covers Neon PITR/snapshot/logical dump and Bunny Storage recovery, with validation queries and a quarterly drill. | ✅ Documented |
+| H-02 | Demo passwords are gone from every tracked source file (`DEMO_ACCOUNT_PASSWORD` / `E2E_*_PASSWORD` are required, with no fallbacks); old literals remain in Git history, so purge + rotation remain owner actions. | ⛔ Partial (code fixed) |
+| H-11 | Seed split into production-safe `seed.production.ts` and development-only `seed.dev.ts`, guarded by `tests/seed-safety.test.ts`. Live credential rotation and session invalidation remain owner actions. | ⛔ Partial |
+
+**Dependency notes:**
+- `better-auth@1.7.30` compatibility verified: the `Account` schema is unchanged (no `issuer` column), and `@better-auth/utils/password` keeps the same scrypt parameters (N=16384, r=16, p=1, dkLen=64) and `salt:key` format, so existing password hashes stay valid. A sign-up/sign-in/session/credential-account smoke test passed against a disposable PostgreSQL 17 database.
+- The remaining moderate advisories are local/CI lint tooling only; e.g. the `minimatch` DoS is reachable only through lint globs authored in the repository, not through HTTP input.
+
+**H-02 / H-11 operator closure (required before public launch; needs owner approval):**
+1. Rotate `BETTER_AUTH_SECRET` (invalidates all sessions) and every credential that ever appeared in Git history: Neon DB role/password (pooled + direct), Google OAuth client secret, Gemini API key, Bunny Stream API key, Bunny Storage password, Resend API key, `DEMO_ACCOUNT_PASSWORD`, `E2E_*_PASSWORD`, and any administrator password created with `ADMIN_TEMP_PASSWORD`.
+2. Disable or delete demo accounts in production — the production seed no longer creates users — and confirm no production account still authenticates with a demo password.
+3. Purge the literals from history in an approved maintenance window (e.g. `git filter-repo --replace-text`), then force-push with a coordinated branch-protection bypass. Rotation comes first: rewriting history does not revoke leaked credentials.
+4. Sign out all users and invalidate OAuth refresh tokens after rotation; tokens are re-issued on next sign-in.
+5. Verify with `git log -p -S` and `git grep` across all refs that the old literals are absent, and that production authentication works only with the rotated values.
+6. Enable Bunny Stream **Embed view token authentication** and Bunny CDN **token authentication** in the dashboards; the code fails closed without `BUNNY_STREAM_TOKEN_AUTH_KEY` / `BUNNY_STORAGE_TOKEN_AUTH_KEY`.
+7. Run background workers only on the dedicated worker (`RUN_BACKGROUND_WORKERS=true`), never on web replicas.
+8. Require the `quality`, `integration`, and `security` CI jobs in branch protection once they have run green on GitHub.
 
 ---
 
@@ -687,12 +754,17 @@ After this round, the known gaps in `PROJECT_MAP.md` have been reorganized into 
 ## 7. Pre-Launch Action Items
 
 ### Required Before Deployment
-- [ ] Set all 6 env vars to production values (`DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_BASE_URL`, `REDIS_URL`)
+- [ ] Set all 6 core env vars to production values (`DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_BASE_URL`, `REDIS_URL`)
+- [ ] Production config validation at boot requires `DATABASE_URL`, `BETTER_AUTH_SECRET` (32+ chars), `BETTER_AUTH_URL`, and `NEXT_PUBLIC_APP_URL` (https)
+- [ ] Enable Bunny Stream embed token auth + set `BUNNY_STREAM_TOKEN_AUTH_KEY` (private video playback)
+- [ ] Enable Bunny CDN token auth + set `BUNNY_STORAGE_TOKEN_AUTH_KEY` (private storage URLs)
+- [ ] Set a strong `STORAGE_SIGNING_SECRET` (or guarantee a strong `BETTER_AUTH_SECRET` fallback)
+- [ ] Set `RUN_BACKGROUND_WORKERS=true` only on the dedicated worker process, never on web replicas
 - [ ] Run `npx prisma migrate deploy` to apply migrations
-- [ ] Run production-only seed (`prisma/seed.production.ts` after splitting)
+- [ ] Run the production-safe seed (`npx prisma db seed` or `npm run db:seed`); it creates no demo or privileged accounts
 
 ### Recommended Before Launch
-- [ ] Split seed file into production + dev (see Section 3 above)
+- [x] Split seed into production-safe + development-only (H-11, see Section 3 above)
 - [ ] Create `ResendTransport` or `SendGridTransport` class
 - [ ] Create `S3StorageProvider` class
 - [ ] Set up monitoring (error tracking, uptime monitoring)

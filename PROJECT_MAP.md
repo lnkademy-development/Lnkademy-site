@@ -26,20 +26,20 @@
 
 ## Platform Trust — Demo Accounts & Route/Role Matrix (2026-08-05 12th)
 
-### Demo accounts (single source of truth: `src/lib/demo-accounts.ts` → `DEMO_ACCOUNT_PASSWORDS`)
-All 9 accounts are live-verified (HTTP 200 + `better-auth.session_token`). The sign-in page no longer shows a demo box; credentials are managed by super-admin UI (`/dashboard/admin/admin-management` → Demo Accounts) and the safeguard page `/dev/demo-accounts-verify` (prod-gated, Run → PASS/FAIL per account, Reset-to-documented). `repairDemoAccount` rehashes via `@better-auth/utils/password` and is audited (`demo.password.repair`), rate-limited.
+### Demo accounts (single source of truth: `src/lib/demo-accounts.ts` → `DEMO_ACCOUNT_PASSWORD`)
+All 9 accounts are live-verified (HTTP 200 + `better-auth.session_token`). There is no hardcoded password fallback: the shared development password is read only from `DEMO_ACCOUNT_PASSWORD`, and demo utilities fail closed when it is unset. The sign-in page no longer shows a demo box; credentials are managed by super-admin UI (`/dashboard/admin/admin-management` → Demo Accounts) and the safeguard page `/dev/demo-accounts-verify` (prod-gated, Run → PASS/FAIL per account, Reset-to-documented). `repairDemoAccount` rehashes via `@better-auth/utils/password` and is audited (`demo.password.repair`), rate-limited.
 
-| Email | Password | Roles |
+| Email | Credential source | Roles |
 |---|---|---|
-| `admin@lnkademy.com` | `Admin123!` | SUPER_ADMIN |
-| `instructor@lnkademy.com` | `Instructor123!` | INSTRUCTOR (+ STUDENT) |
-| `student@lnkademy.com` | `Student123!` | STUDENT (ADMIN/INSTRUCTOR assignments revoked 07-31/08-01) |
-| `hov@lnkademy.com` | `Hov123!` | HEAD_OF_VOLUNTEERS |
-| `chead@lnkademy.com` | `Chead123!` | COMMITTEE_HEAD (Content committee) |
-| `vicehead@lnkademy.com` | `Vice123!` | COMMITTEE_VICE_HEAD (Content committee) |
-| `volunteer@lnkademy.com` | `Vol123!` | VOLUNTEER (Content committee) |
-| `vol2@lnkademy.com` | `Vol2123!` | VOLUNTEER |
-| `test3@test.com` | `Test123!` | VOLUNTEER (Events committee, points balance 150) |
+| `admin@lnkademy.com` | `DEMO_ACCOUNT_PASSWORD` (env) | SUPER_ADMIN |
+| `instructor@lnkademy.com` | `DEMO_ACCOUNT_PASSWORD` (env) | INSTRUCTOR (+ STUDENT) |
+| `student@lnkademy.com` | `DEMO_ACCOUNT_PASSWORD` (env) | STUDENT (ADMIN/INSTRUCTOR assignments revoked 07-31/08-01) |
+| `hov@lnkademy.com` | `DEMO_ACCOUNT_PASSWORD` (env) | HEAD_OF_VOLUNTEERS |
+| `chead@lnkademy.com` | `DEMO_ACCOUNT_PASSWORD` (env) | COMMITTEE_HEAD (Content committee) |
+| `vicehead@lnkademy.com` | `DEMO_ACCOUNT_PASSWORD` (env) | COMMITTEE_VICE_HEAD (Content committee) |
+| `volunteer@lnkademy.com` | `DEMO_ACCOUNT_PASSWORD` (env) | VOLUNTEER (Content committee) |
+| `vol2@lnkademy.com` | `DEMO_ACCOUNT_PASSWORD` (env) | VOLUNTEER |
+| `test3@test.com` | `DEMO_ACCOUNT_PASSWORD` (env) | VOLUNTEER (Events committee, points balance 150) |
 
 ### Route×Role matrix (34/34 PASS, 2026-08-05, live CDP)
 - **Logged-out** → `307 /sign-in` on `/dashboard`, `/dashboard/admin`, `/dashboard/instructor`, `/dashboard/volunteer`, `/dashboard/volunteer/leadership`, `/dashboard/super-admin`, `/dashboard/admin/users`.
@@ -68,7 +68,7 @@ Reported symptom: after sign-in the router intermittently bounced back to `/sign
 - **Live verification**: 9/9 sign-in matrix (all role landings correct, zero server-action errors), sign-up E2E (STUDENT + Wallet + PublicProfile created, session persists, sign-out works), failure paths (wrong password 401, duplicate email 422, mismatch client-side), `/dev/demo-accounts-verify` 9/9. Residual noise: 6 startup `UNAUTHORIZED: No session` from the notifications bell's `getUnreadCount` on stale tabs after restart (client-swallowed); `GET /sign-in`+valid-cookie→200 proxy anomaly open (non-blocking).
 
 ### Admin PDF Reports fix (2026-08-09, Prompt 26)
-Reported symptom: every admin report's preview/download was broken, and the Platform Overview report failed with a date range. Live CDP repro (sign in `admin@lnkademy.com` / `Admin123!` → `/dashboard/admin` → `/en/dashboard/admin/reports`) found two independent bugs, both latent since the original reports commit (`329a9fd`):
+Reported symptom: every admin report's preview/download was broken, and the Platform Overview report failed with a date range. Live CDP repro (sign in `admin@lnkademy.com` with `DEMO_ACCOUNT_PASSWORD` → `/dashboard/admin` → `/en/dashboard/admin/reports`) found two independent bugs, both latent since the original reports commit (`329a9fd`):
 - **Missing `data:` prefix** (`src/app/[locale]/(dashboard)/dashboard/admin/reports/page.tsx`): `dataUrl` was `application/pdf;base64,${result.pdf}` — no `data:` scheme. Network capture proved `GET /dashboard/admin/application/pdf;base64,…` → 404 while the action returned a valid base64 PDF (RSC 200). Fixed to `data:application/pdf;base64,${result.pdf}`.
 - **`Enrollment.createdAt`** (`src/actions/reports.ts`): the platform-overview `db.enrollment.count({ where: { ...whereDate, enrolledAt: ... } })` built a `createdAt` range, but `Enrollment` has no `createdAt` — the field is `enrolledAt` → `PrismaClientValidationError` with any date range. Fixed to `{ where: dateRange ? { enrolledAt: whereDate.createdAt } : {} }`. Model audit: only `Enrollment` lacks `createdAt` among all report models (`Certificate` has `issuedAt` but is never date-filtered).
 - **i18n**: added `pdfPreview` to `messages/{en,ar}/common.json` ("PDF Preview" / "معاينة PDF").
@@ -80,7 +80,7 @@ Reported symptom: the review/feedback prompt never fires when a student reaches 
 - **Non-video lessons couldn't complete**: the marketplace player only rendered "Mark Complete & Next" for VIDEO lessons (the hub-player already handled all types). Fixed to show for all lesson types.
 - **New UI, no duplicate flow**: `src/components/courses/course-review-form.tsx` (reusable star+comment form → `submitCourseReview`; `alreadyReviewed` prop → thanks note) + `src/components/learning/course-completion-prompt.tsx` (`role=dialog` modal) + Player trigger (`useEffect(progressPercent >= 100 && !isOwner)` once-per-mount, `hasReviewed` prop) + direct "Write a Review" form on the public course page for enrolled/non-owner/not-reviewed viewers (`viewerCanReview`).
 - **i18n** en+ar: `course.completionTitle/completionBody/alreadyReviewed/skipForNow/ratingRequired/reviewFailed` added (parity 1982 = 1982).
-- **Verified 5/5 live** (prod `next start`, CDP real UI): direct form submit (student 4★), review shown + form hidden on reload, player shows real DB progress `1/2` (dod-new), completion modal fires in-session with NO refresh, modal submit (5★) dismisses. DB: 2 `CourseReview`, `averageRating` 0→4.5, `Certificate` auto-issued to dod-new (`0CD228F7856C`), badge recompute zero errors. Anonymous: reviews only, no form; `/ar` RTL ok. Test IDs: `student@lnkademy.com`/`Student123!`, `dod-new@lnkademy.com`/`Dodnew123!` (password reset for test), course `cms913ryt0000omdcphfv1ecb`. Repeat runs must reset dod-new's `Enrollment` to `ACTIVE` too — `issueCertificate` sets `COMPLETED` and `requireEnrollment` (ACTIVE-only) then 404s the player.
+- **Verified 5/5 live** (prod `next start`, CDP real UI): direct form submit (student 4★), review shown + form hidden on reload, player shows real DB progress `1/2` (dod-new), completion modal fires in-session with NO refresh, modal submit (5★) dismisses. DB: 2 `CourseReview`, `averageRating` 0→4.5, `Certificate` auto-issued to dod-new (`0CD228F7856C`), badge recompute zero errors. Anonymous: reviews only, no form; `/ar` RTL ok. Test IDs: `student@lnkademy.com` with the configured `DEMO_ACCOUNT_PASSWORD`, `dod-new@lnkademy.com` with an env-configured test password (reset for the test), course `cms913ryt0000omdcphfv1ecb`. Repeat runs must reset dod-new's `Enrollment` to `ACTIVE` too — `issueCertificate` sets `COMPLETED` and `requireEnrollment` (ACTIVE-only) then 404s the player.
 
 ---
 
@@ -721,9 +721,9 @@ See `ARCHITECTURE_PLAN.md` Section 2 for full Prisma schema specification.
   - **Part A diagnosis (conclusive)**: ADMIN and SUPER_ADMIN are distinct `RoleAssignment` grants with separate `can()` sets; `SUPER_ADMIN_ONLY_ACTIONS` (`admin.audit.view`, `superadmin.reports.generate`, `superadmin.analytics.view`) confirmed SUPER_ADMIN-only in `ACTION_ROLE_MAP`; DB audit showed zero plain-ADMIN accounts exist — only `admin@` = SUPER_ADMIN.
   - **`AdminPageGrant` schema**: per-user per-page grants (`@@unique([userId, page])`, cascade on user, set-null on granter); migration `20260801000100_add_admin_page_grants` (applied via `db push` non-destructively; recorded in `_prisma_migrations`).
   - **`src/lib/permissions.ts`**: `ADMIN_PAGES` (16 sections), `SUPER_ADMIN_ONLY_ACTIONS`, `isSuperAdmin`, `canAdminPage`; `getMyAdminPageGrants` in `src/actions/auth.ts`; `usePermission` extended.
-  - **`src/actions/super-admin.ts`**: `searchUsers`, `inviteAdmin` (temp-password via `@better-auth/utils/password`, audit `superadmin.admin.invite`), `updateAdminPageGrants` (transactional replace + audit), `getAdminPageGrants`, `listDemoAccounts` (passwords via `DEMO_ACCOUNT_PASSWORDS`), `promoteToAdmin(userId, pages)`, `listAdmins` with `pages`.
+  - **`src/actions/super-admin.ts`**: `searchUsers`, `inviteAdmin` (temp-password via `@better-auth/utils/password`, audit `superadmin.admin.invite`), `updateAdminPageGrants` (transactional replace + audit), `getAdminPageGrants`, `listDemoAccounts` (metadata only; passwords come from `DEMO_ACCOUNT_PASSWORD` in dev tooling), `promoteToAdmin(userId, pages)`, `listAdmins` with `pages`.
   - **UI**: grant-aware sidebar admin nav, `AdminRouteGuard` client guard in `dashboard/admin/layout.tsx`, 3-tab `admin-management` (Admins / Add Admin / Demo Accounts), demo box removed from sign-in page.
-  - **Fixed**: `student@lnkademy.com` password had been rotated (sign-in failed) — reset to `Student123!` via psql with fresh hash, verified MATCH + live sign-in.
+  - **Fixed**: `student@lnkademy.com` password had been rotated (sign-in failed) — reset to the configured `DEMO_ACCOUNT_PASSWORD` via psql with a fresh hash, verified MATCH + live sign-in.
   - **Verified live**: 13/13 verify suite PASS (plain ADMIN blocked from `can(admin.audit.view)`, un-granted pages, superadmin pages); new ADMIN signs in with temp password and reaches granted page; student blocked from admin; sign-in demo box markup gone. **Final regression** (real plain-ADMIN `reg-admin@`): action-level 28/28 — all 7 SUPER_ADMIN-only actions `can()=false` for plain ADMIN / `true` for SUPER_ADMIN, `canAdminPage` honored, ADMIN capabilities preserved, AuditLog rows confirmed; route-level — plain ADMIN redirected off all 8 `/dashboard/super-admin/*` routes → `/dashboard/admin/*`. `tsc` clean, `CI=1 next build` green (154 pages).
 
 

@@ -3,7 +3,7 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
-import { can, getUserWithRoles } from "@/lib/authorization";
+import { can, getUserWithRoles, isSuperAdmin } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
@@ -18,6 +18,7 @@ import type {
   BlogTagInput,
 } from "@/lib/validations/blog";
 import { normalizeFormPath, getRoutePrefixes } from "@/lib/dynamic-form-paths";
+import { publishArticleCore, toggleFeaturedCore } from "@/lib/services/blog-publication";
 import type { SitePageBlock } from "@/lib/validations/site-pages";
 
 // ─── Shared helpers ─────────────────────────────────────
@@ -27,7 +28,11 @@ async function requireBlogAdmin() {
   if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
   const user = await getUserWithRoles(session.user.id);
   if (!user) throw new Error("UNAUTHORIZED: User not found");
-  if (!can(user, "blog.manage")) throw new Error("FORBIDDEN: Blog admin role required");
+  // SUPER_ADMIN always has full platform access; ADMIN must hold a GLOBAL
+  // assignment because blog.manage requires global scope.
+  if (!isSuperAdmin(user) && !can(user, "blog.manage")) {
+    throw new Error("FORBIDDEN: Blog admin role required");
+  }
   return { userId: session.user.id, user };
 }
 
@@ -550,124 +555,9 @@ export async function deleteBlogArticle(id: string) {
 }
 
 // ─── Publish + volunteer-task award ─────────────────────
-
-export interface PublishArticleResult {
-  id: string;
-  slug: string;
-  status: string;
-  pointsAwarded: boolean;
-}
-
-/**
- * Core publish/unpublish logic (auth-free so peer-verification scripts can
- * exercise it directly). Returns whether a linked volunteer task was completed
- * with points awarded on first publish.
- */
-export async function publishArticleCore(
-  id: string,
-  publish: boolean,
-  actorUserId: string
-): Promise<PublishArticleResult> {
-  const article = await db.blogArticle.findUnique({ where: { id } });
-  if (!article) throw new Error("NOT_FOUND: Article not found");
-
-  const willPublish = publish && article.status !== "PUBLISHED";
-  const updated = await db.blogArticle.update({
-    where: { id },
-    data: {
-      status: publish ? "PUBLISHED" : "DRAFT",
-      publishedAt: willPublish ? new Date() : article.publishedAt,
-      updatedByUserId: actorUserId,
-    },
-  });
-
-  let pointsAwarded = false;
-  let finalAuthorId = article.authorId;
-  if (willPublish) {
-    const result = await applyTaskCompletionAward(
-      { id: article.id, title: article.title, taskId: article.taskId, authorId: article.authorId },
-      actorUserId
-    );
-    pointsAwarded = result.awarded;
-    finalAuthorId = result.finalAuthorId;
-  }
-
-  await createAuditLog({
-    actorUserId: actorUserId,
-    action: publish ? "blog.article.publish" : "blog.article.unpublish",
-    targetType: "BlogArticle",
-    targetId: id,
-    details: {
-      slug: article.slug,
-      status: updated.status,
-      pointsAwarded,
-    },
-  });
-
-  if (willPublish) {
-    await notifyOnPublish({ ...updated, authorId: finalAuthorId });
-  }
-
-  return { id: updated.id, slug: updated.slug, status: updated.status, pointsAwarded };
-}
-
-/**
- * If the article is linked to a committee task, complete the task and award the
- * assignee points on first publish; also credit the assignee as the author when
- * no author was set. Returns whether points were awarded plus the final author.
- */
-export async function applyTaskCompletionAward(
-  article: { id: string; title: string; taskId: string | null; authorId: string | null },
-  actorUserId: string
-): Promise<{ awarded: boolean; finalAuthorId: string | null }> {
-  if (!article.taskId) return { awarded: false, finalAuthorId: article.authorId };
-
-  const task = await db.task.findUnique({ where: { id: article.taskId } });
-  if (!task || task.status === "DONE" || !task.assignedToUserId) {
-    return { awarded: false, finalAuthorId: article.authorId };
-  }
-
-  const profile = await db.volunteerProfile.findUnique({
-    where: { userId: task.assignedToUserId },
-  });
-  if (!profile) return { awarded: false, finalAuthorId: article.authorId };
-
-  const effectiveAmount = task.pointValue;
-  const newBalance = profile.pointsBalance + effectiveAmount;
-
-  await db.$transaction([
-    db.pointsLedgerEntry.create({
-      data: {
-        volunteerProfileId: profile.id,
-        amount: effectiveAmount,
-        balanceAfter: newBalance,
-        type: "TASK_COMPLETION",
-        taskId: task.id,
-        awardedByUserId: actorUserId,
-        reason: `Article "${article.title}" published`,
-      },
-    }),
-    db.volunteerProfile.update({
-      where: { id: profile.id },
-      data: { pointsBalance: newBalance },
-    }),
-    db.task.update({
-      where: { id: task.id },
-      data: { status: "DONE", completedAt: new Date() },
-    }),
-  ]);
-
-  let finalAuthorId = article.authorId;
-  if (!finalAuthorId) {
-    await db.blogArticle.update({
-      where: { id: article.id },
-      data: { authorId: task.assignedToUserId, updatedByUserId: actorUserId },
-    });
-    finalAuthorId = task.assignedToUserId;
-  }
-
-  return { awarded: true, finalAuthorId };
-}
+// The publish/award core lives in src/lib/services/blog-publication.ts so it
+// is not exposed as a Server Action. This module keeps only the session-gated
+// RPC boundary below.
 
 export async function publishBlogArticle(id: string, publish: boolean) {
   const { userId } = await requireBlogAdmin();
@@ -679,36 +569,6 @@ export async function publishBlogArticle(id: string, publish: boolean) {
 }
 
 // ─── Featured + "send as notification" ──────────────────
-
-export async function toggleFeaturedCore(id: string, featured: boolean, actorUserId: string) {
-  const article = await db.blogArticle.findUnique({ where: { id } });
-  if (!article) throw new Error("NOT_FOUND: Article not found");
-
-  const updated = await db.blogArticle.update({
-    where: { id },
-    data: { featured, updatedByUserId: actorUserId },
-  });
-
-  if (featured && article.authorId) {
-    await createNotification({
-      userId: article.authorId,
-      type: "blog_featured",
-      title: "Your article was featured",
-      body: `"${article.title}" is now featured on the blog`,
-      link: `/blog/${article.slug}`,
-    });
-  }
-
-  await createAuditLog({
-    actorUserId: actorUserId,
-    action: "blog.article.feature",
-    targetType: "BlogArticle",
-    targetId: id,
-    details: { slug: article.slug, featured },
-  });
-
-  return { id: updated.id, featured: updated.featured };
-}
 
 export async function toggleBlogArticleFeatured(id: string, featured: boolean) {
   const { userId } = await requireBlogAdmin();

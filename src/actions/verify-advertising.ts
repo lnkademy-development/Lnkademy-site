@@ -3,6 +3,7 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { resetRateLimitKey } from "@/lib/rate-limit";
+import { requireDevActionAccess } from "@/lib/dev-access";
 import { db } from "@/lib/db";
 import { createAuditLog } from "@/lib/services/audit";
 import { serializeSegment } from "@/lib/services/advertising-segments";
@@ -87,6 +88,10 @@ async function ensureBlastRecipient(studentEmail: string, categoryId: string, in
 // ─── Phase 1: Instructor setup (session = instructor) ──────────────
 
 export async function runAdvertisingInstructorSetup(): Promise<TestResult[]> {
+  await requireDevActionAccess(
+    "runAdvertisingInstructorSetup",
+    "advertising.purchase.create"
+  );
   const userId = await getSessionUser();
   await resetRateLimitKeys([`advertisingPurchase:${userId}`]);
   const results: TestResult[] = [];
@@ -248,6 +253,10 @@ export async function runAdvertisingInstructorSetup(): Promise<TestResult[]> {
 // ─── Phase 2: Admin review (session = admin) ───────────────────────
 
 export async function runAdvertisingAdminReview(): Promise<TestResult[]> {
+  await requireDevActionAccess(
+    "runAdvertisingAdminReview",
+    "advertising.purchase.approve"
+  );
   const adminId = await getSessionUser();
   await resetRateLimitKeys([`adminAdvertising:${adminId}`]);
   const results: TestResult[] = [];
@@ -542,6 +551,10 @@ export async function runAdvertisingAdminReview(): Promise<TestResult[]> {
 // ─── Phase 3: Instructor verify (session = instructor) ─────────────
 
 export async function runAdvertisingInstructorVerify(): Promise<TestResult[]> {
+  await requireDevActionAccess(
+    "runAdvertisingInstructorVerify",
+    "advertising.purchase.create"
+  );
   const userId = await getSessionUser();
   const results: TestResult[] = [];
 
@@ -605,6 +618,10 @@ export async function runAdvertisingInstructorVerify(): Promise<TestResult[]> {
 // ─── Cleanup ────────────────────────────────────────────────────────
 
 export async function cleanupAdvertisingVerification(): Promise<void> {
+  await requireDevActionAccess(
+    "cleanupAdvertisingVerification",
+    "advertising.purchase.approve"
+  );
   const adminId = await getSessionUser();
 
   const purchases = await db.advertisingPurchase.findMany();

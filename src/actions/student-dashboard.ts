@@ -3,7 +3,7 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
-import { computeEnrollmentProgress } from "@/actions/enrollment";
+import { computeEnrollmentProgressForUser } from "@/lib/services/enrollment-progress";
 import { createGoalSchema, updateGoalSchema, deleteGoalSchema } from "@/lib/validations/goals";
 import { createAuditLog } from "@/lib/services/audit";
 
@@ -220,7 +220,7 @@ export async function getContinueLearning(): Promise<ContinueLearningData | null
 
   if (!enrollment || enrollment.status !== "ACTIVE") return null;
 
-  const progressMap = await computeEnrollmentProgress(userId, [courseId]);
+  const progressMap = await computeEnrollmentProgressForUser(userId, [courseId]);
   const progressPercent = progressMap.get(courseId) ?? 0;
 
   return {
@@ -276,7 +276,7 @@ export async function getContinueLearningFull(): Promise<ContinueLearningData | 
 
   if (!enrollment || enrollment.status !== "ACTIVE") return null;
 
-  const progressMap = await computeEnrollmentProgress(userId, [course.id]);
+  const progressMap = await computeEnrollmentProgressForUser(userId, [course.id]);
   const progressPercent = progressMap.get(course.id) ?? 0;
 
   return {
@@ -338,7 +338,7 @@ export async function getPersonalizedInsight(): Promise<InsightLine> {
 
   if (activeEnrollments.length > 0) {
     const top = activeEnrollments[0];
-    const progressMap = await computeEnrollmentProgress(userId, activeEnrollments.map((e) => e.courseId));
+    const progressMap = await computeEnrollmentProgressForUser(userId, activeEnrollments.map((e) => e.courseId));
     const pct = progressMap.get(top.courseId) ?? 0;
     return { text: `You're ${pct}% through ${top.course.title} — keep going!`, type: "progress" };
   }

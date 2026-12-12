@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { X, PlayCircle, FileText, Download, Loader2, Lock } from "lucide-react";
 import Link from "next/link";
 import { getPreviewLesson } from "@/actions/course";
+import { sanitize } from "@/lib/sanitize";
 
 interface PreviewLessonData {
   courseTitle: string;
@@ -118,7 +119,7 @@ export function PreviewLessonModal({
               ) : data.lesson.content ? (
                 <div
                   className="prose max-w-none bg-surface-alt rounded-xl p-6 border border-border"
-                  dangerouslySetInnerHTML={{ __html: data.lesson.content }}
+                  dangerouslySetInnerHTML={{ __html: sanitize(data.lesson.content) }}
                 />
               ) : (
                 <div className="text-center py-10 text-text-muted">

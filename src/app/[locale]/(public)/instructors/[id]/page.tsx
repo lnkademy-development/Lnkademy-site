@@ -6,14 +6,7 @@ import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { ProfileActions } from "@/components/profile/profile-actions";
 import { ProfileRenderer } from "@/components/instructor/profile-renderer";
-import {
-  DEFAULT_SECTIONS,
-  DEFAULT_PROFILE_THEME,
-  DEFAULT_NAVBAR,
-  type ProfileSection,
-  type ProfileTheme,
-  type ProfileNavbar,
-} from "@/lib/validations/profile-layout";
+import { serializeJsonLd } from "@/lib/sanitize/json-ld";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
 
@@ -66,28 +59,12 @@ export default async function InstructorProfilePage(props: InstructorPageProps) 
     headers: await headers(),
   });
 
-  const layoutConfig = data.themeConfig as {
-    sections?: ProfileSection[];
-    theme?: Partial<ProfileTheme>;
-    navbar?: Partial<ProfileNavbar>;
-  } | null;
-  const sections = layoutConfig?.sections ?? DEFAULT_SECTIONS;
-  const theme = (layoutConfig?.theme ? { ...DEFAULT_PROFILE_THEME, ...layoutConfig.theme } : DEFAULT_PROFILE_THEME) as ProfileTheme;
-  const navbar =
-    layoutConfig?.navbar
-      ? {
-          ...DEFAULT_NAVBAR,
-          ...layoutConfig.navbar,
-          items: Array.isArray(layoutConfig.navbar.items) ? layoutConfig.navbar.items : [],
-        }
-      : DEFAULT_NAVBAR;
-
   return (
     <>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
+          __html: serializeJsonLd({
             "@context": "https://schema.org",
             "@type": "Person",
             name: data.user.name,
@@ -117,9 +94,9 @@ export default async function InstructorProfilePage(props: InstructorPageProps) 
         stats={data.stats}
         badgeStanding={data.badgeStanding}
         courses={data.courses}
-        sections={sections}
-        theme={theme}
-        navbar={navbar}
+        sections={data.layout.sections}
+        theme={data.layout.theme}
+        navbar={data.layout.navbar}
       />
 
       {/* Profile actions (owner only) */}

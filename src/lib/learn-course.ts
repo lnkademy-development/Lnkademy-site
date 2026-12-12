@@ -1,19 +1,21 @@
 import { db } from "@/lib/db";
 import { requireEnrollment } from "@/actions/enrollment";
-import { bunnyVideoEmbedUrl } from "@/lib/services/bunny-stream";
+import { signBunnyEmbedUrl } from "@/lib/services/bunny-stream";
+import { sanitize } from "@/lib/sanitize";
 
 /**
  * Resolve a token-signed Bunny playback URL for a lesson.
  *
  * Only called from `loadLearnCourse`, i.e. after `requireEnrollment` has already
- * authorized the viewer, so signed URLs never reach an unenrolled client.
- * Degrades to null when the lesson is not Bunny-hosted or Bunny env is not
- * configured (never throws into the loader).
+ * authorized the viewer (enrolled student, owner, or admin), so signed URLs
+ * never reach an unenrolled client. Uses Bunny Stream embed view token
+ * authentication; degrades to null when the lesson is not Bunny-hosted or the
+ * Bunny env is not configured (never throws into the loader).
  */
 function lessonBunnyEmbedUrl(bunnyVideoId: string | null): string | null {
   if (!bunnyVideoId) return null;
   try {
-    return bunnyVideoEmbedUrl(bunnyVideoId);
+    return signBunnyEmbedUrl(bunnyVideoId);
   } catch {
     return null;
   }
@@ -225,7 +227,10 @@ export async function loadPreviewLesson(
   return {
     courseTitle: course.title,
     courseSlug: course.slug,
-    lesson,
+    lesson: {
+      ...lesson,
+      content: lesson.content ? sanitize(lesson.content) : lesson.content,
+    },
   };
 }
 

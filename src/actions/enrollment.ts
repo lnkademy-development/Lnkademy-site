@@ -3,8 +3,10 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
-import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
-import { createWalletEntry, settleCourseCommissionInTx } from "@/lib/services/wallet";
+import { can, getUserWithRoles, isSuperAdmin, type UserWithRoles } from "@/lib/authorization";
+import { requireSessionActor } from "@/lib/session";
+import { computeEnrollmentProgressForUser } from "@/lib/services/enrollment-progress";
+import { createWalletEntryTx, settleCourseCommissionInTx } from "@/lib/services/wallet";
 import { resolveTransactionCommission } from "@/lib/services/commission";
 import { getReferralInstructorId, clearReferralCookie } from "@/lib/services/referral";
 import {
@@ -37,7 +39,9 @@ async function requireAdminSession() {
   if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
   const user = await getUserWithRoles(session.user.id);
   if (!user) throw new Error("UNAUTHORIZED: User not found");
-  if (!can(user, "enrollment.approve")) throw new Error("FORBIDDEN: Admin role required");
+  if (!isSuperAdmin(user) && !can(user, "enrollment.approve")) {
+    throw new Error("FORBIDDEN: Admin role required");
+  }
   return { userId: session.user.id, user };
 }
 
@@ -233,36 +237,35 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
   }
 
   const result = await db.$transaction(async (tx) => {
-    const currentWallet = await tx.wallet.findUnique({ where: { id: walletId } });
-    if (!currentWallet) throw new Error("NOT_FOUND: Wallet not found");
-
-    const currentBalance = Number(currentWallet.balance);
-    if (currentBalance < finalPrice) {
-      throw new Error("INSUFFICIENT_BALANCE: Insufficient wallet balance");
-    }
-
-    const newBalance = currentBalance - finalPrice;
-
-    const ledgerEntry = await tx.walletLedgerEntry.create({
-      data: {
-        walletId,
-        amount: -finalPrice,
-        balanceAfter: newBalance,
-        type: "ENROLLMENT_PURCHASE",
-        referenceType: "Course",
-        referenceId: parsed.courseId,
-        description: `Enrolled in: ${course.title}${promoCodeId ? ` (promo: ${parsed.promoCode})` : ""}`,
-        createdByUserId: userId,
-        reason: `Course purchase: ${course.title}`,
-      },
-    });
-
-    await tx.wallet.update({
-      where: { id: walletId },
-      data: { balance: newBalance },
+    // Debit through the locked, transaction-aware helper. It acquires the
+    // wallet row lock (SELECT ... FOR UPDATE) and enforces the non-negative
+    // balance inside this transaction, so concurrent purchases cannot read the
+    // same stale balance and overwrite each other's debit.
+    const ledgerEntry = await createWalletEntryTx(tx, {
+      walletId,
+      amount: -finalPrice,
+      type: "ENROLLMENT_PURCHASE",
+      referenceType: "Course",
+      referenceId: parsed.courseId,
+      description: `Enrolled in: ${course.title}${promoCodeId ? ` (promo: ${parsed.promoCode})` : ""}`,
+      createdByUserId: userId,
+      reason: `Course purchase: ${course.title}`,
+    }).catch((error: unknown) => {
+      // Preserve the INSUFFICIENT_BALANCE contract the enrollment UI relies on.
+      if (error instanceof Error && error.message === "Insufficient wallet balance") {
+        throw new Error("INSUFFICIENT_BALANCE: Insufficient wallet balance");
+      }
+      throw error;
     });
 
     if (promoCodeId) {
+      const promoForUpdate = await tx.promoCode.findUnique({
+        where: { id: promoCodeId },
+        select: { maxUses: true, currentUses: true },
+      });
+      if (promoForUpdate && promoForUpdate.maxUses !== null && promoForUpdate.currentUses >= promoForUpdate.maxUses) {
+        throw new Error("CONFLICT: Promo code usage limit reached");
+      }
       await tx.promoCode.update({
         where: { id: promoCodeId },
         data: { currentUses: { increment: 1 } },
@@ -398,61 +401,83 @@ export async function refundEnrollment(input: { enrollmentId: string; reason: st
     throw new Error("CONFLICT: Free enrollment cannot be refunded via wallet");
   }
 
-  const creditEntry = await createWalletEntry({
-    walletId: enrollment.walletDebitEntry.walletId,
-    amount: Math.abs(Number(enrollment.walletDebitEntry.amount)),
-    type: "ENROLLMENT_REFUND",
-    description: "Refund for course enrollment",
-    referenceType: "Enrollment",
-    referenceId: enrollment.id,
-    createdByUserId: adminUserId,
-    reason: parsed.reason,
-  });
-
-  await db.enrollment.update({
-    where: { id: enrollment.id },
-    data: { status: "CANCELLED" },
-  });
-
-  await db.course.update({
-    where: { id: enrollment.courseId },
-    data: { enrolledCount: { decrement: 1 } },
-  });
-
-  const enrollmentCourse = await db.course.findUnique({
-    where: { id: enrollment.courseId },
-    select: { instructorId: true },
-  });
-  if (enrollmentCourse) {
-    await db.instructorProfile.update({
-      where: { userId: enrollmentCourse.instructorId },
-      data: { totalStudents: { decrement: 1 } },
+  await db.$transaction(async (tx) => {
+    // 1. Atomic status check
+    const updated = await tx.enrollment.updateMany({
+      where: { id: enrollment.id, status: "ACTIVE" },
+      data: { status: "CANCELLED" },
     });
-  }
+    if (updated.count === 0) {
+      throw new Error("CONFLICT: Enrollment was already cancelled");
+    }
 
-  await createAuditLog({
-    actorUserId: adminUserId,
-    action: "enrollment.refund",
-    targetType: "Enrollment",
-    targetId: enrollment.id,
-    details: {
-      userId: enrollment.userId,
-      courseId: enrollment.courseId,
-      amount: Math.abs(Number(enrollment.walletDebitEntry.amount)),
+    // 2. Refund student
+    await createWalletEntryTx(tx, {
+      walletId: enrollment.walletDebitEntry!.walletId,
+      amount: Math.abs(Number(enrollment.walletDebitEntry!.amount)),
+      type: "ENROLLMENT_REFUND",
+      description: "Refund for course enrollment",
+      referenceType: "Enrollment",
+      referenceId: enrollment.id,
+      createdByUserId: adminUserId,
       reason: parsed.reason,
-      creditEntryId: creditEntry.id,
-    },
-  });
+    });
 
-  await createNotification({
-    userId: enrollment.userId,
-    type: "enrollment_refunded",
-    title: "Enrollment Refunded",
-    body: "Your enrollment has been refunded. The amount has been credited back to your wallet.",
-    link: "/dashboard/enrollments",
-  });
+    // 3. Reverse commission settlement if it exists
+    const settlement = await tx.commissionSettlement.findUnique({
+      where: { enrollmentId: enrollment.id },
+    });
 
-  return { enrollment, creditEntry };
+    if (settlement) {
+      if (Number(settlement.netAmount) > 0) {
+        await createWalletEntryTx(tx, {
+          walletId: (await tx.wallet.findUnique({ where: { userId: settlement.instructorId }, select: { id: true } }))!.id,
+          amount: -Number(settlement.netAmount),
+          type: "ENROLLMENT_REFUND",
+          description: `Commission reversal — refunded enrollment`,
+          referenceType: "Enrollment",
+          referenceId: enrollment.id,
+          createdByUserId: adminUserId,
+          reason: `Refund reversal: ${parsed.reason}`,
+        });
+      }
+      if (Number(settlement.commissionAmount) > 0) {
+        const platformWalletId = await tx.wallet.findFirst({
+          where: { user: { email: "platform@lnkademy.com" } },
+          select: { id: true },
+        });
+        if (platformWalletId) {
+          await createWalletEntryTx(tx, {
+            walletId: platformWalletId.id,
+            amount: -Number(settlement.commissionAmount),
+            type: "ENROLLMENT_REFUND",
+            description: `Platform commission reversal — refunded enrollment`,
+            referenceType: "Enrollment",
+            referenceId: enrollment.id,
+            createdByUserId: adminUserId,
+            reason: `Refund reversal: ${parsed.reason}`,
+          });
+        }
+      }
+    }
+
+    // 4. Update counts
+    await tx.course.update({
+      where: { id: enrollment.courseId },
+      data: { enrolledCount: { decrement: 1 } },
+    });
+
+    const enrollmentCourse = await tx.course.findUnique({
+      where: { id: enrollment.courseId },
+      select: { instructorId: true },
+    });
+    if (enrollmentCourse) {
+      await tx.instructorProfile.update({
+        where: { userId: enrollmentCourse.instructorId },
+        data: { totalStudents: { decrement: 1 } },
+      });
+    }
+  });
 }
 
 // ─── Live Progress Computation ─────────────────────────
@@ -465,65 +490,10 @@ export async function computeEnrollmentProgress(
   userId: string,
   courseIds: string[],
 ): Promise<Map<string, number>> {
-  if (courseIds.length === 0) return new Map();
-
-  const [totalByModule, completedLessons] = await Promise.all([
-    db.lesson.groupBy({
-      by: ["moduleId"],
-      where: { module: { courseId: { in: courseIds } } },
-      _count: { id: true },
-    }),
-    db.lessonProgress.findMany({
-      where: {
-        userId,
-        completed: true,
-        lesson: { module: { courseId: { in: courseIds } } },
-      },
-      select: { lessonId: true },
-    }),
-  ]);
-
-  const moduleToCourse = await db.module.findMany({
-    where: { courseId: { in: courseIds } },
-    select: { id: true, courseId: true },
-  });
-  const moduleIdToCourseId = new Map(moduleToCourse.map((m) => [m.id, m.courseId]));
-
-  const totalByCourse = new Map<string, number>();
-  for (const row of totalByModule) {
-    const courseId = moduleIdToCourseId.get(row.moduleId);
-    if (courseId) {
-      totalByCourse.set(courseId, (totalByCourse.get(courseId) ?? 0) + row._count.id);
-    }
-  }
-
-  const completedByCourse = new Map<string, number>();
-  if (completedLessons.length > 0) {
-    const lessonIds = completedLessons.map((r) => r.lessonId);
-    const lessonModules = await db.lesson.findMany({
-      where: { id: { in: lessonIds } },
-      select: { id: true, moduleId: true },
-    });
-    const lessonIdToCourseId = new Map(
-      lessonModules
-        .map((l) => [l.id, moduleIdToCourseId.get(l.moduleId)] as const)
-        .filter((pair): pair is [string, string] => pair[1] !== undefined),
-    );
-    for (const row of completedLessons) {
-      const courseId = lessonIdToCourseId.get(row.lessonId);
-      if (courseId) {
-        completedByCourse.set(courseId, (completedByCourse.get(courseId) ?? 0) + 1);
-      }
-    }
-  }
-
-  const result = new Map<string, number>();
-  for (const cid of courseIds) {
-    const total = totalByCourse.get(cid) ?? 0;
-    const completed = completedByCourse.get(cid) ?? 0;
-    result.set(cid, total > 0 ? Math.round((completed / total) * 100) : 0);
-  }
-  return result;
+  // This export is a Server Action; the client-supplied id must match the
+  // session before any progress rows are read.
+  const sessionUserId = await requireSessionActor(userId);
+  return computeEnrollmentProgressForUser(sessionUserId, courseIds);
 }
 
 // ─── Student: Get Own Enrollments ──────────────────────
@@ -546,7 +516,7 @@ export async function getMyEnrollments() {
   if (enrollments.length === 0) return [];
 
   const courseIds = enrollments.map((e) => e.courseId);
-  const progressMap = await computeEnrollmentProgress(userId, courseIds);
+  const progressMap = await computeEnrollmentProgressForUser(userId, courseIds);
 
   return enrollments.map((enrollment) => ({
     ...enrollment,

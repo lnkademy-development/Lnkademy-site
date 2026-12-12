@@ -177,3 +177,40 @@ export async function enqueueStudyReminderSweep() {
     { repeat: { every: 15 * 60 * 1000 }, jobId: "study-reminder-sweep" }
   );
 }
+
+// ─── Diploma certificate issuance ─────────────────────────
+
+let _diplomaCertificateIssuance: Queue | null = null;
+
+export function getDiplomaCertificateIssuanceQueue(): Queue {
+  if (!_diplomaCertificateIssuance) {
+    _diplomaCertificateIssuance = createQueue("diploma-certificate-issuance");
+  }
+  return _diplomaCertificateIssuance;
+}
+
+/**
+ * Durable replacement for the old fire-and-forget diploma hook. The
+ * deterministic jobId + deduplication id make repeated course-completion
+ * events idempotent; BullMQ retries a failed PDF generation safely because
+ * `issueDiplomaCertificate` itself reuses an existing row.
+ */
+export async function enqueueDiplomaCertificateIssuance(
+  userId: string,
+  diplomaId: string,
+): Promise<void> {
+  const jobId = `diploma-certificate:${userId}:${diplomaId}`;
+  const queue = getDiplomaCertificateIssuanceQueue();
+  await queue.add(
+    "issue",
+    { userId, diplomaId },
+    {
+      jobId,
+      deduplication: { id: jobId },
+      attempts: 5,
+      backoff: { type: "exponential", delay: 30_000 },
+      removeOnComplete: { age: 3600, count: 100 },
+      removeOnFail: { age: 86400, count: 50 },
+    },
+  );
+}

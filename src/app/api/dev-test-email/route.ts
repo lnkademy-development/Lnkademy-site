@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { DevAccessError, requireDevActionAccess } from "@/lib/dev-access";
 import { getNotificationTransport } from "@/lib/services/notification";
 
 /**
@@ -16,6 +17,7 @@ export async function GET(request: Request) {
   const to = searchParams.get("to") ?? "lnkademy.edu@gmail.com";
 
   try {
+    await requireDevActionAccess("dev-test-email");
     const transport = getNotificationTransport();
     const transportName = transport.constructor.name;
 
@@ -34,6 +36,9 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ ok: true, transport: transportName, to });
   } catch (e) {
+    if (e instanceof DevAccessError) {
+      return NextResponse.json({ error: e.message }, { status: e.status });
+    }
     return NextResponse.json({ ok: false, error: String(e) }, { status: 500 });
   }
 }

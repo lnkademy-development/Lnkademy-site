@@ -291,9 +291,24 @@ export async function chatWithCourseAi(
   courseId: string,
   messages: AiChatMessage[],
 ): Promise<{ reply: string; usageTokens: number; dailyUsed: number; dailyLimit: number }> {
+  // Enforce every kill switch server-side, not just in the UI: global switch,
+  // platform instructor toggle, the course's aiAssistantEnabled flag, and the
+  // minimum price. A client cannot bypass a disabled course by calling the
+  // Server Action directly.
+  if (!(await isCourseAiEnabled(courseId))) {
+    throw new Error("FORBIDDEN: AI assistant is disabled for this course");
+  }
+
   const eligibility = await isUserAiEligible(userId, courseId);
   if (!eligibility.eligible) {
     throw new Error(`FORBIDDEN: ${eligibility.reason}`);
+  }
+
+  if (
+    eligibility.reason !== "course_owner" &&
+    !(await isAiShownOnCourses())
+  ) {
+    throw new Error("FORBIDDEN: AI assistant is not visible to students");
   }
 
   const limitCheck = await hasHitDailyLimit(userId);

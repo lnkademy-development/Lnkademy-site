@@ -1,9 +1,7 @@
 "use server";
 
-import { auth } from "@/lib/auth";
-import { headers } from "next/headers";
 import { db } from "@/lib/db";
-import { getUserWithRoles, can } from "@/lib/authorization";
+import { requireDevActionAccess } from "@/lib/dev-access";
 import { loadIntentRules } from "@/lib/services/hub-assistant";
 import { getHubStats } from "@/actions/hub-stats";
 import { getInstructorJourney } from "@/lib/services/instructor-journey";
@@ -28,20 +26,11 @@ function fail(name: string, detail: string): Result {
 
 export async function runPhase12Tests(): Promise<Result[]> {
   const results: Result[] = [];
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session?.user?.id) {
-    results.push(fail("Session check", "No authenticated session"));
-    return results;
-  }
-  const user = await getUserWithRoles(session.user.id);
-  if (!user) {
-    results.push(fail("User check", "User not found"));
-    return results;
-  }
-  if (!can(user, "instructor.hub.manage")) {
-    results.push(fail("Permission check", "Session lacks instructor.hub.manage"));
-    return results;
-  }
+  // Replaces the old inline session-only check with dev-only + explicit RBAC.
+  const { userId: actorUserId } = await requireDevActionAccess(
+    "runPhase12Tests",
+    "instructor.hub.manage"
+  );
 
   // Test 1: Intent rules persisted in DB and loaded as routing source
   try {
@@ -257,7 +246,7 @@ export async function runPhase12Tests(): Promise<Result[]> {
       featuredDescription: "d",
     };
     hubLandingCmsSchema.parse(test);
-    await setSetting("hub_landing_cms", test, "JSON", "Instructor Hub landing CMS", session.user.id);
+    await setSetting("hub_landing_cms", test, "JSON", "Instructor Hub landing CMS", actorUserId);
     const readBack = await getSettingValue<typeof test>("hub_landing_cms");
     if (readBack?.heroTitle === test.heroTitle) {
       await db.platformSetting.delete({ where: { key: "hub_landing_cms" } });

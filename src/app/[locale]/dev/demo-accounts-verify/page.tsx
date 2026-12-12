@@ -48,7 +48,7 @@ export default function DemoAccountsVerifyPage() {
           <div>
             <h1 className="text-2xl font-bold text-text">Demo Accounts Verification</h1>
             <p className="text-sm text-text-muted">
-              Confirms every documented demo account authenticates with its documented password
+              Confirms every documented demo account authenticates with the configured demo password
             </p>
           </div>
         </div>
@@ -103,7 +103,7 @@ export default function DemoAccountsVerifyPage() {
                         {s.roles.length > 0 ? ` · ${s.roles.join(", ")}` : ""}
                       </p>
                       <p className="text-xs mt-1 text-text-muted">
-                        Documented password: <code className="font-mono">{s.documentedPassword}</code> ·{" "}
+                        Demo password: {s.passwordConfigured ? "configured" : "NOT CONFIGURED"} ·{" "}
                         {s.exists ? (s.passwordMatches ? "hash MATCH" : "hash MISMATCH") : "account missing"}
                         {s.error ? ` · ${s.error}` : ""}
                       </p>

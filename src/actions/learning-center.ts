@@ -47,6 +47,18 @@ async function requireInstructorSession() {
   return { userId: session.user.id, user };
 }
 
+/** Hub lesson progress and Hub certificates are instructor-only operations. */
+async function requireHubLearnerSession() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
+  const user = await getUserWithRoles(session.user.id);
+  if (!user) throw new Error("UNAUTHORIZED: User not found");
+  if (!hasRole(user, "INSTRUCTOR") && !can(user, "certificate.hub.issue")) {
+    throw new Error("FORBIDDEN: Instructor role required");
+  }
+  return session.user.id;
+}
+
 async function requireAdminHubSession() {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
@@ -397,9 +409,7 @@ export async function recordHubWatchPing(input: HubWatchPingInput) {
   const parsed = hubWatchPingSchema.parse(input);
   const { lessonId, currentPositionSec, durationSec } = parsed;
 
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
-  const userId = session.user.id;
+  const userId = await requireHubLearnerSession();
 
   const { allowed } = await checkRateLimit(`hubWatchPing:${userId}`, RATE_LIMITS.WATCH_PING);
   if (!allowed) throw new Error("RATE_LIMITED: Too many watch pings. Please wait.");
@@ -479,9 +489,7 @@ export async function markHubLessonComplete(input: HubMarkCompleteInput) {
   const parsed = hubMarkCompleteSchema.parse(input);
   const { lessonId } = parsed;
 
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session?.user?.id) throw new Error("UNAUTHORIZED: No session");
-  const userId = session.user.id;
+  const userId = await requireHubLearnerSession();
 
   const track = await getLearnerContext(userId);
   if (!track) throw new Error("FORBIDDEN: No instructor track assigned");

@@ -1,9 +1,10 @@
 import { launch, sleep } from "./harness.mjs";
+import { E2E_ENV, requireEnv } from "./credentials.mjs";
 
 const s = await launch();
 await s.goto("/en/sign-in");
 await s.fill("#email", "admin@lnkademy.com");
-await s.fill("#password", "Admin123!");
+await s.fill("#password", requireEnv(E2E_ENV.adminPassword));
 await s.eval(`document.querySelector("button[type=submit]").click()`);
 await sleep(3500);
 console.log("post-login path:", await s.eval(`location.pathname`));

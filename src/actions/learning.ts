@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { getNumberSetting } from "@/lib/services/settings";
 import { recomputeInstructorBadges } from "@/lib/services/badges";
 import { requireEnrollment } from "@/actions/enrollment";
-import { issueCertificate } from "@/actions/certificate";
+import { issueCourseCertificate } from "@/lib/certificates/issue-course-certificate";
 import { enqueueRecommendationRecompute } from "@/lib/queue";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { createAuditLog } from "@/lib/services/audit";
@@ -16,7 +16,7 @@ import { watchPingSchema, markCompleteSchema } from "@/lib/validations/learning"
 
 async function tryIssueCertificate(userId: string, courseId: string) {
   try {
-    const result = await issueCertificate({ userId, courseId });
+    const result = await issueCourseCertificate({ userId, courseId });
     if (result.issued) {
       enqueueRecommendationRecompute(userId).catch(console.error);
       const course = await db.course.findUnique({

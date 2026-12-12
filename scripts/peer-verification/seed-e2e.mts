@@ -7,6 +7,18 @@ const env = Object.fromEntries(
   readFileSync(".env", "utf8").split("\n").filter((l) => l.includes("=") && !l.trim().startsWith("#"))
     .map((l) => { const i = l.indexOf("="); return [l.slice(0, i).trim(), l.slice(i + 1).trim().replace(/^"|"$/g, "")]; })
 );
+const REVIEWER_PASSWORD = (
+  process.env.E2E_PEER_REVIEWER_PASSWORD ??
+  env.E2E_PEER_REVIEWER_PASSWORD ??
+  ""
+).trim();
+if (!REVIEWER_PASSWORD) {
+  throw new Error(
+    "Missing required environment variable E2E_PEER_REVIEWER_PASSWORD. " +
+      "Set it explicitly before seeding peer-reviewer accounts; there is no default credential."
+  );
+}
+
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: env.DATABASE_URL }) });
 
 const COURSE_ID = "cms913ryt0000omdcphfv1ecb"; // java course
@@ -62,7 +74,7 @@ async function main() {
         data: { email: r.email, name: r.name, username: r.username, emailVerified: true, locale: "en" },
       });
       await prisma.account.create({
-        data: { accountId: user.id, providerId: "credential", userId: user.id, password: await hashPassword("Peer123!") },
+        data: { accountId: user.id, providerId: "credential", userId: user.id, password: await hashPassword(REVIEWER_PASSWORD) },
       });
       await prisma.roleAssignment.create({ data: { userId: user.id, role: "STUDENT", grantedByUserId: INSTRUCTOR_ID } });
       console.log(`created ${r.email} -> ${user.id}`);
