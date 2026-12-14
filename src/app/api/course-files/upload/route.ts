@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+﻿import { NextRequest, NextResponse } from "next/server";
 import path from "node:path";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { can, getUserWithRoles } from "@/lib/authorization";
 import { storage } from "@/lib/storage";
 import { uploadVideoToBunny } from "@/lib/services/bunny-stream";
+import { signBunnyStatusToken } from "@/lib/services/bunny-status-token";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -94,7 +95,12 @@ export async function POST(req: NextRequest) {
     // are never written to disk and playback is served by Bunny's CDN.
     if (file.type.startsWith("video/")) {
       const bunnyVideoId = await uploadVideoToBunny(file, path.parse(file.name).name);
-      return NextResponse.json({ bunnyVideoId, type: "bunny" });
+      const uploadToken = signBunnyStatusToken({
+        videoId: bunnyVideoId,
+        courseId,
+        uploaderUserId: session.user.id,
+      });
+      return NextResponse.json({ bunnyVideoId, type: "bunny", uploadToken });
     }
 
     const key = `course-files/${courseId}/${purpose}/${crypto.randomUUID()}${ext}`;

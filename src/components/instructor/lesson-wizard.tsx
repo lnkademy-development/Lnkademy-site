@@ -55,6 +55,8 @@ interface VideoState {
   url: string | null;
   /** Bunny Stream GUID when the lesson video lives on Bunny, else null. */
   bunnyVideoId: string | null;
+  /** Short-lived server-signed token authorizing Bunny status polling for this upload. */
+  uploadToken: string | null;
   name: string | null;
   size: number;
   durationSec: number | null;
@@ -91,6 +93,7 @@ interface LessonWizardProps {
 const EMPTY_VIDEO: VideoState = {
   url: null,
   bunnyVideoId: null,
+  uploadToken: null,
   name: null,
   size: 0,
   durationSec: null,
@@ -129,6 +132,8 @@ interface CourseFileUploadResult {
   size?: number;
   /** Present when the server stored the video on Bunny instead of locally. */
   bunnyVideoId?: string;
+  /** Short-lived server-signed token for authorized status polling. */
+  uploadToken?: string;
   type?: "bunny";
 }
 
@@ -258,23 +263,28 @@ export function LessonWizard({
   }, []);
 
   const startBunnyPolling = useCallback(
-    (videoId: string, lessonId: string) => {
+    (videoId: string, lessonId: string, uploadToken: string) => {
       stopBunnyPolling();
       bunnyPollRef.current = setInterval(async () => {
         try {
-          const res = await fetch(
-            `/api/bunny/status?videoId=${encodeURIComponent(videoId)}`,
-            { cache: "no-store" }
-          );
+          const res = await fetch("/api/bunny/status", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ videoId, uploadToken }),
+            cache: "no-store",
+          });
           const data = (await res.json()) as { status?: string };
           if (data.status === "finished") {
             stopBunnyPolling();
             await fetchAndSaveBunnyTranscript(lessonId);
-          } else if (data.status === "error") {
+          } else if (data.status === "error" || res.status === 401 || res.status === 403) {
             stopBunnyPolling();
             setVideo((v) => ({
               ...v,
-              error: "Video processing failed on Bunny. Please upload the file again.",
+              error:
+                res.status === 401 || res.status === 403
+                  ? "Video status check is not authorized. Please save and refresh."
+                  : "Video processing failed on Bunny. Please upload the file again.",
             }));
           }
         } catch {
@@ -429,20 +439,23 @@ export function LessonWizard({
           ...v,
           url: null,
           bunnyVideoId: result.bunnyVideoId ?? null,
+          uploadToken: result.uploadToken ?? null,
           name: file.name,
           size: file.size,
           durationSec,
           uploading: false,
           progress: 100,
         }));
-        if (result.bunnyVideoId && lesson?.id) {
-          startBunnyPolling(result.bunnyVideoId, lesson.id);
-        }
+        // Edit mode: defer polling until save so the lesson row has the new
+        // bunnyVideoId before transcript/status persistence runs. Create mode
+        // also polls after create (below).
+
       } else {
         setVideo((v) => ({
           ...v,
           url: result.url ?? null,
           bunnyVideoId: null,
+          uploadToken: null,
           name: result.name ?? file.name,
           size: result.size ?? file.size,
           durationSec,
@@ -522,6 +535,11 @@ export function LessonWizard({
         payload.isPreview = isPreview;
 
         await updateLesson(payload);
+        // If a new Bunny video was uploaded in this edit session, poll only after
+        // the lesson row has been saved with the new bunnyVideoId.
+        if (video.bunnyVideoId && video.uploadToken) {
+          startBunnyPolling(video.bunnyVideoId, lesson.id, video.uploadToken);
+        }
         if (type === "PEER_REVIEW") {
           await savePeerReviewConfig({ lessonId: lesson.id, peerReview });
         }
@@ -580,8 +598,8 @@ export function LessonWizard({
         createdLessonIdRef.current = created.id;
         // In create mode the lesson row only exists now, so polling can only
         // persist the finished status from this point on.
-        if (video.bunnyVideoId) {
-          startBunnyPolling(video.bunnyVideoId, created.id);
+        if (video.bunnyVideoId && video.uploadToken) {
+          startBunnyPolling(video.bunnyVideoId, created.id, video.uploadToken);
         }
         if (type === "PEER_REVIEW") {
           await savePeerReviewConfig({ lessonId: created.id, peerReview });

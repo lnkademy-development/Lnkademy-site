@@ -218,4 +218,5 @@ export const RATE_LIMITS = {
   PASSWORD_RESET_REQUEST: { points: 5, duration: 900 } as RateLimitConfig,
   PASSWORD_RESET_SUBMIT: { points: 10, duration: 900 } as RateLimitConfig,
   AI_CHAT: { points: 30, duration: 60 } as RateLimitConfig,
+  BUNNY_STATUS_POLL: { points: 30, duration: 60 } as RateLimitConfig,
 } as const;
