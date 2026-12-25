@@ -181,7 +181,7 @@
     "password": "Password",
     "confirmPassword": "Confirm Password",
     "name": "Full Name",
-    "forgotPassword": "Forgot password?",
+    "forgotPasswordLink": "Forgot password?",
     "noAccount": "Don't have an account?",
     "hasAccount": "Already have an account?",
     "signInButton": "Sign In",

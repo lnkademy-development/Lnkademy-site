@@ -143,7 +143,7 @@ export default function SignInPage() {
               href="/forgot-password"
               className="text-sm text-primary hover:text-primary-light font-medium"
             >
-              {t('forgotPassword')}
+              {t('forgotPasswordLink')}
             </Link>
           </div>
 
