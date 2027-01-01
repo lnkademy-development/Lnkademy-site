@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { EmptyState } from "@/components/ui/empty-state";
 import Link from "next/link";
 import { headers } from "next/headers";
 import {
@@ -729,6 +730,12 @@ async function ModulesPanel({ modules, slug }: { modules: Array<{
     <section className="bg-surface rounded-xl border border-border p-6">
       <SectionHeader title={t('course.detail.modulesTitle')} subtitle={t('course.detail.modulesSubtitle')} />
       <div className="space-y-3">
+        {modules.length === 0 ? (
+          <EmptyState
+            title={t('emptyStates.noModules')}
+            description={t('emptyStates.noModulesHint')}
+          />
+        ) : null}
         {modules.map((mod, i) => (
           <ModuleLessons
             key={mod.id}

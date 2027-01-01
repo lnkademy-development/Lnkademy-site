@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { EmptyState } from "@/components/ui/empty-state";
 import { getTranslations } from "next-intl/server";
 import { CheckCircle, Clock, GraduationCap, Languages, Star, Users, Tag } from "lucide-react";
 import { loadLearnCourse } from "@/lib/learn-course";
@@ -51,6 +52,15 @@ export default async function InfoPage({ params }: InfoPageProps) {
               {t("learningOutcomes")}
             </h2>
             <ul className="bg-surface border border-border rounded-xl p-6 space-y-2.5">
+              {course.learningOutcomes.length === 0 ? (
+                <li>
+                  <EmptyState
+                    compact
+                    title={t("emptyStates.noOutcomes")}
+                    description={t("emptyStates.noOutcomesHint")}
+                  />
+                </li>
+              ) : null}
               {course.learningOutcomes.map((outcome, i) => (
                 <li key={i} className="flex items-start gap-2 text-sm text-text">
                   <CheckCircle className="w-4 h-4 text-accent flex-shrink-0 mt-0.5" aria-hidden="true" />
@@ -164,6 +174,9 @@ export default async function InfoPage({ params }: InfoPageProps) {
               {tc("tags")}
             </h2>
             <div className="flex flex-wrap gap-2">
+              {course.tags.length === 0 ? (
+                <EmptyState compact title={tc("emptyStates.noTags")} />
+              ) : null}
               {course.tags.map((tag) => (
                 <span key={tag} className="px-3 py-1 bg-surface border border-border rounded-full text-xs text-text-muted">
                   {tag}
@@ -178,6 +191,14 @@ export default async function InfoPage({ params }: InfoPageProps) {
             {tc("syllabus")}
           </h2>
           <div className="bg-surface border border-border rounded-xl divide-y divide-border">
+            {data.modules.length === 0 ? (
+              <div className="p-4">
+                <EmptyState
+                  title={t("emptyStates.noSyllabus")}
+                  description={t("emptyStates.noSyllabusHint")}
+                />
+              </div>
+            ) : null}
             {data.modules.map((mod, idx) => (
               <div key={mod.id} className="p-5">
                 <p className="text-sm font-semibold text-text mb-2">

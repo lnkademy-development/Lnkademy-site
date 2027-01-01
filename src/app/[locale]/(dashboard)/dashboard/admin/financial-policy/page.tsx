@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   listCommissionRules,
   createCommissionRuleForSuperAdmin,
@@ -211,6 +212,17 @@ function CommissionTab({
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
+            {rules.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="p-3">
+                  <EmptyState
+                    compact
+                    title={tc("emptyStates.noCommissionRules")}
+                    description={tc("emptyStates.noCommissionRulesHint")}
+                  />
+                </td>
+              </tr>
+            ) : null}
             {rules.map((rule) => (
               <tr key={rule.id} className="hover:bg-surface-alt">
                 <td className="p-3">
@@ -400,6 +412,17 @@ function TiersTab({
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
+            {tiers.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="p-3">
+                  <EmptyState
+                    compact
+                    title={tc("emptyStates.noValidityTiers")}
+                    description={tc("emptyStates.noValidityTiersHint")}
+                  />
+                </td>
+              </tr>
+            ) : null}
             {tiers.map((tier) => (
               <tr key={tier.id} className="hover:bg-surface-alt">
                 <td className="p-3 font-medium text-text">{tier.label}</td>

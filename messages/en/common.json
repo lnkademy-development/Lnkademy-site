@@ -3520,5 +3520,18 @@
     "retry": "Retry",
     "sendError": "Something went wrong and your message may not have been sent.",
     "typing": "Assistant is replying"
+  },
+  "emptyStates": {
+    "noModules": "This course has no published lessons yet",
+    "noModulesHint": "Lessons appear here once the instructor publishes them. You can still read about the course and check back later.",
+    "noOutcomes": "No learning outcomes listed",
+    "noOutcomesHint": "The instructor has not described what you will be able to do by the end of this course.",
+    "noTags": "No topics tagged yet",
+    "noSyllabus": "No lessons available yet",
+    "noSyllabusHint": "This course has no published modules, so there is nothing to work through yet.",
+    "noCommissionRules": "No commission rules set",
+    "noCommissionRulesHint": "Add a rule to say what share of a sale goes where. Until one exists, the platform default applies.",
+    "noValidityTiers": "No validity tiers set",
+    "noValidityTiersHint": "Tiers set how long a purchased promo code stays usable. Add one to offer time-limited codes."
   }
 }
