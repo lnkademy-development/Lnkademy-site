@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { apiErrorResponse } from "@/lib/api/errors";
+import { clientKey } from "@/lib/api/client-key";
 import path from "node:path";
 import { storage } from "@/lib/storage";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
@@ -48,7 +49,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "FILE_TOO_LARGE" }, { status: 413 });
     }
 
-    const { allowed } = await checkRateLimit(`form-upload:${form.id}`, RATE_LIMITS.FORM_SUBMIT);
+    // Per client, not per form: keying on the form alone let one visitor burn
+    // the budget for every other visitor of that form.
+    const { allowed } = await checkRateLimit(
+      `form-upload:${clientKey(req)}:${form.id}`,
+      RATE_LIMITS.FORM_SUBMIT,
+    );
     if (!allowed) {
       return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429 });
     }
