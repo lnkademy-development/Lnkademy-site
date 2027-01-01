@@ -1,7 +1,6 @@
 "use server";
 
 import { auth } from "@/lib/auth";
-import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles } from "@/lib/authorization";
@@ -30,11 +29,6 @@ export async function submitProject(input: {
   submissionUrl: string;
 }) {
   const { userId } = await requireStudentSession();
-
-  // A submission is a write a student can repeat at machine speed; ten a
-  // minute is far above what filling the form allows.
-  const { allowed } = await checkRateLimit(`project-submit:${userId}`, RATE_LIMITS.FORM_SUBMIT);
-  if (!allowed) throw new Error("RATE_LIMITED: You are submitting too quickly. Please wait a moment.");
 
   const parsed = submitProjectSchema.parse(input);
 
