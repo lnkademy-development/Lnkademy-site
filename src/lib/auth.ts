@@ -5,6 +5,7 @@ import { nextCookies } from "better-auth/next-js";
 import { db } from "@/lib/db";
 import { getNotificationTransport } from "@/lib/services/notification";
 import { getBooleanSetting } from "@/lib/services/settings";
+import { renderAuthEmail } from "@/lib/services/auth-emails";
 import { checkRateLimit, RATE_LIMITS, RateLimitStoreUnavailableError } from "@/lib/rate-limit";
 
 export const auth = betterAuth({
@@ -88,6 +89,24 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: true,
+    // The link is built by Better Auth from BETTER_AUTH_URL, so it points at the
+    // public origin in production (asserted at boot in email-config.ts).
+    resetPasswordTokenExpiresIn: 60 * 60,
+    sendResetPassword: async ({ user, url }) => {
+      const transport = getNotificationTransport();
+      await transport.send({
+        to: user.email,
+        subject: "Reset your Lnkademy password",
+        html: renderAuthEmail({
+          heading: "Reset your password",
+          intro: `Hi ${user.name || "there"}, someone asked to reset the password for this account. The link below works for one hour.`,
+          ctaLabel: "Choose a new password",
+          url,
+          footnote:
+            "If this was not you, ignore this email: your password stays as it is and nothing changes.",
+        }),
+      });
+    },
   },
   socialProviders: {
     google: {
@@ -120,20 +139,13 @@ export const auth = betterAuth({
         await transport.send({
           to: user.email,
           subject: "Verify your Lnkademy email",
-          html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px;">
-            <h2 style="color:#111;">Verify your email address</h2>
-            <p style="color:#4b5563;font-size:15px;line-height:1.7;">
-              Hi ${user.name || "there"}, click the button below to verify your email address and activate your Lnkademy account.
-            </p>
-            <a href="${url}" style="display:inline-block;padding:12px 24px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;font-weight:600;margin:16px 0;">
-              Verify email
-            </a>
-            <p style="color:#9ca3af;font-size:12px;line-height:1.6;">
-              If the button doesn't work, copy and paste this link into your browser:<br/>
-              <a href="${url}" style="color:#2563eb;word-break:break-all;">${url}</a>
-            </p>
-            <p style="color:#9ca3af;font-size:12px;">If you did not create an account, you can safely ignore this email.</p>
-          </div>`,
+          html: renderAuthEmail({
+            heading: "Verify your email address",
+            intro: `Hi ${user.name || "there"}, confirm this address to activate your Lnkademy account.`,
+            ctaLabel: "Verify email",
+            url,
+            footnote: "If you did not create an account, you can ignore this email.",
+          }),
         });
       } catch (e) {
         console.error("[auth] Failed to send verification email:", e instanceof Error ? e.message : e);

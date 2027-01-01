@@ -16,10 +16,17 @@ export interface NotificationTransport {
 
 export class ConsoleLogTransport implements NotificationTransport {
   async send(payload: NotificationTransportPayload): Promise<void> {
-    console.log("[NOTIFICATION TRANSPORT — ConsoleLog]", {
+    // Deliberately loud: nothing left this process. Every link in this message
+    // (verification, password reset) exists only in the server log.
+    // The links are the point: in development the verification and
+    // password-reset flows are driven from this log, so print them whole rather
+    // than as a truncated HTML blob.
+    const links = [...new Set([...payload.html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]))];
+    console.log("[EMAIL NOT SENT — DEVELOPMENT TRANSPORT] logged, not delivered", {
       to: payload.to,
       subject: payload.subject,
-      html: payload.html.slice(0, 200) + (payload.html.length > 200 ? "..." : ""),
+      links,
+      html: payload.html.slice(0, 160) + (payload.html.length > 160 ? "..." : ""),
     });
   }
 }
@@ -35,6 +42,33 @@ function resolveTransport(): NotificationTransport {
 
   const transportPref = process.env.NOTIFICATION_TRANSPORT?.toLowerCase();
   const hasResendKey = Boolean(process.env.RESEND_API_KEY);
+  const isProduction = process.env.NODE_ENV === "production";
+
+  // In production there is no silent fallback. A console transport means every
+  // verification and password-reset email is written to a log file and dropped,
+  // which looks like "the site is up" while nobody can finish signing up.
+  if (isProduction) {
+    if (transportPref === "console") {
+      throw new Error(
+        "EMAIL_NOT_CONFIGURED: NOTIFICATION_TRANSPORT=console is the development transport. " +
+          "In production it drops every verification and password-reset email. Set RESEND_API_KEY and EMAIL_FROM, or unset NOTIFICATION_TRANSPORT.",
+      );
+    }
+    if (!hasResendKey) {
+      throw new Error(
+        "EMAIL_NOT_CONFIGURED: RESEND_API_KEY is not set. Every verification and password-reset email would be dropped.",
+      );
+    }
+    if (!process.env.EMAIL_FROM?.trim()) {
+      throw new Error(
+        "EMAIL_NOT_CONFIGURED: EMAIL_FROM is not set. Resend's default sender (onboarding@resend.dev) only delivers to the Resend account owner, " +
+          "so real students would never receive anything. Set EMAIL_FROM to a verified sender on your domain.",
+      );
+    }
+    activeTransport = new ResendTransport();
+    console.log("[notification] Transport: ResendTransport");
+    return activeTransport;
+  }
 
   const useResend =
     transportPref === "resend" ||
@@ -50,7 +84,7 @@ function resolveTransport(): NotificationTransport {
     }
   } else {
     activeTransport = new ConsoleLogTransport();
-    console.log("[notification] Transport: ConsoleLogTransport (no RESEND_API_KEY)");
+    console.log("[notification] Transport: DEVELOPMENT console logging (nothing is delivered). Set RESEND_API_KEY to send real email.");
   }
 
   return activeTransport!;

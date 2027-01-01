@@ -222,7 +222,18 @@
       "resendSuccess": "تم إرسال البريد! تحقق من صندوق الوارد.",
       "resendError": "فشل الإرسال. حاول مرة أخرى.",
       "backToSignIn": "العودة إلى تسجيل الدخول"
-    }
+    },
+    "forgotPasswordTitle": "نسيت كلمة السر؟",
+    "forgotPasswordSubtitle": "اكتب بريدك الإلكتروني وهنبعتلك رابط تختار منه كلمة سر جديدة.",
+    "sendResetLink": "ابعت رابط الاستعادة",
+    "resetLinkSentBody": "لو البريد ده مسجل عندنا، رابط الاستعادة في الطريق. صالح لمدة ساعة.",
+    "backToSignIn": "رجوع لتسجيل الدخول",
+    "resetPasswordTitle": "اختار كلمة سر جديدة",
+    "resetPasswordSubtitle": "اختار كلمة سر ما استخدمتهاش هنا قبل كده.",
+    "newPassword": "كلمة السر الجديدة",
+    "setPassword": "احفظ كلمة السر",
+    "passwordUpdated": "تم تحديث كلمة السر. سجّل الدخول بالجديدة.",
+    "invalidResetLinkBody": "الرابط ده غير صالح أو انتهت صلاحيته. اطلب رابط جديد."
   },
   "homepage": {
     "hero": {

@@ -222,7 +222,18 @@
       "resendSuccess": "Verification email sent! Check your inbox.",
       "resendError": "Failed to send. Please try again.",
       "backToSignIn": "Back to sign in"
-    }
+    },
+    "forgotPasswordTitle": "Forgot your password?",
+    "forgotPasswordSubtitle": "Enter your email and we will send you a link to choose a new password.",
+    "sendResetLink": "Send reset link",
+    "resetLinkSentBody": "If that email is registered, a reset link is on its way. It works for one hour.",
+    "backToSignIn": "Back to sign in",
+    "resetPasswordTitle": "Choose a new password",
+    "resetPasswordSubtitle": "Pick something you have not used here before.",
+    "newPassword": "New password",
+    "setPassword": "Save new password",
+    "passwordUpdated": "Your password has been updated. Sign in with the new one.",
+    "invalidResetLinkBody": "This reset link is invalid or has expired. Request a new one."
   },
   "homepage": {
     "hero": {
@@ -1261,7 +1272,6 @@
       "customHtmlPreview": "Live preview (sandboxed — scripts disabled)",
       "customHtmlRefreshPreview": "Refresh preview",
       "customHtmlHint": "Your HTML/CSS runs in a sandboxed iframe: no scripts, no forms, and only images uploaded to LNKADEMY storage load. External URLs, event handlers, and JavaScript are stripped automatically.",
-      "journeyTitle": "My Journey",
       "journeySubtitle": "A timeline of your milestones as an instructor on LNKADEMY.",
       "journeyEmpty": "No milestones yet. Publish a course or complete a Hub lesson to start your journey.",
       "journeyBadges": "{count} badges",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { authClient, signIn } from "@/lib/auth-client";
 import { getUserRoles } from "@/actions/auth";
@@ -24,6 +24,12 @@ export default function SignInPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [passwordReset, setPasswordReset] = useState(false);
+
+  // The reset page sends people here with ?reset=1 once the password is changed.
+  useEffect(() => {
+    setPasswordReset(new URLSearchParams(window.location.search).get("reset") === "1");
+  }, []);
 
   const handleGoogleSignIn = () => {
     authClient.signIn.social({ provider: "google" });
@@ -102,6 +108,11 @@ export default function SignInPage() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {passwordReset && !error && (
+            <div className="p-3 rounded-lg bg-success/10 border border-success/20 text-success text-sm">
+              {t('passwordUpdated')}
+            </div>
+          )}
           {error && (
             <div className="p-3 rounded-lg bg-error/10 border border-error/20 text-error text-sm">
               {error}
@@ -136,6 +147,11 @@ export default function SignInPage() {
               className="w-full px-3 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary text-text"
               placeholder={t('passwordPlaceholder')}
             />
+            <div className="text-right mt-1">
+              <Link href="/forgot-password" className="text-sm text-primary hover:text-primary-light font-medium">
+                {t('forgotPassword')}
+              </Link>
+            </div>
           </div>
 
           <button
