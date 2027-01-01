@@ -31,7 +31,7 @@ import { CourseDetailTabs } from "@/components/courses/course-detail-tabs";
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
 
 interface DiplomaDetailPageProps {
-  params: Promise<{ slug: string }>;
+  params: Promise<{ locale: string; slug: string }>;
 }
 
 export async function generateMetadata(props: DiplomaDetailPageProps): Promise<Metadata> {

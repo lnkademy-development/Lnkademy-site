@@ -9,7 +9,7 @@ import { getOrganizationBySlug, getActiveOrganizations } from "@/actions/organiz
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
 
 interface OrgPageProps {
-  params: Promise<{ slug: string }>;
+  params: Promise<{ locale: string; slug: string }>;
 }
 
 export async function generateStaticParams() {

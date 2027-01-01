@@ -11,7 +11,7 @@ import { ProfileActions } from "@/components/profile/profile-actions";
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
 
 interface StudentPageProps {
-  params: Promise<{ username: string }>;
+  params: Promise<{ locale: string; username: string }>;
 }
 
 export async function generateMetadata(props: StudentPageProps): Promise<Metadata> {

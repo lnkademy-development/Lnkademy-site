@@ -20,7 +20,7 @@ import { getCspNonce } from "@/lib/csp";
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
 
 interface InstructorPageProps {
-  params: Promise<{ id: string }>;
+  params: Promise<{ locale: string; id: string }>;
 }
 
 export async function generateMetadata(props: InstructorPageProps): Promise<Metadata> {
