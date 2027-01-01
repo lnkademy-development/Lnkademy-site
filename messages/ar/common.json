@@ -2324,7 +2324,9 @@
     "verifiedDiplomaCertificate": "تم التحقق من شهادة الدبلومة هذه بواسطة LNKADEMY",
     "diploma": "الدبلومة",
     "viewDiploma": "عرض الدبلومة",
-    "certifiedBy": "شهادة صادرة عن"
+    "certifiedBy": "شهادة صادرة عن",
+    "rateLimitedTitle": "طلبات كثيرة جداً",
+    "rateLimitedDesc": "يتم طلب هذه الصفحة مرات كثيرة من اتصالك. يرجى الانتظار دقيقة ثم المحاولة مرة أخرى."
   },
   "forInstructors": {
     "title": "درّس على لينكاديمي",

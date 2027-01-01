@@ -2325,7 +2325,9 @@
     "verifiedDiplomaCertificate": "This diploma certificate has been verified by LNKADEMY",
     "diploma": "Diploma",
     "viewDiploma": "View diploma",
-    "certifiedBy": "Certified by"
+    "certifiedBy": "Certified by",
+    "rateLimitedTitle": "Too many requests",
+    "rateLimitedDesc": "This page is being requested too often from your connection. Please wait a minute and try again."
   },
   "forInstructors": {
     "title": "Teach on LNKADEMY",

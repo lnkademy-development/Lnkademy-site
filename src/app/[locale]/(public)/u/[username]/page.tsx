@@ -7,6 +7,7 @@ import { getStudentProfile } from "@/actions/profile";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { ProfileActions } from "@/components/profile/profile-actions";
+import { allowPublicRead } from "@/lib/public-read-limit";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
 
@@ -16,6 +17,9 @@ interface StudentPageProps {
 
 export async function generateMetadata(props: StudentPageProps): Promise<Metadata> {
   const { locale, username } = await props.params;
+  if (!(await allowPublicRead("profile"))) {
+    return buildPageMetadata({ locale, path: `/u/${username}`, title: "Too many requests", noindex: true });
+  }
   const data = await getStudentProfile(username);
 
   if (!data) {
@@ -37,6 +41,16 @@ export async function generateMetadata(props: StudentPageProps): Promise<Metadat
 
 export default async function StudentProfilePage(props: StudentPageProps) {
   const { username } = await props.params;
+  if (!(await allowPublicRead("profile"))) {
+    return (
+      <div data-public-read-limit="profile" className="min-h-screen bg-surface-alt flex items-center justify-center p-4">
+        <div className="bg-surface border border-border rounded-xl p-8 max-w-md w-full text-center">
+          <h1 className="text-xl font-bold text-text mb-2">Too many requests</h1>
+          <p className="text-text-muted">This page is being requested too often from your connection. Please wait a minute and try again.</p>
+        </div>
+      </div>
+    );
+  }
   const data = await getStudentProfile(username);
 
   const session = await auth.api.getSession({

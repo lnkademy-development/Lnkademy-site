@@ -6,6 +6,7 @@ import { getDiplomaCertificateByCode } from "@/actions/diploma-certificates";
 import { PdfDownloadButton } from "@/components/certificates/pdf-download-button";
 import { resolveCertificateTemplate } from "@/lib/certificates/templates";
 import { db } from "@/lib/db";
+import { allowPublicRead } from "@/lib/public-read-limit";
 import { getTranslations } from "next-intl/server";
 import type { Metadata } from "next";
 import { buildPageMetadata, STATIC_PAGE_COPY } from "@/lib/seo";
@@ -23,6 +24,12 @@ export async function generateMetadata({ params }: VerifyPageProps): Promise<Met
   const { locale, code } = await params;
   const path = `/verify/${code}`;
   const copy = STATIC_PAGE_COPY.verify[locale === "ar" ? "ar" : "en"];
+
+  // A verification page resolves several certificates; refuse before the
+  // lookups rather than after them.
+  if (!(await allowPublicRead("verify"))) {
+    return buildPageMetadata({ locale, path, title: copy.title, description: copy.description, noindex: true });
+  }
 
   const course = await getCertificateByCode(code);
   if (course) {
@@ -60,6 +67,26 @@ export async function generateMetadata({ params }: VerifyPageProps): Promise<Met
 export default async function VerifyCertificatePage(props: VerifyPageProps) {
   const { code } = await props.params;
   const t = await getTranslations('certificates');
+
+  if (!(await allowPublicRead("verify"))) {
+    return (
+      <div data-public-read-limit="verify" className="min-h-screen bg-surface-alt flex items-center justify-center p-4">
+        <div className="bg-surface border border-border rounded-xl p-8 max-w-md w-full text-center">
+          <div className="w-16 h-16 rounded-full bg-error/15 flex items-center justify-center mx-auto mb-4">
+            <Award className="w-8 h-8 text-error" />
+          </div>
+          <h1 className="text-xl font-bold text-text mb-2">{t('rateLimitedTitle')}</h1>
+          <p className="text-text-muted mb-6">{t('rateLimitedDesc')}</p>
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"
+          >
+            {t('goToHomepage')}
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   const course = await getCertificateByCode(code);
   const volunteer = !course

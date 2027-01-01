@@ -141,6 +141,9 @@ export const RATE_LIMITS = {
   NEWSLETTER_SUBSCRIBE: { points: 5, duration: 60 } as RateLimitConfig,
   HUB_ASSISTANT: { points: 12, duration: 60 } as RateLimitConfig,
   FORM_SUBMIT: { points: 10, duration: 60 } as RateLimitConfig,
+  // Public pages that look several things up per request (certificate
+  // verification, public profiles). Generous for a person, useless for a loop.
+  PUBLIC_READ: { points: 60, duration: 60 } as RateLimitConfig,
   // Per-address ceilings behind the per-client ones: one address cannot be
   // flooded from a pool of clients, and a person filling a form twice an hour
   // never notices them.
