@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
-import { issueCertificate } from "@/actions/certificate";
+import { issueCertificate } from "@/lib/services/certificate-issuance";
 import { enqueueRecommendationRecompute } from "@/lib/queue";
 import { recomputeInstructorBadges } from "@/lib/services/badges";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";

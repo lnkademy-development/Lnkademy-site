@@ -480,7 +480,7 @@ export async function createReview(input: {
         });
         if (mod) {
           try {
-            const { issueCertificate } = await import("@/actions/certificate");
+            const { issueCertificate } = await import("@/lib/services/certificate-issuance");
             await issueCertificate({ userId: submission.userId, courseId: mod.module.courseId });
           } catch {
             // Best-effort: don't fail the review if certificate issuance has an issue

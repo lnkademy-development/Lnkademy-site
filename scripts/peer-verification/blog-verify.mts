@@ -19,7 +19,8 @@ const env = Object.fromEntries(
 for (const k of Object.keys(env)) if (process.env[k] === undefined) process.env[k] = env[k];
 
 const { db } = await import("@/lib/db");
-const { checkBlogSlugAvailable, publishArticleCore, toggleFeaturedCore } = await import("@/actions/blog");
+const { checkBlogSlugAvailable, toggleFeaturedCore } = await import("@/actions/blog");
+const { publishArticleCore } = await import("@/lib/services/blog-publishing");
 const { getPublishedBlogArticles, getPublishedBlogArticleBySlug } = await import("@/actions/blog");
 const { getRoutePrefixes } = await import("@/lib/dynamic-form-paths");
 

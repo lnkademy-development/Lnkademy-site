@@ -13,8 +13,8 @@ const env = Object.fromEntries(
 );
 for (const k of Object.keys(env)) if (process.env[k] === undefined) process.env[k] = env[k];
 const { db } = await import("@/lib/db");
-const { issueCertificate } = await import("@/actions/certificate");
-const { tryIssueDiplomaCertificate } = await import("@/actions/diploma-certificates");
+const { issueCertificate } = await import("@/lib/services/certificate-issuance");
+const { tryIssueDiplomaCertificate } = await import("@/lib/services/diploma-certificate-issuance");
 
 const STUDENT_EMAIL = "student@lnkademy.com";
 const JAVA_SLUG = "java-course";

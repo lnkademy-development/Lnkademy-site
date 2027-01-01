@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { getNumberSetting } from "@/lib/services/settings";
 import { recomputeInstructorBadges } from "@/lib/services/badges";
 import { requireEnrollment } from "@/actions/enrollment";
-import { issueCertificate } from "@/actions/certificate";
+import { issueCertificate } from "@/lib/services/certificate-issuance";
 import { enqueueRecommendationRecompute } from "@/lib/queue";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { createAuditLog } from "@/lib/services/audit";

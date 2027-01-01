@@ -535,7 +535,7 @@ export async function markHubLessonComplete(input: HubMarkCompleteInput) {
  */
 async function issueHubCertificateBestEffort(userId: string, programId: string) {
   try {
-    const { tryIssueHubProgramCertificate } = await import("@/actions/hub-certificates");
+    const { tryIssueHubProgramCertificate } = await import("@/lib/services/hub-certificate-issuance");
     await tryIssueHubProgramCertificate(userId, programId);
   } catch (e) {
     console.error("[learning-center] hub certificate issuance failed:", e);
