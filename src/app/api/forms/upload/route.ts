@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { declaredBodyTooLarge, payloadTooLarge } from "@/lib/api/body-limit";
 import { apiErrorResponse } from "@/lib/api/errors";
 import { clientKey } from "@/lib/api/client-key";
 import path from "node:path";
@@ -15,8 +16,12 @@ export const runtime = "nodejs";
  * answers can only reference this endpoint. Server-authoritative limits come
  * from the published form's file field config, not the client.
  */
+
+/** Nothing a public form may send should approach this. */
+const FORM_UPLOAD_CEILING_BYTES = 25 * 1024 * 1024;
 export async function POST(req: NextRequest) {
   try {
+  if (declaredBodyTooLarge(req, FORM_UPLOAD_CEILING_BYTES)) return payloadTooLarge(FORM_UPLOAD_CEILING_BYTES);
     const formData = await req.formData();
     const formPathRaw = formData.get("formPath");
     const file = formData.get("file");

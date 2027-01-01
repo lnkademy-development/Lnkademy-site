@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { declaredBodyTooLarge, payloadTooLarge } from "@/lib/api/body-limit";
 import { apiErrorResponse } from "@/lib/api/errors";
 import path from "node:path";
 import { headers } from "next/headers";
@@ -16,6 +17,7 @@ const MAX_BYTES = 20 * 1024 * 1024;
 
 export async function POST(req: NextRequest) {
   try {
+  if (declaredBodyTooLarge(req, MAX_BYTES)) return payloadTooLarge(MAX_BYTES);
     const session = await auth.api.getSession({ headers: await headers() });
     if (!session?.user?.id) {
       return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
