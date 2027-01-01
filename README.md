@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>An Arabic-first education marketplace that starts with the instructor.</b><br />
+  <b>Empower the instructors. Improve the education.</b><br />
   Lnkademy trains independent experts to turn what they know into courses people finish, then gives them a marketplace to sell them.<br />
   Courses, diplomas, an Instructor Hub, certificates, wallets and the admin tooling to run all of it.
 </p>
