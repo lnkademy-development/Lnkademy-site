@@ -2,103 +2,12 @@ import "dotenv/config";
 import { Prisma, PrismaClient, Role, ScopeType, CertificateTemplateType } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { hashPassword } from "better-auth/crypto";
-import { LEGACY_RULES } from "../src/lib/services/hub-assistant";
+import { seedReferenceData } from "./reference-data";
 
 const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL!,
 });
 const prisma = new PrismaClient({ adapter });
-
-const PLATFORM_SETTINGS = [
-  { key: "min_payout_amount_egp", value: "500", valueType: "NUMBER" as const, description: "Minimum payout amount in EGP" },
-  { key: "enrollment_requires_approval", value: "false", valueType: "BOOLEAN" as const, description: "Whether enrollment requires admin approval after wallet debit" },
-  { key: "certificate_min_progress", value: "100", valueType: "NUMBER" as const, description: "Minimum progress percentage to issue certificate" },
-  { key: "lesson_completion_threshold", value: "80", valueType: "NUMBER" as const, description: "Watch time percentage to auto-complete a lesson" },
-  { key: "sponsored_placement_default_days", value: "30", valueType: "NUMBER" as const, description: "Default sponsored placement duration in days" },
-  { key: "max_video_url_requests_per_hour", value: "60", valueType: "NUMBER" as const, description: "Rate limit for video URL requests per user per hour" },
-  { key: "platform_currency", value: "EGP", valueType: "STRING" as const, description: "Platform default currency" },
-  { key: "platform_name", value: "LNKADEMY", valueType: "STRING" as const, description: "Platform display name" },
-  { key: "support_email", value: "support@lnkademy.com", valueType: "STRING" as const, description: "Support contact email" },
-  { key: "instructor_earning_percent", value: "70", valueType: "NUMBER" as const, description: "Percentage of enrollment price credited to instructor as earning" },
-  { key: "payout_sla_days", value: "7", valueType: "NUMBER" as const, description: "SLA window in days for admin to process payout requests" },
-  { key: "admin_max_commission_rate", value: "0.5", valueType: "NUMBER" as const, description: "Maximum commission rate (0-1) that Admins can set for per-instructor overrides" },
-  { key: "instructor_badge_weight", value: "0.05", valueType: "NUMBER" as const, description: "Weight (0-1) of instructor badge standing inside the Phase 11 recommendation composite score" },
-  { key: "affiliate_program_enabled", value: "true", valueType: "BOOLEAN" as const, description: "Whether the affiliate program is active platform-wide (paused disables new commission attribution)" },
-  { key: "affiliate_attribution_window_days", value: "7", valueType: "NUMBER" as const, description: "Attribution window in days: a referred user's first purchase must happen within this window to earn the affiliate commission" },
-  { key: "signup_verification_enabled", value: "true", valueType: "BOOLEAN" as const, description: "Whether new users must verify their email before accessing the dashboard. Disable to allow immediate access." },
-  { key: "deep_analysis_course_price", value: "50", valueType: "NUMBER" as const, description: "Price in EGP for an instructor deep analysis request per standard course" },
-  { key: "deep_analysis_diploma_price", value: "100", valueType: "NUMBER" as const, description: "Price in EGP for an instructor deep analysis request per diploma/bundle" },
-  { key: "topup_phone_required", value: "true", valueType: "BOOLEAN" as const, description: "Whether the phone number used to top up is required in the top-up form" },
-  { key: "topup_info_text", value: "We are transitioning from Egyptian wallets to International payment methods. International will work soon.", valueType: "STRING" as const, description: "Informational text displayed on the top-up form" },
-  { key: "help_content", value: JSON.stringify({ student: { en: { videoUrl: "", videoTitle: "", articles: [] }, ar: { videoUrl: "", videoTitle: "", articles: [] } }, instructor: { en: { videoUrl: "", videoTitle: "", articles: [] }, ar: { videoUrl: "", videoTitle: "", articles: [] } }, volunteer: { en: { videoUrl: "", videoTitle: "", articles: [] }, ar: { videoUrl: "", videoTitle: "", articles: [] } }, affiliate: { en: { videoUrl: "", videoTitle: "", articles: [] }, ar: { videoUrl: "", videoTitle: "", articles: [] } } }), valueType: "JSON" as const, description: "Per-role help/How-to content for the LNKADEMY help tab (video + articles per role per language)" },
-  { key: "default_homepage_layout", value: JSON.stringify([
-    { type: "search_hero", enabled: true, order: 0, config: {} },
-    { type: "category_pills", enabled: true, order: 1, config: {} },
-    { type: "trending_courses", enabled: true, order: 2, config: {} },
-    { type: "popular_courses", enabled: true, order: 3, config: {} },
-    { type: "new_releases", enabled: true, order: 4, config: {} },
-    { type: "category_browser", enabled: true, order: 5, config: {} },
-    { type: "sponsored", enabled: true, order: 6, config: {} },
-    { type: "why_lnkademy", enabled: true, order: 7, config: {} },
-    { type: "best_instructors", enabled: true, order: 8, config: {} },
-  ]), valueType: "JSON" as const, description: "Default homepage section layout" },
-  { key: "ai_student_daily_limit", value: "30", valueType: "NUMBER" as const, description: "Max student-bot messages per user per course per day" },
-  { key: "ai_student_lifetime_limit", value: "300", valueType: "NUMBER" as const, description: "Max student-bot messages per user per course lifetime" },
-  { key: "ai_instructor_daily_limit", value: "50", valueType: "NUMBER" as const, description: "Max instructor-bot messages per user per course per day" },
-  { key: "ai_instructor_general_daily_limit", value: "30", valueType: "NUMBER" as const, description: "Max instructor-bot messages per user per day across all courses" },
-  { key: "ai_max_input_tokens_per_message", value: "4000", valueType: "NUMBER" as const, description: "Max input tokens per outbound AI request message" },
-  { key: "ai_max_messages_per_minute", value: "8", valueType: "NUMBER" as const, description: "Max AI chatbot messages per user per minute" },
-  { key: "ai_chatbot_memory_messages", value: "10", valueType: "NUMBER" as const, description: "Max conversation history messages included as model context (last N)" },
-];
-
-const FEATURE_FLAGS_SEED = [
-  { key: "affiliate_program", label: "Affiliate Program", description: "Enables the affiliate program: referral links, commission attribution, and the affiliate dashboard platform-wide.", enabled: true, defaultValue: true },
-  { key: "ai_hub_assistant", label: "AI Hub Assistant", description: "Enables the instructor Hub Assistant AI chat and AI-assisted hub service requests.", enabled: true, defaultValue: true },
-  { key: "code_execution", label: "Code Execution", description: "Enables running student code in code exercises (sandboxed execution).", enabled: true, defaultValue: true },
-  { key: "diplomas", label: "Diplomas", description: "Enables diplomas platform-wide: creation, catalog pages, enrollment, and purchase.", enabled: true, defaultValue: true },
-  { key: "promo_codes", label: "Promo Codes", description: "Enables promo code redemption on course/diploma purchases and instructor promo-code package purchases.", enabled: true, defaultValue: true },
-  { key: "advertising_purchases", label: "Advertising / Boost Purchases", description: "Enables instructor purchases of sponsored placements and advertising campaigns.", enabled: true, defaultValue: true },
-  { key: "explore_menu", label: "Explore Menu", description: "Shows the Explore mega-menu in the main navigation.", enabled: true, defaultValue: true },
-  { key: "help_tab", label: "Help / How To Use LNKADEMY", description: "Shows the 'How to use LNKADEMY' help tab in all user dashboards.", enabled: true, defaultValue: true },
-  { key: "instructor_referral", label: "Instructor Referral Program", description: "Enables the instructor referral program: referral links, referral stats, and balances for referring new instructors.", enabled: true, defaultValue: true },
-  { key: "instructor_assistants", label: "Instructor Assistants (Team Roles)", description: "Enables instructor assistants: inviting assistant accounts and delegating course management tasks (editing, analytics, replies).", enabled: true, defaultValue: true },
-  { key: "recording_places", label: "Nearby Recording Places", description: "Shows the 'Nearby Recording Places' tab in the Instructor Hub.", enabled: true, defaultValue: true },
-];
-
-// Only methods with a real receiving account carry a transfer number here. InstaPay
-// holds the account students pay into; the others stay empty and are therefore not
-// offered in the top-up flow until an admin sets them at
-// /dashboard/admin/payment-methods. Never seed an invented number: it would look
-// real, belong to nobody, and be shown to students as the place to send money.
-const PAYMENT_METHOD_SEED = [
-  { code: "VODAFONE_CASH", label: "Vodafone Cash", transferNumber: "", instructions: "Send via Vodafone Cash to the number above, then enter the transaction reference.", sortOrder: 0 },
-  { code: "INSTAPAY", label: "InstaPay", transferNumber: "01030037036", instructions: "Transfer via InstaPay to the account above, then enter the transaction reference.", sortOrder: 1 },
-  { code: "BANK_TRANSFER", label: "Bank Transfer", transferNumber: "", instructions: "Transfer via your bank to the account number above, then enter the transaction reference.", sortOrder: 2 },
-  { code: "OTHER", label: "Other", transferNumber: "", instructions: "Use any supported method and enter the transaction reference.", sortOrder: 3 },
-];
-
-const DEFAULT_CATEGORIES = [
-  { name: "Web Development", slug: "web-development", icon: "Globe", sortOrder: 0 },
-  { name: "Mobile Development", slug: "mobile-development", icon: "Smartphone", sortOrder: 1 },
-  { name: "Data Science", slug: "data-science", icon: "BarChart3", sortOrder: 2 },
-  { name: "AI & Machine Learning", slug: "ai-machine-learning", icon: "Brain", sortOrder: 3 },
-  { name: "Design", slug: "design", icon: "Palette", sortOrder: 4 },
-  { name: "Business", slug: "business", icon: "Briefcase", sortOrder: 5 },
-  { name: "Marketing", slug: "marketing", icon: "Megaphone", sortOrder: 6 },
-  { name: "Cybersecurity", slug: "cybersecurity", icon: "Shield", sortOrder: 7 },
-  { name: "DevOps", slug: "devops", icon: "Server", sortOrder: 8 },
-  { name: "Database", slug: "database", icon: "Database", sortOrder: 9 },
-];
-
-const DEFAULT_BADGES = [
-  { key: "first_published", title: "First Published Course", description: "Published your first course on the platform.", metric: "PUBLISHED_COURSES" as const, threshold: 1, points: 5, icon: "Rocket", sortOrder: 1 },
-  { key: "published_author", title: "Published Author", description: "Published 5 courses on the platform.", metric: "PUBLISHED_COURSES" as const, threshold: 5, points: 15, icon: "BookOpen", sortOrder: 2 },
-  { key: "students_100", title: "100 Students Taught", description: "Taught 100 students across your courses.", metric: "TOTAL_STUDENTS" as const, threshold: 100, points: 15, icon: "Users", sortOrder: 3 },
-  { key: "students_500", title: "500 Students Taught", description: "Taught 500 students across your courses.", metric: "TOTAL_STUDENTS" as const, threshold: 500, points: 25, icon: "Users", sortOrder: 4 },
-  { key: "top_rated", title: "Top-Rated Instructor", description: "Maintain an average rating of 4.5 or higher.", metric: "AVERAGE_RATING" as const, threshold: 4.5, points: 15, icon: "Star", sortOrder: 5 },
-  { key: "community_trusted", title: "Community Trusted", description: "Collected 20 reviews across your courses.", metric: "TOTAL_REVIEWS" as const, threshold: 20, points: 15, icon: "MessageSquareHeart", sortOrder: 6 },
-  { key: "certified_completions", title: "Certified Completions", description: "Graduated 10 students with certificates.", metric: "CERTIFIED_STUDENTS" as const, threshold: 10, points: 10, icon: "GraduationCap", sortOrder: 7 },
-];
 
 async function seedUser(
   email: string,
@@ -210,21 +119,7 @@ async function recomputeBadgesFor(instructorId: string) {
 
 // ─── Instructor Success Hub: policy, track backfill, placeholder programs ──
 
-async function seedInstructorHub(superAdminId: string) {
-  const policy = await prisma.instructorHubPolicy.upsert({
-    where: { id: "singleton" },
-    update: {},
-    create: {
-      id: "singleton",
-      minYearsForAdvanced: 2,
-      priorTeachingRequiredForAdvanced: true,
-      courseCreationRequiredForAdvanced: true,
-      publishedCoursesForExempt: 1,
-      updatedById: superAdminId,
-    },
-  });
-  console.log("Instructor Hub policy seeded (singleton)");
-
+async function seedInstructorHub() {
   const profiles = await prisma.instructorProfile.findMany({
     where: { hubTrack: null },
     select: { id: true, userId: true, experience: true },
@@ -830,29 +725,6 @@ async function seedHubAssistantData() {
   console.log(`Resource library seeded (${items.length} items across ${categories.length} categories)`);
 }
 
-async function seedHubAssistantRules() {
-  for (const [index, rule] of LEGACY_RULES.entries()) {
-    await prisma.hubAssistantIntentRule.upsert({
-      where: { ruleKey: rule.ruleKey },
-      update: {
-        messageKey: rule.messageKey,
-        keywords: rule.keywords,
-        actionSpec: rule.actionSpec as unknown as Prisma.InputJsonValue,
-        enabled: true,
-        sortOrder: index,
-      },
-      create: {
-        ruleKey: rule.ruleKey,
-        messageKey: rule.messageKey,
-        keywords: rule.keywords,
-        actionSpec: rule.actionSpec as unknown as Prisma.InputJsonValue,
-        enabled: true,
-        sortOrder: index,
-      },
-    });
-  }
-  console.log(`${LEGACY_RULES.length} Hub Assistant intent rules seeded`);
-}
 
 /**
  * The seed creates login-ready demo accounts (admin@lnkademy.com / Admin123!,
@@ -979,191 +851,17 @@ async function main() {
   );
   console.log(`Demo student: ${demoStudent.email} (id: ${demoStudent.id})`);
 
-  for (const setting of PLATFORM_SETTINGS) {
-    await prisma.platformSetting.upsert({
-      where: { key: setting.key },
-      update: { value: setting.value },
-      create: { ...setting, updatedByUserId: superAdmin.id },
-    });
-  }
-  console.log(`${PLATFORM_SETTINGS.length} platform settings seeded`);
-
-  for (const flag of FEATURE_FLAGS_SEED) {
-    await prisma.featureFlag.upsert({
-      where: { key: flag.key },
-      update: { enabled: flag.enabled, updatedByUserId: superAdmin.id },
-      create: { ...flag, updatedByUserId: superAdmin.id },
-    });
-  }
-  console.log(`${FEATURE_FLAGS_SEED.length} feature flags seeded`);
-
-  for (const pm of PAYMENT_METHOD_SEED) {
-    await prisma.paymentMethodConfig.upsert({
-      where: { code: pm.code },
-      // transferNumber is intentionally absent from the update branch: re-seeding a
-      // live database must never overwrite the number an admin has already set.
-      update: { label: pm.label, instructions: pm.instructions, sortOrder: pm.sortOrder, updatedByUserId: superAdmin.id },
-      create: { ...pm, isActive: true, updatedByUserId: superAdmin.id },
-    });
-  }
-  console.log(`${PAYMENT_METHOD_SEED.length} payment method configs seeded`);
-
-  for (const category of DEFAULT_CATEGORIES) {
-    await prisma.category.upsert({
-      where: { slug: category.slug },
-      update: {},
-      create: { ...category, createdByUserId: superAdmin.id },
-    });
-  }
-  console.log(`${DEFAULT_CATEGORIES.length} categories seeded`);
-
-  for (const badge of DEFAULT_BADGES) {
-    await prisma.instructorBadge.upsert({
-      where: { key: badge.key },
-      update: {},
-      create: badge,
-    });
-  }
-  console.log(`${DEFAULT_BADGES.length} instructor badges seeded`);
+  // Settings, feature flags, categories, badges, payment methods, certificate
+  // templates, homepage layouts, commission rules, promo pricing and validity
+  // tiers come from prisma/reference-data.ts, shared with the production seed
+  // (npm run db:seed:prod).
+  await seedReferenceData(prisma, { actorUserId: superAdmin.id });
 
   await recomputeBadgesFor(demoInstructor.id);
   console.log(`Demo instructor badges recomputed`);
 
-  // ─── Certificate Templates ─────────────────────────────
-  const DEFAULT_CERT_TEMPLATES: {
-    type: CertificateTemplateType;
-    name: string;
-    organizationName: string;
-    title: string;
-    recipientLabel: string;
-    achievementLabel: string;
-    accentColor: string;
-    fontFamily: string;
-    isDefault: boolean;
-  }[] = [
-    {
-      type: "COURSE",
-      name: "Course Completion",
-      organizationName: "LNKADEMY",
-      title: "Certificate of Completion",
-      recipientLabel: "This is to certify that",
-      achievementLabel: "has successfully completed the course",
-      accentColor: "#1a3a8f",
-      fontFamily: "Inter",
-      isDefault: true,
-    },
-    {
-      type: "VOLUNTEER",
-      name: "Volunteer Service",
-      organizationName: "LNKADEMY",
-      title: "Certificate of Volunteer Service",
-      recipientLabel: "This is to certify that",
-      achievementLabel: "for their valuable contribution to",
-      accentColor: "#14b8a6",
-      fontFamily: "Inter",
-      isDefault: true,
-    },
-    {
-      type: "HUB",
-      name: "Program Completion",
-      organizationName: "LNKADEMY",
-      title: "Certificate of Program Completion",
-      recipientLabel: "This is to certify that",
-      achievementLabel: "has successfully completed the instructor program",
-      accentColor: "#6366f1",
-      fontFamily: "Inter",
-      isDefault: true,
-    },
-  ];
-  for (const template of DEFAULT_CERT_TEMPLATES) {
-    await prisma.certificateTemplate.upsert({
-      where: { name: template.name },
-      update: {},
-      create: { ...template, updatedByUserId: superAdmin.id },
-    });
-  }
-  console.log(`${DEFAULT_CERT_TEMPLATES.length} certificate templates seeded`);
-
-  await seedInstructorHub(superAdmin.id);
+  await seedInstructorHub();
   await seedHubAssistantData();
-  await seedHubAssistantRules();
-
-  const defaultLayout = PLATFORM_SETTINGS.find(s => s.key === "default_homepage_layout")?.value ?? "[]";
-
-  await prisma.homepageLayoutConfig.upsert({
-    where: { locale: "en" },
-    update: {},
-    create: { locale: "en", sections: defaultLayout, updatedByUserId: superAdmin.id },
-  });
-
-  await prisma.homepageLayoutConfig.upsert({
-    where: { locale: "ar" },
-    update: {},
-    create: { locale: "ar", sections: defaultLayout, updatedByUserId: superAdmin.id },
-  });
-  console.log("Homepage layout configs seeded (en, ar)");
-
-  await prisma.sponsoredPlacementRate.upsert({
-    where: { sectionKey: "homepage_sponsored_rail" },
-    update: {},
-    create: {
-      sectionKey: "homepage_sponsored_rail",
-      pricePerDay: 50,
-      isActive: true,
-      updatedByUserId: superAdmin.id,
-    },
-  });
-  console.log("Sponsored placement rate seeded");
-
-  // ─── Financial Policy Engine: Commission Rules ──────────
-  const defaultCommissionRules = [
-    { scope: "GLOBAL" as const, instructorId: null, rate: 0.30 },
-    { scope: "REFERRAL" as const, instructorId: null, rate: 0.15 },
-    { scope: "AFFILIATE" as const, instructorId: null, rate: 0.05 },
-  ];
-  for (const rule of defaultCommissionRules) {
-    const existing = await prisma.commissionRule.findFirst({
-      where: { scope: rule.scope, instructorId: rule.instructorId, effectiveTo: null },
-    });
-    if (!existing) {
-      await prisma.commissionRule.create({
-        data: {
-          scope: rule.scope,
-          instructorId: rule.instructorId,
-          rate: rule.rate,
-          createdByUserId: superAdmin.id,
-        },
-      });
-    }
-  }
-  console.log("Default commission rules seeded (GLOBAL 30%, REFERRAL 15%)");
-
-  // ─── Financial Policy Engine: Promo Code Pricing ────────
-  let existingPricing = await prisma.promoCodePricingSetting.findFirst();
-  if (!existingPricing) {
-    await prisma.promoCodePricingSetting.create({
-      data: { baseFee: 2, perHourFee: 0.5, updatedByUserId: superAdmin.id },
-    });
-    console.log("Promo code pricing settings seeded (baseFee=2, perHourFee=0.5)");
-  }
-
-  // ─── Financial Policy Engine: Validity Tiers ────────────
-  const defaultTiers = [
-    { label: "1 Month", months: 1, multiplier: 1.0, sortOrder: 0 },
-    { label: "3 Months", months: 3, multiplier: 1.25, sortOrder: 1 },
-    { label: "6 Months", months: 6, multiplier: 1.5, sortOrder: 2 },
-    { label: "12 Months", months: 12, multiplier: 2.0, sortOrder: 3 },
-    { label: "2 Weeks (Custom)", months: 0.5, multiplier: 0.75, sortOrder: 4 },
-  ];
-  for (const tier of defaultTiers) {
-    const existing = await prisma.promoCodeValidityTier.findFirst({
-      where: { label: tier.label },
-    });
-    if (!existing) {
-      await prisma.promoCodeValidityTier.create({ data: tier });
-    }
-  }
-  console.log(`${defaultTiers.length} validity tiers seeded (including custom 2-week tier)`);
 
   console.log("\nSeed completed successfully!");
   console.log("\nTest accounts:");
