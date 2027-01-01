@@ -141,8 +141,17 @@ export default function AdminTopUpRequestsPage() {
                 {req.phoneNumber && (
                   <span>Phone: {req.phoneNumber}</span>
                 )}
-                {req.receiptUrl && (
-                  <a href={req.receiptUrl} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Receipt</a>
+                {req.receiptUrl ? (
+                  <a
+                    href={req.receiptUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-primary/10 text-primary text-xs font-medium hover:bg-primary/20"
+                  >
+                    View transfer proof
+                  </a>
+                ) : (
+                  <span className="text-xs font-medium text-error">No proof attached — cannot approve</span>
                 )}
               </div>
 

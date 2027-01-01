@@ -844,6 +844,10 @@ model WalletLedgerEntry {
   createdByUserId String?
   createdBy       User?            @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
   reason          String?
+  // Set on entries that must exist at most once per source record (a top-up
+  // approval, a payout, a refund). The unique index is what makes a duplicate
+  // impossible, not the status check in the action.
+  idempotencyKey  String?          @unique
   createdAt       DateTime         @default(now())
 
   enrollments           Enrollment[]
@@ -894,6 +898,10 @@ model PayoutRequest {
   reviewedByUserId String?
   reviewedBy       User?        @relation("PayoutReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
   rejectionReason  String?
+  // The real-world record: what reference the transfer carried, when the money
+  // actually left, and why it failed if it did.
+  transferReference String?
+  failureReason     String?
   dueBy            DateTime?
   createdAt        DateTime     @default(now())
   reviewedAt       DateTime?

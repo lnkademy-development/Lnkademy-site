@@ -4,11 +4,21 @@ import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles } from "@/lib/authorization";
-import { createWalletEntry, assertSufficientWithdrawableBalance, resolvePayoutSource } from "@/lib/services/wallet";
+import { createWalletEntryTx, assertSufficientWithdrawableBalance, resolvePayoutSource } from "@/lib/services/wallet";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
 import { getNumberSetting } from "@/lib/services/settings";
-import { payoutReviewSchema, requestPayoutSchema, type PayoutReviewInput } from "@/lib/validations/wallet";
+import {
+  payoutReviewSchema,
+  requestPayoutSchema,
+  payoutProcessingSchema,
+  payoutCompletedSchema,
+  payoutFailedSchema,
+  type PayoutReviewInput,
+  type PayoutProcessingInput,
+  type PayoutCompletedInput,
+  type PayoutFailedInput,
+} from "@/lib/validations/wallet";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 
 // ─── Session Helpers ───────────────────────────────────
@@ -119,25 +129,38 @@ export async function approvePayoutRequest(input: PayoutReviewInput) {
   // approve a payout that would cash out admin-granted funds.
   await assertSufficientWithdrawableBalance(payoutRequest.walletId, Number(payoutRequest.amount));
 
-  // Debit wallet
-  const debitEntry = await createWalletEntry({
-    walletId: payoutRequest.walletId,
-    amount: -Number(payoutRequest.amount),
-    type: "PAYOUT",
-    description: `Payout processed for request`,
-    referenceType: "PayoutRequest",
-    referenceId: payoutRequest.id,
-    createdByUserId: adminUserId,
-    reason: `Payout approved by admin`,
-  });
+  // One transaction: claim the row conditionally, then debit. A second approval,
+  // or two arriving together, finds nothing to claim and no money moves. The
+  // ledger entry carries an idempotency key as a second line of defence.
+  const debitEntry = await db.$transaction(async (tx) => {
+    const claimed = await tx.payoutRequest.updateMany({
+      where: { id: parsed.payoutRequestId, status: "PENDING_APPROVAL" },
+      data: {
+        status: "APPROVED",
+        reviewedByUserId: adminUserId,
+        reviewedAt: new Date(),
+      },
+    });
 
-  await db.payoutRequest.update({
-    where: { id: parsed.payoutRequestId },
-    data: {
-      status: "APPROVED",
-      reviewedByUserId: adminUserId,
-      reviewedAt: new Date(),
-    },
+    if (claimed.count === 0) {
+      const current = await tx.payoutRequest.findUnique({
+        where: { id: parsed.payoutRequestId },
+        select: { status: true },
+      });
+      throw new Error(`CONFLICT: Cannot approve ${current?.status ?? "unknown"} request`);
+    }
+
+    return createWalletEntryTx(tx, {
+      walletId: payoutRequest.walletId,
+      amount: -Number(payoutRequest.amount),
+      type: "PAYOUT",
+      description: `Payout processed for request`,
+      referenceType: "PayoutRequest",
+      referenceId: payoutRequest.id,
+      createdByUserId: adminUserId,
+      reason: `Payout approved by admin`,
+      idempotencyKey: `payout:${payoutRequest.id}`,
+    });
   });
 
   await createAuditLog({
@@ -162,6 +185,142 @@ export async function approvePayoutRequest(input: PayoutReviewInput) {
   };
 }
 
+// ─── Admin: Payout Lifecycle ───────────────────────────
+// Approval debits the wallet before any money moves in the real world, so these
+// three actions record what actually happened to the transfer. Without them a
+// failed transfer leaves a debit with no matching payment and nowhere to say so.
+
+export async function markPayoutProcessing(input: PayoutProcessingInput) {
+  const { userId: adminUserId } = await requireAdminSession();
+  const parsed = payoutProcessingSchema.parse(input);
+
+  const request = await db.payoutRequest.findUnique({ where: { id: parsed.payoutRequestId } });
+  if (!request) throw new Error("NOT_FOUND: Payout request not found");
+
+  const claimed = await db.payoutRequest.updateMany({
+    where: { id: parsed.payoutRequestId, status: "APPROVED" },
+    data: {
+      status: "PROCESSING",
+      ...(parsed.transferReference ? { transferReference: parsed.transferReference } : {}),
+    },
+  });
+  if (claimed.count === 0) {
+    throw new Error(`CONFLICT: Cannot move a ${request.status} request to PROCESSING`);
+  }
+
+  await createAuditLog({
+    actorUserId: adminUserId,
+    action: "payout.processing",
+    targetType: "PayoutRequest",
+    targetId: parsed.payoutRequestId,
+    details: { amount: Number(request.amount), userId: request.userId, transferReference: parsed.transferReference ?? null },
+  });
+
+  await createNotification({
+    userId: request.userId,
+    type: "payout_processing",
+    title: "Payout In Progress",
+    body: `Your payout request for ${Number(request.amount)} EGP is being transferred.`,
+    link: "/dashboard/wallet",
+  });
+
+  return { id: parsed.payoutRequestId, status: "PROCESSING" as const };
+}
+
+export async function markPayoutCompleted(input: PayoutCompletedInput) {
+  const { userId: adminUserId } = await requireAdminSession();
+  const parsed = payoutCompletedSchema.parse(input);
+
+  const request = await db.payoutRequest.findUnique({ where: { id: parsed.payoutRequestId } });
+  if (!request) throw new Error("NOT_FOUND: Payout request not found");
+
+  const claimed = await db.payoutRequest.updateMany({
+    where: { id: parsed.payoutRequestId, status: { in: ["APPROVED", "PROCESSING"] } },
+    data: {
+      status: "COMPLETED",
+      transferReference: parsed.transferReference,
+      completedAt: new Date(),
+    },
+  });
+  if (claimed.count === 0) {
+    throw new Error(`CONFLICT: Cannot complete a ${request.status} request`);
+  }
+
+  await createAuditLog({
+    actorUserId: adminUserId,
+    action: "payout.completed",
+    targetType: "PayoutRequest",
+    targetId: parsed.payoutRequestId,
+    details: { amount: Number(request.amount), userId: request.userId, transferReference: parsed.transferReference },
+  });
+
+  await createNotification({
+    userId: request.userId,
+    type: "payout_completed",
+    title: "Payout Sent",
+    body: `Your payout of ${Number(request.amount)} EGP has been transferred. Reference: ${parsed.transferReference}.`,
+    link: "/dashboard/wallet",
+  });
+
+  return { id: parsed.payoutRequestId, status: "COMPLETED" as const };
+}
+
+export async function markPayoutFailed(input: PayoutFailedInput) {
+  const { userId: adminUserId } = await requireAdminSession();
+  const parsed = payoutFailedSchema.parse(input);
+
+  const request = await db.payoutRequest.findUnique({ where: { id: parsed.payoutRequestId } });
+  if (!request) throw new Error("NOT_FOUND: Payout request not found");
+
+  // The debit already happened at approval. Recording a failure puts the money back
+  // in the same transaction, so the wallet and the record can never disagree.
+  await db.$transaction(async (tx) => {
+    const claimed = await tx.payoutRequest.updateMany({
+      where: { id: parsed.payoutRequestId, status: { in: ["APPROVED", "PROCESSING"] } },
+      data: {
+        status: "REJECTED",
+        failureReason: parsed.reason,
+        reviewedByUserId: adminUserId,
+        reviewedAt: new Date(),
+      },
+    });
+
+    if (claimed.count === 0) {
+      throw new Error(`CONFLICT: Cannot mark a ${request.status} request as failed`);
+    }
+
+    await createWalletEntryTx(tx, {
+      walletId: request.walletId,
+      amount: Number(request.amount),
+      type: "PAYOUT",
+      description: "Payout reversed: transfer failed",
+      referenceType: "PayoutRequest",
+      referenceId: request.id,
+      createdByUserId: adminUserId,
+      reason: parsed.reason,
+      idempotencyKey: `payout-reversal:${request.id}`,
+    });
+  });
+
+  await createAuditLog({
+    actorUserId: adminUserId,
+    action: "payout.failed",
+    targetType: "PayoutRequest",
+    targetId: parsed.payoutRequestId,
+    details: { amount: Number(request.amount), userId: request.userId, reason: parsed.reason },
+  });
+
+  await createNotification({
+    userId: request.userId,
+    type: "payout_failed",
+    title: "Payout Failed",
+    body: `Your payout of ${Number(request.amount)} EGP could not be transferred and the amount is back in your wallet. Reason: ${parsed.reason}`,
+    link: "/dashboard/wallet",
+  });
+
+  return { id: parsed.payoutRequestId, status: "REJECTED" as const };
+}
+
 // ─── Admin: Reject Payout Request ──────────────────────
 
 export async function rejectPayoutRequest(input: PayoutReviewInput) {
@@ -178,8 +337,8 @@ export async function rejectPayoutRequest(input: PayoutReviewInput) {
     throw new Error(`CONFLICT: Cannot reject ${payoutRequest.status} request`);
   }
 
-  await db.payoutRequest.update({
-    where: { id: parsed.payoutRequestId },
+  const rejected = await db.payoutRequest.updateMany({
+    where: { id: parsed.payoutRequestId, status: "PENDING_APPROVAL" },
     data: {
       status: "REJECTED",
       reviewedByUserId: adminUserId,
@@ -187,6 +346,9 @@ export async function rejectPayoutRequest(input: PayoutReviewInput) {
       reviewedAt: new Date(),
     },
   });
+  if (rejected.count === 0) {
+    throw new Error(`CONFLICT: Cannot reject ${payoutRequest.status} request`);
+  }
 
   await createAuditLog({
     actorUserId: adminUserId,

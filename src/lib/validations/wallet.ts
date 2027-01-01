@@ -4,7 +4,12 @@ export const topUpRequestSchema = z.object({
   amount: z.number().positive("Amount must be positive").max(100000, "Amount too large"),
   paymentMethod: z.enum(["VODAFONE_CASH", "INSTAPAY", "BANK_TRANSFER", "OTHER"]),
   transactionRef: z.string().min(1, "Transaction reference is required").max(100),
-  receiptUrl: z.string().url("Invalid receipt URL").optional().or(z.literal("")),
+  // Required: an admin cannot verify a transfer without seeing it. Accepts the
+  // storage key returned by the upload route, or an absolute URL for older rows.
+  receiptUrl: z
+    .string()
+    .min(1, "A screenshot of the transfer is required")
+    .max(500, "Receipt reference is too long"),
   phoneNumber: z.string().min(1, "Phone number is required").max(20),
 });
 
@@ -94,6 +99,21 @@ export const payoutReviewSchema = z.object({
   reason: z.string().min(1, "Reason is required").max(500).optional(),
 });
 
+export const payoutProcessingSchema = z.object({
+  payoutRequestId: z.string().min(1),
+  transferReference: z.string().max(120).optional(),
+});
+
+export const payoutCompletedSchema = z.object({
+  payoutRequestId: z.string().min(1),
+  transferReference: z.string().min(1, "Transfer reference is required").max(120),
+});
+
+export const payoutFailedSchema = z.object({
+  payoutRequestId: z.string().min(1),
+  reason: z.string().min(1, "Reason is required").max(500),
+});
+
 export const refundEnrollmentSchema = z.object({
   enrollmentId: z.string().min(1),
   reason: z.string().min(1, "Reason is required").max(500),
@@ -120,5 +140,8 @@ export type PurchaseSponsoredPlacementInput = z.infer<typeof purchaseSponsoredPl
 export type UpdateSponsoredRateInput = z.infer<typeof updateSponsoredRateSchema>;
 export type PayoutReviewInput = z.infer<typeof payoutReviewSchema>;
 export type RefundEnrollmentInput = z.infer<typeof refundEnrollmentSchema>;
+export type PayoutProcessingInput = z.infer<typeof payoutProcessingSchema>;
+export type PayoutCompletedInput = z.infer<typeof payoutCompletedSchema>;
+export type PayoutFailedInput = z.infer<typeof payoutFailedSchema>;
 export type DeletePromoCodeInput = z.infer<typeof deletePromoCodeSchema>;
 export type IssueCertificateInput = z.infer<typeof issueCertificateSchema>;

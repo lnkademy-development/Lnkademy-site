@@ -58,44 +58,63 @@ export interface WalletOperationParams {
   referenceId?: string;
   createdByUserId?: string;
   reason?: string;
+  idempotencyKey?: string;
 }
 
 export async function createWalletEntryTx(tx: Prisma.TransactionClient, params: WalletOperationParams) {
-  const wallet = await tx.wallet.findUnique({
-    where: { id: params.walletId },
-  });
+  const amount = Number(params.amount);
 
-  if (!wallet) {
-    throw new Error("Wallet not found");
+  // The balance is moved with an atomic increment/decrement, never by reading it
+  // and writing a computed value back. A read-then-write loses one of two
+  // concurrent movements, and on a debit it lets two purchases pass the same
+  // balance check and overdraw the wallet.
+  let balanceAfter: number;
+
+  if (amount < 0) {
+    const debit = Math.abs(amount);
+    // Conditional decrement: the row is only touched when it still holds enough.
+    const result = await tx.wallet.updateMany({
+      where: { id: params.walletId, balance: { gte: debit } },
+      data: { balance: { decrement: debit } },
+    });
+
+    if (result.count === 0) {
+      const exists = await tx.wallet.findUnique({
+        where: { id: params.walletId },
+        select: { id: true },
+      });
+      if (!exists) throw new Error("Wallet not found");
+      throw new Error("Insufficient wallet balance");
+    }
+
+    const wallet = await tx.wallet.findUniqueOrThrow({
+      where: { id: params.walletId },
+      select: { balance: true },
+    });
+    balanceAfter = Number(wallet.balance);
+  } else {
+    const wallet = await tx.wallet.update({
+      where: { id: params.walletId },
+      data: { balance: { increment: amount } },
+      select: { balance: true },
+    });
+    balanceAfter = Number(wallet.balance);
   }
 
-  const currentBalance = Number(wallet.balance);
-  const newBalance = currentBalance + params.amount;
-
-  if (newBalance < 0) {
-    throw new Error("Insufficient wallet balance");
-  }
-
-  const entry = await tx.walletLedgerEntry.create({
+  return tx.walletLedgerEntry.create({
     data: {
       walletId: params.walletId,
-      amount: params.amount,
-      balanceAfter: newBalance,
+      amount,
+      balanceAfter,
       type: params.type,
       referenceType: params.referenceType ?? null,
       referenceId: params.referenceId ?? null,
       description: params.description,
       createdByUserId: params.createdByUserId ?? null,
       reason: params.reason ?? null,
+      idempotencyKey: params.idempotencyKey ?? null,
     },
   });
-
-  await tx.wallet.update({
-    where: { id: params.walletId },
-    data: { balance: newBalance },
-  });
-
-  return entry;
 }
 
 export async function createWalletEntry(params: WalletOperationParams) {

@@ -87,6 +87,7 @@ export default function WalletPage() {
   const [formAmount, setFormAmount] = useState("");
   const [formMethod, setFormMethod] = useState<PaymentMethodCode | "">("");
   const [formRef, setFormRef] = useState("");
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [formPhone, setFormPhone] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState(false);
@@ -149,22 +150,54 @@ export default function WalletPage() {
       setFormError(t("refRequired"));
       return;
     }
+    // Approving a transfer the admin cannot see is what we are fixing, so the
+    // screenshot is required here as well as on the server.
+    if (!receiptFile) {
+      setFormError(t("receiptRequired"));
+      return;
+    }
     if (!formPhone.trim()) {
       setFormError(t("phoneRequired"));
       return;
     }
     setSubmitting(true);
     try {
+      // Upload first, then reference the stored file from the request.
+      const uploadData = new FormData();
+      uploadData.append("file", receiptFile);
+      const uploadResponse = await fetch("/api/topup-receipt/upload", {
+        method: "POST",
+        body: uploadData,
+      });
+      if (!uploadResponse.ok) {
+        const body = (await uploadResponse.json().catch(() => null)) as { error?: string } | null;
+        setFormError(
+          body?.error === "FILE_TOO_LARGE"
+            ? t("receiptTooLarge")
+            : body?.error === "UNSUPPORTED_FILE_TYPE"
+              ? t("receiptWrongType")
+              : t("receiptUploadFailed")
+        );
+        return;
+      }
+      const uploaded = (await uploadResponse.json()) as { key?: string };
+      if (!uploaded.key) {
+        setFormError(t("receiptUploadFailed"));
+        return;
+      }
+
       await submitTopUpRequest({
         amount,
         paymentMethod: formMethod as PaymentMethodCode,
         transactionRef: formRef.trim(),
         phoneNumber: formPhone.trim(),
+        receiptUrl: uploaded.key,
       });
       setFormSuccess(true);
       setFormAmount("");
       setFormRef("");
       setFormPhone("");
+      setReceiptFile(null);
       await loadData();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : t("submitFailed"));
@@ -414,6 +447,23 @@ export default function WalletPage() {
                   placeholder={t("transactionRefPlaceholder")}
                   required
                 />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-text mb-1">{t("receiptUploadLabel")}</label>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+                  onChange={(e) => setReceiptFile(e.target.files?.[0] ?? null)}
+                  className="w-full text-sm text-text-muted file:mr-3 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-primary file:text-white file:text-sm"
+                  required
+                />
+                <p className="text-xs text-text-muted mt-1">{t("receiptUploadHint")}</p>
+                {receiptFile && (
+                  <p className="text-xs text-success mt-1">
+                    {t("receiptAttached")}: {receiptFile.name}
+                  </p>
+                )}
               </div>
 
               {formError && <p className="text-sm text-error">{formError}</p>}

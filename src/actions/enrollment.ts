@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
-import { createWalletEntry, settleCourseCommissionInTx } from "@/lib/services/wallet";
+import { createWalletEntryTx, settleCourseCommissionInTx } from "@/lib/services/wallet";
 import { resolveTransactionCommission } from "@/lib/services/commission";
 import { getReferralInstructorId, clearReferralCookie } from "@/lib/services/referral";
 import {
@@ -233,34 +233,27 @@ export async function enrollCourse(input: { courseId: string; promoCode?: string
   }
 
   const result = await db.$transaction(async (tx) => {
-    const currentWallet = await tx.wallet.findUnique({ where: { id: walletId } });
-    if (!currentWallet) throw new Error("NOT_FOUND: Wallet not found");
-
-    const currentBalance = Number(currentWallet.balance);
-    if (currentBalance < finalPrice) {
-      throw new Error("INSUFFICIENT_BALANCE: Insufficient wallet balance");
-    }
-
-    const newBalance = currentBalance - finalPrice;
-
-    const ledgerEntry = await tx.walletLedgerEntry.create({
-      data: {
+    // The balance guard is inside the UPDATE itself (a conditional decrement), not a
+    // read followed by a write. Two concurrent purchases can no longer both pass the
+    // same balance check and overdraw the wallet.
+    let ledgerEntry;
+    try {
+      ledgerEntry = await createWalletEntryTx(tx, {
         walletId,
         amount: -finalPrice,
-        balanceAfter: newBalance,
         type: "ENROLLMENT_PURCHASE",
         referenceType: "Course",
         referenceId: parsed.courseId,
         description: `Enrolled in: ${course.title}${promoCodeId ? ` (promo: ${parsed.promoCode})` : ""}`,
         createdByUserId: userId,
         reason: `Course purchase: ${course.title}`,
-      },
-    });
-
-    await tx.wallet.update({
-      where: { id: walletId },
-      data: { balance: newBalance },
-    });
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message === "Insufficient wallet balance") {
+        throw new Error("INSUFFICIENT_BALANCE: Insufficient wallet balance");
+      }
+      throw error;
+    }
 
     if (promoCodeId) {
       await tx.promoCode.update({
@@ -398,25 +391,37 @@ export async function refundEnrollment(input: { enrollmentId: string; reason: st
     throw new Error("CONFLICT: Free enrollment cannot be refunded via wallet");
   }
 
-  const creditEntry = await createWalletEntry({
-    walletId: enrollment.walletDebitEntry.walletId,
-    amount: Math.abs(Number(enrollment.walletDebitEntry.amount)),
-    type: "ENROLLMENT_REFUND",
-    description: "Refund for course enrollment",
-    referenceType: "Enrollment",
-    referenceId: enrollment.id,
-    createdByUserId: adminUserId,
-    reason: parsed.reason,
-  });
+  // One transaction, and the status flip is conditional: only the caller that moves
+  // the enrollment out of ACTIVE credits the wallet. A crash or a concurrent second
+  // call cannot refund twice, and the ledger key makes a duplicate impossible.
+  const creditEntry = await db.$transaction(async (tx) => {
+    const claimed = await tx.enrollment.updateMany({
+      where: { id: enrollment.id, status: "ACTIVE" },
+      data: { status: "CANCELLED" },
+    });
 
-  await db.enrollment.update({
-    where: { id: enrollment.id },
-    data: { status: "CANCELLED" },
-  });
+    if (claimed.count === 0) {
+      throw new Error("CONFLICT: This enrollment is no longer active, so it cannot be refunded");
+    }
 
-  await db.course.update({
-    where: { id: enrollment.courseId },
-    data: { enrolledCount: { decrement: 1 } },
+    const entry = await createWalletEntryTx(tx, {
+      walletId: enrollment.walletDebitEntry!.walletId,
+      amount: Math.abs(Number(enrollment.walletDebitEntry!.amount)),
+      type: "ENROLLMENT_REFUND",
+      description: "Refund for course enrollment",
+      referenceType: "Enrollment",
+      referenceId: enrollment.id,
+      createdByUserId: adminUserId,
+      reason: parsed.reason,
+      idempotencyKey: `refund:${enrollment.id}`,
+    });
+
+    await tx.course.update({
+      where: { id: enrollment.courseId },
+      data: { enrolledCount: { decrement: 1 } },
+    });
+
+    return entry;
   });
 
   const enrollmentCourse = await db.course.findUnique({

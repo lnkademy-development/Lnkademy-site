@@ -11,7 +11,13 @@ import {
   Clock,
 } from "lucide-react";
 import { listAllPayoutRequests } from "@/actions/admin";
-import { approvePayoutRequest, rejectPayoutRequest } from "@/actions/payout";
+import {
+  approvePayoutRequest,
+  rejectPayoutRequest,
+  markPayoutProcessing,
+  markPayoutCompleted,
+  markPayoutFailed,
+} from "@/actions/payout";
 
 interface PayoutRequest {
   id: string;
@@ -22,6 +28,9 @@ interface PayoutRequest {
   status: string;
   source: string;
   rejectionReason: string | null;
+  transferReference: string | null;
+  failureReason: string | null;
+  completedAt: Date | null;
   dueBy: Date | null;
   createdAt: Date;
   user: { id: string; name: string; email: string };
@@ -92,6 +101,47 @@ export default function AdminPayoutsPage() {
       await rejectPayoutRequest({ payoutRequestId: id, reason: rejectReason || "Rejected by admin" });
       setRejectingId(null);
       setRejectReason("");
+      await load(page, statusFilter);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const handleProcessing = async (id: string) => {
+    const reference = window.prompt("Transfer reference (optional, can be added when completed)") ?? "";
+    setProcessingId(id);
+    try {
+      await markPayoutProcessing({ payoutRequestId: id, transferReference: reference || undefined });
+      await load(page, statusFilter);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const handleCompleted = async (id: string) => {
+    const reference = window.prompt("Transfer reference: the bank or wallet reference of the payment you sent");
+    if (!reference) return;
+    setProcessingId(id);
+    try {
+      await markPayoutCompleted({ payoutRequestId: id, transferReference: reference });
+      await load(page, statusFilter);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const handleFailed = async (id: string) => {
+    const reason = window.prompt("Why did the transfer fail? The amount goes back to the wallet.");
+    if (!reason) return;
+    setProcessingId(id);
+    try {
+      await markPayoutFailed({ payoutRequestId: id, reason });
       await load(page, statusFilter);
     } catch (e) {
       setError(String(e));
@@ -182,6 +232,42 @@ export default function AdminPayoutsPage() {
               )}
               {req.rejectionReason && (
                 <p className="text-xs text-red-600 mb-3">Reason: {req.rejectionReason}</p>
+              )}
+              {req.failureReason && (
+                <p className="text-xs text-red-600 mb-3">Transfer failed: {req.failureReason}</p>
+              )}
+              {req.transferReference && (
+                <p className="text-xs text-text-muted mb-3">Transfer reference: {req.transferReference}</p>
+              )}
+              {req.completedAt && (
+                <p className="text-xs text-text-muted mb-3">Paid on: {new Date(req.completedAt).toLocaleDateString()}</p>
+              )}
+              {(req.status === "APPROVED" || req.status === "PROCESSING") && (
+                <div className="flex flex-wrap gap-2 mb-3">
+                  {req.status === "APPROVED" && (
+                    <button
+                      onClick={() => handleProcessing(req.id)}
+                      disabled={processingId === req.id}
+                      className="px-3 py-1.5 rounded-lg border border-border text-sm text-text hover:bg-surface-alt disabled:opacity-50"
+                    >
+                      Mark processing
+                    </button>
+                  )}
+                  <button
+                    onClick={() => handleCompleted(req.id)}
+                    disabled={processingId === req.id}
+                    className="px-3 py-1.5 rounded-lg bg-success text-white text-sm hover:opacity-90 disabled:opacity-50"
+                  >
+                    Mark completed
+                  </button>
+                  <button
+                    onClick={() => handleFailed(req.id)}
+                    disabled={processingId === req.id}
+                    className="px-3 py-1.5 rounded-lg border border-red-300 text-red-600 text-sm hover:bg-red-50 disabled:opacity-50"
+                  >
+                    Mark failed
+                  </button>
+                </div>
               )}
 
               {req.status === "PENDING_APPROVAL" && (

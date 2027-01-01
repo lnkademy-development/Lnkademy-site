@@ -3,6 +3,7 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
+import { storage } from "@/lib/storage";
 import { can, getUserWithRoles, isSuperAdmin, type UserWithRoles } from "@/lib/authorization";
 import {
   createWalletEntry,
@@ -108,36 +109,52 @@ export async function approveTopUpRequest(input: { topUpRequestId: string }) {
   const { userId: adminUserId } = await requireAdminSession();
   const parsed = approveTopUpSchema.parse(input);
 
-  // Fetch the top-up request
   const topUpRequest = await db.topUpRequest.findUnique({
     where: { id: parsed.topUpRequestId },
     include: { wallet: true },
   });
   if (!topUpRequest) throw new Error("NOT_FOUND: Top-up request not found");
-  if (topUpRequest.status !== "PENDING_APPROVAL") {
-    throw new Error(`CONFLICT: Cannot approve ${topUpRequest.status} request — must be PENDING_APPROVAL`);
+  if (!topUpRequest.receiptUrl) {
+    throw new Error(
+      "CONFLICT: This request has no proof of transfer attached, so it cannot be approved. Ask the student to submit the screenshot."
+    );
   }
 
-  // Credit wallet via transactional service (creates ledger entry + updates balance atomically)
-  const ledgerEntry = await createWalletEntry({
-    walletId: topUpRequest.walletId,
-    amount: Number(topUpRequest.amount),
-    type: "TOP_UP",
-    description: `Top-up approved — ${topUpRequest.paymentMethod} (ref: ${topUpRequest.transactionRef})`,
-    referenceType: "TopUpRequest",
-    referenceId: topUpRequest.id,
-    createdByUserId: adminUserId,
-    reason: `Approved by admin`,
-  });
+  // One transaction, and the status flip is conditional on the row still being
+  // PENDING_APPROVAL. A second approval, or two approvals arriving together, finds
+  // nothing to update and stops before any money moves. The ledger entry also
+  // carries an idempotency key, so even a retry cannot credit twice.
+  const ledgerEntry = await db.$transaction(async (tx) => {
+    const claimed = await tx.topUpRequest.updateMany({
+      where: { id: parsed.topUpRequestId, status: "PENDING_APPROVAL" },
+      data: {
+        status: "APPROVED",
+        reviewedByUserId: adminUserId,
+        reviewedAt: new Date(),
+      },
+    });
 
-  // Update top-up request status
-  await db.topUpRequest.update({
-    where: { id: parsed.topUpRequestId },
-    data: {
-      status: "APPROVED",
-      reviewedByUserId: adminUserId,
-      reviewedAt: new Date(),
-    },
+    if (claimed.count === 0) {
+      const current = await tx.topUpRequest.findUnique({
+        where: { id: parsed.topUpRequestId },
+        select: { status: true },
+      });
+      throw new Error(
+        `CONFLICT: Cannot approve ${current?.status ?? "unknown"} request — must be PENDING_APPROVAL`
+      );
+    }
+
+    return createWalletEntryTx(tx, {
+      walletId: topUpRequest.walletId,
+      amount: Number(topUpRequest.amount),
+      type: "TOP_UP",
+      description: `Top-up approved — ${topUpRequest.paymentMethod} (ref: ${topUpRequest.transactionRef})`,
+      referenceType: "TopUpRequest",
+      referenceId: topUpRequest.id,
+      createdByUserId: adminUserId,
+      reason: `Approved by admin`,
+      idempotencyKey: `topup:${topUpRequest.id}`,
+    });
   });
 
   // Audit log
@@ -179,13 +196,11 @@ export async function rejectTopUpRequest(input: { topUpRequestId: string; reason
     where: { id: parsed.topUpRequestId },
   });
   if (!topUpRequest) throw new Error("NOT_FOUND: Top-up request not found");
-  if (topUpRequest.status !== "PENDING_APPROVAL") {
-    throw new Error(`CONFLICT: Cannot reject ${topUpRequest.status} request — must be PENDING_APPROVAL`);
-  }
 
-  // Update status — ZERO ledger entries created
-  await db.topUpRequest.update({
-    where: { id: parsed.topUpRequestId },
+  // Conditional for the same reason as approval: only one reviewer may decide.
+  // No ledger entry is created on rejection.
+  const rejected = await db.topUpRequest.updateMany({
+    where: { id: parsed.topUpRequestId, status: "PENDING_APPROVAL" },
     data: {
       status: "REJECTED",
       reviewedByUserId: adminUserId,
@@ -193,6 +208,9 @@ export async function rejectTopUpRequest(input: { topUpRequestId: string; reason
       reviewedAt: new Date(),
     },
   });
+  if (rejected.count === 0) {
+    throw new Error(`CONFLICT: Cannot reject ${topUpRequest.status} request — must be PENDING_APPROVAL`);
+  }
 
   // Audit log
   await createAuditLog({
@@ -542,7 +560,20 @@ export async function getPendingTopUpRequests() {
     },
   });
 
-  return requests.map((r) => ({ ...r, amount: Number(r.amount) }));
+  // receiptUrl holds the storage key of the uploaded screenshot. The admin needs a
+  // short-lived signed link to open it, so resolve it here rather than storing a
+  // URL that would expire.
+  return Promise.all(
+    requests.map(async (r) => ({
+      ...r,
+      amount: Number(r.amount),
+      receiptUrl: r.receiptUrl
+        ? /^https?:\/\//i.test(r.receiptUrl)
+          ? r.receiptUrl
+          : await storage.getSignedUrl(r.receiptUrl)
+        : null,
+    }))
+  );
 }
 
 // ─── Student: Read Own Top-Up Requests ─────────────────
