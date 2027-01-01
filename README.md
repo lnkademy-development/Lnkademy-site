@@ -121,4 +121,4 @@ Work happens on feature branches off `main`, with a pull request for review. Run
 
 ## Licence
 
-Lnkademy is proprietary software. This repository is public for reference and collaboration with the team; all rights are reserved and no licence is granted for reuse, redistribution or derivative works without written permission.
+Released under the MIT Licence. See [LICENSE](LICENSE) for the full text.
