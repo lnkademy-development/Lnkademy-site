@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { apiErrorResponse } from "@/lib/api/errors";
 import path from "node:path";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
@@ -38,8 +39,7 @@ export async function GET() {
       url: key ? `/api/storage/signed?key=${encodeURIComponent(key)}` : null,
     });
   } catch (error) {
-    console.error("[certificate-logo/platform] GET failed:", error);
-    return NextResponse.json({ error: "INTERNAL_ERROR" }, { status: 500 });
+    return apiErrorResponse(error, "certificate-logo/platform GET");
   }
 }
 
@@ -103,7 +103,7 @@ export async function POST(req: NextRequest) {
     });
   } catch (error) {
     console.error("[certificate-logo/platform] failed:", error);
-    return NextResponse.json({ error: "INTERNAL_ERROR" }, { status: 500 });
+    return apiErrorResponse(error, "certificate-logo/platform");
   }
 }
 
@@ -133,6 +133,6 @@ export async function DELETE() {
     return NextResponse.json({ cleared: true });
   } catch (error) {
     console.error("[certificate-logo/platform] DELETE failed:", error);
-    return NextResponse.json({ error: "INTERNAL_ERROR" }, { status: 500 });
+    return apiErrorResponse(error, "certificate-logo/platform");
   }
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { apiErrorResponse } from "@/lib/api/errors";
 import path from "node:path";
 import { storage } from "@/lib/storage";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
@@ -63,6 +64,6 @@ export async function POST(req: NextRequest) {
     });
   } catch (error) {
     console.error("[forms/upload] failed:", error);
-    return NextResponse.json({ error: "INTERNAL_ERROR" }, { status: 500 });
+    return apiErrorResponse(error, "forms/upload");
   }
 }

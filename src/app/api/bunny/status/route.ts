@@ -28,6 +28,8 @@ export async function GET(req: NextRequest) {
       status: status === "finished" ? "finished" : "processing",
     });
   } catch (error) {
+    // This one keeps its own shape: the wizard reads `status`, and a 500 here
+    // means the upstream encoding service failed, not that the caller erred.
     console.error("[bunny/status] failed:", error);
     return NextResponse.json({ status: "error" }, { status: 500 });
   }

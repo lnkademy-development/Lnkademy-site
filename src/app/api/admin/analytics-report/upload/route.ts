@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { apiErrorResponse } from "@/lib/api/errors";
 import path from "node:path";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
@@ -68,6 +69,6 @@ export async function POST(req: NextRequest) {
     });
   } catch (error) {
     console.error("[analytics-report/upload] failed:", error);
-    return NextResponse.json({ error: "INTERNAL_ERROR" }, { status: 500 });
+    return apiErrorResponse(error, "admin/analytics-report/upload");
   }
 }

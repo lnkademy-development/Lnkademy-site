@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { apiErrorResponse } from "@/lib/api/errors";
 import { adminRegenerateAllPdfs } from "@/actions/admin-certificates";
 
 export async function POST() {
@@ -6,6 +7,6 @@ export async function POST() {
     const result = await adminRegenerateAllPdfs();
     return NextResponse.json(result);
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return apiErrorResponse(err, "admin/regenerate-pdfs");
   }
 }

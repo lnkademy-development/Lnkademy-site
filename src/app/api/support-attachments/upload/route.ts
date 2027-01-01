@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { apiErrorResponse } from "@/lib/api/errors";
 import path from "node:path";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
@@ -63,6 +64,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true, fileUrl, fileName: file.name });
   } catch (error) {
     console.error("[support-attachments/upload] failed:", error);
-    return NextResponse.json({ error: "Upload failed" }, { status: 500 });
+    return apiErrorResponse(error, "support-attachments/upload");
   }
 }
