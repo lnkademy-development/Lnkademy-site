@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { authClient, signIn } from "@/lib/auth-client";
+import { authClient } from "@/lib/auth-client";
+import { signInWithPassword } from "@/actions/sign-in";
 import { getUserRoles } from "@/actions/auth";
 import { getDashboardRoute } from "@/lib/routes";
 import { useTranslations } from "next-intl";
@@ -41,24 +42,20 @@ export default function SignInPage() {
     setLoading(true);
 
     try {
-      const result = await signIn.email({
-        email,
-        password,
-      });
+      const result = await signInWithPassword({ email, password });
 
-      if (result.error) {
-        const msg = result.error.message ?? "";
-        if (msg.toLowerCase().includes("email_not_verified") || msg.toLowerCase().includes("email not verified")) {
+      if (result.status === "error") {
+        if (result.code === "UNVERIFIED") {
           window.location.assign(`/check-email?email=${encodeURIComponent(email)}`);
           return;
         }
-        setError(msg || t('errorInvalidCredentials'));
+        setError(result.message);
       } else {
         // Route to the highest-priority dashboard landing. /dashboard itself
         // is the universal student workspace and no longer redirects, so the
         // role-aware landing is decided here (admin → /dashboard/admin, etc.).
         //
-        // Wait until the session cookie set by signIn.email is visible before
+        // Wait until the session cookie set by the sign-in action is visible before
         // computing the landing: getUserRoles() relies on it, and if it runs
         // too early it returns [] and the user lands on the student /dashboard
         // instead of their role dashboard.

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { RateLimiterRedis } from "rate-limiter-flexible";
 import Redis from "ioredis";
 
@@ -112,6 +113,16 @@ export async function resetRateLimitKey(key: string): Promise<void> {
   }
 }
 
+/**
+ * The account a sign-in attempt is aimed at, as a rate-limit key. Hashed, so
+ * the store never holds a list of the site's email addresses.
+ */
+export function signInAccountKey(email: string): string {
+  const normalized = email.trim().toLowerCase();
+  const digest = createHash("sha256").update(normalized).digest("hex").slice(0, 32);
+  return `signin-account:${digest}`;
+}
+
 export const RATE_LIMITS = {
   WATCH_PING: { points: 10, duration: 60 } as RateLimitConfig,
   ENROLL: { points: 5, duration: 60 } as RateLimitConfig,
@@ -121,6 +132,9 @@ export const RATE_LIMITS = {
   HOMEPAGE_LAYOUT: { points: 5, duration: 60 } as RateLimitConfig,
   SIGN_UP: { points: 5, duration: 60 } as RateLimitConfig,
   SIGN_IN: { points: 10, duration: 60 } as RateLimitConfig,
+  // One account, whatever address the attempts come from: 10 tries per 15
+  // minutes. Cleared by a successful sign-in, and it expires on its own.
+  SIGN_IN_ACCOUNT: { points: 10, duration: 900 } as RateLimitConfig,
   ADMIN_ACTION: { points: 10, duration: 60 } as RateLimitConfig,
   LEADERSHIP_ACTION: { points: 20, duration: 60 } as RateLimitConfig,
   ADVERTISING_PURCHASE: { points: 5, duration: 60 } as RateLimitConfig,
