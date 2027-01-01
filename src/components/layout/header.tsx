@@ -64,17 +64,17 @@ export function Header() {
     <>
       <header className="border-b border-border bg-surface sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
+          <div className="flex items-center justify-between h-16 gap-2">
             {/* Mobile hamburger */}
             <button
               onClick={() => setMobileOpen(true)}
-              className="md:hidden p-2 -ms-2 rounded-lg hover:bg-surface-muted transition-colors"
+              className="md:hidden p-2 -ms-2 shrink-0 rounded-lg hover:bg-surface-muted transition-colors"
               aria-label={t("menu")}
             >
               <Menu className="w-5 h-5 text-text" />
             </button>
 
-            <Link href="/" className="flex items-center gap-2">
+            <Link href="/" className="flex items-center gap-2 min-w-0 shrink-0">
               <Image
                 src="/lnkademy-logo.png"
                 alt="LNKADEMY"
@@ -83,7 +83,7 @@ export function Header() {
                 className="rounded-lg"
                 priority
               />
-              <span className="text-xl font-bold text-primary">LNKADEMY</span>
+              <span className="text-lg sm:text-xl font-bold text-primary whitespace-nowrap">LNKADEMY</span>
             </Link>
 
             {/* Desktop nav */}
@@ -91,7 +91,7 @@ export function Header() {
               <ExploreMegaMenu />
             </nav>
 
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-1 sm:gap-3 md:gap-4 shrink-0">
               <LanguageSwitcher />
               <ThemeToggle />
               {session && <NotificationsBell />}
@@ -172,16 +172,20 @@ export function Header() {
                   )}
                 </div>
               ) : (
-                <div className="flex items-center gap-3">
+                // Below sm the two CTAs do not fit beside the logo, the language
+                // switcher and the theme toggle: they wrapped and overlapped at
+                // 360-430px. The mobile menu already carries both links, so they
+                // are hidden here and shown from sm upwards.
+                <div className="hidden sm:flex items-center gap-3">
                   <Link
                     href="/sign-in"
-                    className="px-4 py-2 text-sm font-medium text-text hover:text-primary transition-colors"
+                    className="px-3 sm:px-4 py-2 text-sm font-medium text-text hover:text-primary transition-colors whitespace-nowrap"
                   >
                     {t("signIn")}
                   </Link>
                   <Link
                     href="/sign-up"
-                    className="px-4 py-2 text-sm font-medium text-white bg-primary rounded-lg hover:bg-primary-light transition-colors"
+                    className="px-3 sm:px-4 py-2 text-sm font-medium text-white bg-primary rounded-lg hover:bg-primary-light transition-colors whitespace-nowrap"
                   >
                     {t("getStarted")}
                   </Link>
