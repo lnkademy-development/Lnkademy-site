@@ -15,6 +15,12 @@
 FROM node:22-alpine AS deps
 WORKDIR /app
 RUN apk add --no-cache libc6-compat openssl
+# `npm ci` runs the package's postinstall, which is `prisma generate`, and that
+# loads prisma.config.ts. These are placeholders so generate can read the schema:
+# it never connects. Real values are supplied at runtime, never baked in.
+ENV DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build" \
+    DIRECT_URL="postgresql://build:build@127.0.0.1:5432/build" \
+    SHADOW_DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build_shadow"
 COPY package.json package-lock.json ./
 RUN npm ci
 
@@ -24,7 +30,10 @@ RUN npm ci
 FROM node:22-alpine AS builder
 WORKDIR /app
 RUN apk add --no-cache libc6-compat openssl
-ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build" \
+    DIRECT_URL="postgresql://build:build@127.0.0.1:5432/build" \
+    SHADOW_DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build_shadow"
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 # Explicit rather than relying on postinstall: a build that cannot generate the
