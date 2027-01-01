@@ -1,6 +1,7 @@
 "use server";
 
 import { auth } from "@/lib/auth";
+import { clampLimit, clampPage, MAX_LIST_ROWS } from "@/lib/pagination";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles, ADMIN_PAGES, ADMIN_DEFAULT_PAGES } from "@/lib/authorization";
@@ -31,6 +32,7 @@ export async function listAdmins() {
   await requireSuperAdminSession();
 
   const admins = await db.roleAssignment.findMany({
+      take: MAX_LIST_ROWS,
     where: {
       role: { in: ["ADMIN", "SUPER_ADMIN"] },
       revokedAt: null,
@@ -63,6 +65,7 @@ export async function listAdmins() {
   const countMap = new Map(auditCounts.map((a) => [a.actorUserId, a._count.id]));
 
   const pageGrants = await db.adminPageGrant.findMany({
+      take: MAX_LIST_ROWS,
     where: { userId: { in: adminIds } },
     select: { userId: true, page: true },
   });
@@ -118,6 +121,8 @@ export async function searchUsers(query: string) {
 }
 
 export async function getAdminActivity(adminUserId: string, page: number = 1, pageSize: number = 30) {
+  const safePage = clampPage(page);
+  const safePageSize = clampLimit(pageSize);
   await requireSuperAdminSession();
 
   const [logs, total] = await Promise.all([
@@ -127,13 +132,13 @@ export async function getAdminActivity(adminUserId: string, page: number = 1, pa
         actor: { select: { id: true, name: true, email: true } },
       },
       orderBy: { createdAt: "desc" },
-      take: pageSize,
-      skip: (page - 1) * pageSize,
+      take: safePageSize,
+      skip: (safePage - 1) * safePageSize,
     }),
     db.auditLog.count({ where: { actorUserId: adminUserId } }),
   ]);
 
-  return { logs, total, page, pageSize, totalPages: Math.ceil(total / pageSize) };
+  return { logs, total, page, pageSize, totalPages: Math.ceil(total / safePageSize) };
 }
 
 export async function promoteToAdmin(userId: string, pages: string[] = []) {
@@ -309,6 +314,7 @@ export async function listDemoAccounts() {
   await requireSuperAdminSession();
 
   const users = await db.user.findMany({
+      take: MAX_LIST_ROWS,
     where: { email: { endsWith: "@lnkademy.com" }, isSystem: false },
     include: {
       roleAssignments: {
@@ -374,6 +380,9 @@ export async function listAllCertificates(filters: {
   await requireSuperAdminSession();
 
   const { userId, courseId, startDate, endDate, page = 1, pageSize = 30 } = filters;
+  const safePage = clampPage(page);
+  const safePageSize = clampLimit(pageSize, 30);
+
 
   const where = {
     ...(userId ? { userId } : {}),
@@ -402,13 +411,13 @@ export async function listAllCertificates(filters: {
         },
       },
       orderBy: { issuedAt: "desc" },
-      take: pageSize,
-      skip: (page - 1) * pageSize,
+      take: safePageSize,
+      skip: (safePage - 1) * safePageSize,
     }),
     db.certificate.count({ where }),
   ]);
 
-  return { certificates, total, page, pageSize, totalPages: Math.ceil(total / pageSize) };
+  return { certificates, total, page, pageSize, totalPages: Math.ceil(total / safePageSize) };
 }
 
 export async function getCertificateStats() {
@@ -453,6 +462,7 @@ export async function listCommitteesWithHeads() {
   await requireSuperAdminSession();
 
   const committees = await db.committee.findMany({
+      take: MAX_LIST_ROWS,
     include: {
       head: { select: { id: true, name: true, email: true } },
       viceHead: { select: { id: true, name: true, email: true } },
@@ -604,6 +614,7 @@ export async function listCommissionRules() {
   await requireSuperAdminSession();
 
   return db.commissionRule.findMany({
+      take: MAX_LIST_ROWS,
     include: {
       createdBy: { select: { id: true, name: true } },
       instructor: { select: { id: true, name: true } },

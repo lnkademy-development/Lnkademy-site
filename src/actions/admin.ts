@@ -1,6 +1,7 @@
 "use server";
 
 import { auth } from "@/lib/auth";
+import { clampLimit, clampPage, MAX_LIST_ROWS } from "@/lib/pagination";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { storage } from "@/lib/storage";
@@ -89,6 +90,8 @@ export async function getAdminDashboardStats() {
 // ─── User Management ────────────────────────────────────
 
 export async function listUsers(search?: string, page: number = 1, pageSize: number = 20) {
+  const safePage = clampPage(page);
+  const safePageSize = clampLimit(pageSize);
   await requireAdminSession();
 
   const where = search
@@ -125,8 +128,8 @@ export async function listUsers(search?: string, page: number = 1, pageSize: num
         },
       },
       orderBy: { createdAt: "desc" },
-      take: pageSize,
-      skip: (page - 1) * pageSize,
+      take: safePageSize,
+      skip: (safePage - 1) * safePageSize,
     }),
     db.user.count({ where }),
   ]);
@@ -139,9 +142,9 @@ export async function listUsers(search?: string, page: number = 1, pageSize: num
       enrollmentCount: u._count.enrollments,
     })),
     total,
-    page,
-    pageSize,
-    totalPages: Math.ceil(total / pageSize),
+    page: safePage,
+    pageSize: safePageSize,
+    totalPages: Math.ceil(total / safePageSize),
   };
 }
 
@@ -329,6 +332,8 @@ export async function revokeUserRole(input: { roleAssignmentId: string }) {
 // ─── Course Review Queue ─────────────────────────────────
 
 export async function listAllCourses(statusFilter?: string, page: number = 1, pageSize: number = 20) {
+  const safePage = clampPage(page);
+  const safePageSize = clampLimit(pageSize);
   await requireAdminSession();
 
   const where = statusFilter && statusFilter !== "ALL"
@@ -346,8 +351,8 @@ export async function listAllCourses(statusFilter?: string, page: number = 1, pa
         },
       },
       orderBy: { updatedAt: "desc" },
-      take: pageSize,
-      skip: (page - 1) * pageSize,
+      take: safePageSize,
+      skip: (safePage - 1) * safePageSize,
     }),
     db.course.count({ where }),
   ]);
@@ -359,9 +364,9 @@ export async function listAllCourses(statusFilter?: string, page: number = 1, pa
       averageRating: Number(c.averageRating ?? 0),
     })),
     total,
-    page,
-    pageSize,
-    totalPages: Math.ceil(total / pageSize),
+    page: safePage,
+    pageSize: safePageSize,
+    totalPages: Math.ceil(total / safePageSize),
   };
 }
 
@@ -447,6 +452,8 @@ export async function listEnrollments(filters: {
   await requireAdminSession();
 
   const { userId, courseId, status, page = 1, pageSize = 20 } = filters;
+  const safePage = clampPage(page);
+  const safePageSize = clampLimit(pageSize);
 
   const where = {
     ...(userId ? { userId } : {}),
@@ -462,8 +469,8 @@ export async function listEnrollments(filters: {
         course: { select: { id: true, title: true, slug: true } },
       },
       orderBy: { enrolledAt: "desc" },
-      take: pageSize,
-      skip: (page - 1) * pageSize,
+      take: safePageSize,
+      skip: (safePage - 1) * safePageSize,
     }),
     db.enrollment.count({ where }),
   ]);
@@ -480,9 +487,9 @@ export async function listEnrollments(filters: {
       progressPercent: progressMap.get(`${e.userId}:${e.courseId}`) ?? 0,
     })),
     total,
-    page,
-    pageSize,
-    totalPages: Math.ceil(total / pageSize),
+    page: safePage,
+    pageSize: safePageSize,
+    totalPages: Math.ceil(total / safePageSize),
   };
 }
 
@@ -496,6 +503,8 @@ export async function getPlatformSettings() {
 // ─── Payout Queue (all statuses) ────────────────────────
 
 export async function listAllPayoutRequests(statusFilter?: string, page: number = 1, pageSize: number = 20) {
+  const safePage = clampPage(page);
+  const safePageSize = clampLimit(pageSize);
   await requireAdminSession();
 
   const where = statusFilter && statusFilter !== "ALL"
@@ -507,8 +516,8 @@ export async function listAllPayoutRequests(statusFilter?: string, page: number 
       where,
       include: { user: { select: { id: true, name: true, email: true } } },
       orderBy: { createdAt: "desc" },
-      take: pageSize,
-      skip: (page - 1) * pageSize,
+      take: safePageSize,
+      skip: (safePage - 1) * safePageSize,
     }),
     db.payoutRequest.count({ where }),
   ]);
@@ -516,9 +525,9 @@ export async function listAllPayoutRequests(statusFilter?: string, page: number 
   return {
     requests: requests.map((r) => ({ ...r, amount: Number(r.amount) })),
     total,
-    page,
-    pageSize,
-    totalPages: Math.ceil(total / pageSize),
+    page: safePage,
+    pageSize: safePageSize,
+    totalPages: Math.ceil(total / safePageSize),
   };
 }
 
@@ -556,6 +565,7 @@ export async function listPendingPromoPurchases() {
   await requireAdminSession();
 
   const purchases = await db.promoCodePurchase.findMany({
+      take: MAX_LIST_ROWS,
     where: { status: "PENDING_APPROVAL" },
     include: {
       instructor: { select: { id: true, name: true, email: true } },
@@ -732,16 +742,19 @@ export async function getUnifiedApprovalQueue() {
 
   const [topUps, payouts, courses, instructorApps, affiliateApps, promoPurchases, advertisingPurchases, diplomas] = await Promise.all([
     db.topUpRequest.findMany({
+      take: MAX_LIST_ROWS,
       where: { status: "PENDING_APPROVAL" },
       include: { user: { select: { id: true, name: true, email: true } } },
       orderBy: { createdAt: "asc" },
     }),
     db.payoutRequest.findMany({
+      take: MAX_LIST_ROWS,
       where: { status: "PENDING_APPROVAL" },
       include: { user: { select: { id: true, name: true, email: true } } },
       orderBy: { createdAt: "asc" },
     }),
     db.course.findMany({
+      take: MAX_LIST_ROWS,
       where: { status: "PENDING_REVIEW" },
       include: {
         instructor: { select: { id: true, name: true, email: true } },
@@ -751,16 +764,19 @@ export async function getUnifiedApprovalQueue() {
       orderBy: { createdAt: "asc" },
     }),
     db.roleApplication.findMany({
+      take: MAX_LIST_ROWS,
       where: { status: { in: ["APPLIED", "PENDING_REVIEW"] }, targetRole: "INSTRUCTOR" },
       include: { user: { select: { id: true, name: true, email: true } } },
       orderBy: { createdAt: "asc" },
     }),
     db.roleApplication.findMany({
+      take: MAX_LIST_ROWS,
       where: { status: { in: ["APPLIED", "PENDING_REVIEW"] }, targetRole: "AFFILIATE" },
       include: { user: { select: { id: true, name: true, email: true } } },
       orderBy: { createdAt: "asc" },
     }),
     db.promoCodePurchase.findMany({
+      take: MAX_LIST_ROWS,
       where: { status: "PENDING_APPROVAL" },
       include: {
         instructor: { select: { id: true, name: true, email: true } },
@@ -770,6 +786,7 @@ export async function getUnifiedApprovalQueue() {
       orderBy: { createdAt: "asc" },
     }),
     db.advertisingPurchase.findMany({
+      take: MAX_LIST_ROWS,
       where: { status: "PENDING_APPROVAL" },
       include: {
         instructor: { select: { id: true, name: true, email: true } },
@@ -779,6 +796,7 @@ export async function getUnifiedApprovalQueue() {
       orderBy: { createdAt: "asc" },
     }),
     db.diploma.findMany({
+      take: MAX_LIST_ROWS,
       where: { status: "PENDING_REVIEW" },
       include: {
         instructor: { select: { id: true, name: true, email: true } },
@@ -1178,6 +1196,8 @@ export async function listCertificatesForAdmin(filters: {
 } = {}) {
   await requireAdminSession();
   const { userId, courseId, page = 1, pageSize = 20 } = filters;
+  const safePage = clampPage(page);
+  const safePageSize = clampLimit(pageSize);
 
   const where: Record<string, unknown> = {};
   if (userId) where.userId = userId;
@@ -1191,13 +1211,13 @@ export async function listCertificatesForAdmin(filters: {
         course: { select: { id: true, title: true, instructor: { select: { name: true } } } },
       },
       orderBy: { issuedAt: "desc" },
-      take: pageSize,
-      skip: (page - 1) * pageSize,
+      take: safePageSize,
+      skip: (safePage - 1) * safePageSize,
     }),
     db.certificate.count({ where }),
   ]);
 
-  return { certificates, total, page, pageSize, totalPages: Math.ceil(total / pageSize) };
+  return { certificates, total, page, pageSize, totalPages: Math.ceil(total / safePageSize) };
 }
 
 // ─── Instructor Commission Override (bounded) ────────────
@@ -1206,6 +1226,7 @@ export async function listInstructorsForAdmin() {
   await requireAdminSession();
 
   const instructors = await db.roleAssignment.findMany({
+      take: MAX_LIST_ROWS,
     where: { role: "INSTRUCTOR", revokedAt: null },
     include: {
       user: {
@@ -1232,6 +1253,7 @@ export async function listCommissionRulesForAdmin() {
   await requireAdminSession();
 
   const rules = await db.commissionRule.findMany({
+      take: MAX_LIST_ROWS,
     include: {
       createdBy: { select: { id: true, name: true } },
       instructor: { select: { id: true, name: true } },
@@ -1285,6 +1307,8 @@ export async function createInstructorCommissionOverride(params: {
 // ─── Affiliates ──────────────────────────────────────────
 
 export async function listAffiliates(page: number = 1, pageSize: number = 20) {
+  const safePage = clampPage(page);
+  const safePageSize = clampLimit(pageSize);
   await requireAdminSession();
 
   const affiliateAssignments = await db.roleAssignment.findMany({
@@ -1303,8 +1327,8 @@ export async function listAffiliates(page: number = 1, pageSize: number = 20) {
       },
     },
     orderBy: { grantedAt: "desc" },
-    take: pageSize,
-    skip: (page - 1) * pageSize,
+    take: safePageSize,
+    skip: (safePage - 1) * safePageSize,
   });
 
   const total = await db.roleAssignment.count({
@@ -1333,9 +1357,9 @@ export async function listAffiliates(page: number = 1, pageSize: number = 20) {
       assignmentId: ra.id,
     })),
     total,
-    page,
-    pageSize,
-    totalPages: Math.ceil(total / pageSize),
+    page: safePage,
+    pageSize: safePageSize,
+    totalPages: Math.ceil(total / safePageSize),
   };
 }
 

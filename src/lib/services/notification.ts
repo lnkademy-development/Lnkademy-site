@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { clampLimit, clampOffset } from "@/lib/pagination";
 import { ResendTransport } from "@/lib/services/transports/resend-transport";
 import { Role } from "@/lib/permissions";
 
@@ -311,6 +312,10 @@ export async function getNotifications(
   options: { limit?: number; offset?: number; unreadOnly?: boolean } = {}
 ) {
   const { limit = 50, offset = 0, unreadOnly = false } = options;
+  // The caller chooses the size, so cap it here: a list nobody scrolls that far
+  // should never pull an unbounded table into memory.
+  const take = clampLimit(limit, 50);
+  const skip = clampOffset(offset);
 
   return db.notification.findMany({
     where: {
@@ -318,7 +323,7 @@ export async function getNotifications(
       ...(unreadOnly ? { read: false } : {}),
     },
     orderBy: { createdAt: "desc" },
-    take: limit,
-    skip: offset,
+    take,
+    skip,
   });
 }

@@ -1,6 +1,7 @@
 "use server";
 
 import { auth } from "@/lib/auth";
+import { MAX_LIST_ROWS } from "@/lib/pagination";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { computeEnrollmentProgress } from "@/lib/services/enrollment-progress";
@@ -304,6 +305,7 @@ export async function getPersonalizedInsight(): Promise<InsightLine> {
   const [streak, activeEnrollments, certCount] = await Promise.all([
     getLearningStreak(),
     db.enrollment.findMany({
+      take: MAX_LIST_ROWS,
       where: { userId, status: "ACTIVE" },
       select: {
         id: true,
@@ -368,6 +370,7 @@ export async function getLearningGoals(): Promise<GoalData[]> {
   const userId = await requireStudentSession();
 
   const goals = await db.learningGoal.findMany({
+      take: MAX_LIST_ROWS,
     where: { userId },
     include: { course: { select: { title: true } } },
     orderBy: { createdAt: "desc" },

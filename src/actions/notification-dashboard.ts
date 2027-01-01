@@ -1,6 +1,7 @@
 "use server";
 
 import { auth } from "@/lib/auth";
+import { clampLimit } from "@/lib/pagination";
 import { headers } from "next/headers";
 import {
   getNotifications,
@@ -18,7 +19,7 @@ async function requireSession() {
 
 export async function getMyNotifications(limit = 50) {
   const userId = await requireSession();
-  return getNotifications(userId, { limit });
+  return getNotifications(userId, { limit: clampLimit(limit, 50) });
 }
 
 export async function getUnreadCount() {
