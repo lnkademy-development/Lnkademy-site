@@ -35,7 +35,7 @@
     "dotenv": "^17.4.2",
     "html2canvas": "^1.4.1",
     "ioredis": "^5.11.1",
-    "isomorphic-dompurify": "^3.19.0",
+    "isomorphic-dompurify": "^4.11.0",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.25.0",
     "next": "16.4.6",
