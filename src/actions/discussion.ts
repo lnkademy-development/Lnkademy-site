@@ -1,6 +1,7 @@
 "use server";
 
 import { auth } from "@/lib/auth";
+import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles } from "@/lib/authorization";
@@ -182,6 +183,11 @@ export async function getMessages(channelId: string, lessonId?: string) {
 export async function createMessage(input: { channelId: string; content: string; parentMessageId?: string; lessonId?: string }) {
   const { userId, user } = await requireDiscussionSession();
   const parsed = createMessageSchema.parse(input);
+
+  // Posting was unbounded: one signed-in account could fill a channel faster
+  // than anyone could read it. Ten a minute is far above normal conversation.
+  const { allowed } = await checkRateLimit(`discussion-post:${userId}`, RATE_LIMITS.FORM_SUBMIT);
+  if (!allowed) throw new Error("RATE_LIMITED: You are posting too quickly. Please wait a moment.");
 
   const { channel } = await requireChannelAccess(parsed.channelId, userId);
 
