@@ -1,8 +1,10 @@
 # Lnkademy
 
-Lnkademy is an Arabic-first education marketplace built around instructor empowerment. Independent experts are trained to turn their knowledge into courses people finish, then given a marketplace to sell them. The platform combines an Instructor Hub (training, programs, templates, consultation), the course and diploma marketplace, and education R&D.
+**An Arabic-first education marketplace that starts with the instructor.**
 
-This repository is the web application: the public marketplace, the learning experience, and the instructor, student and admin dashboards.
+Lnkademy trains independent experts to turn what they know into courses people finish, then gives them a marketplace to sell those courses. Instead of opening with a catalogue and hoping instructors fill it, the platform develops the supply first: teaching methodology, production support, templates and consultation through the Instructor Hub. Learners get practical, local, supported education, including a course-grounded AI assistant and a community for the moments they get stuck.
+
+This repository is the web application: the public marketplace, the learning experience, and the instructor, learner and admin dashboards.
 
 ## Stack
 
@@ -11,41 +13,32 @@ This repository is the web application: the public marketplace, the learning exp
 | Framework | Next.js 16.4 (App Router, Turbopack), React 19, TypeScript 5.8 |
 | Styling | Tailwind CSS 4, Radix UI primitives, lucide-react |
 | Database | PostgreSQL with Prisma 7 (`@prisma/adapter-pg`) |
-| Auth | better-auth (email and password, verification, role-based permissions) |
+| Auth | better-auth: email and password, verification, role-based permissions |
 | Background work | Redis and BullMQ |
 | Email | Resend, with a console transport for local development |
-| Video | Bunny Stream (signed playback URLs) |
-| AI | Google Gemini, for the student and instructor course assistants |
-| i18n | next-intl, English and Arabic |
+| Video | Bunny Stream with signed playback URLs |
+| AI | Google Gemini for the course assistants |
+| Internationalisation | next-intl, English and Arabic |
 | Documents | jsPDF and html2canvas for certificate PDFs |
 
-## Repository layout
+## Features
 
-```
-src/app/            App Router tree
-  [locale]/         All pages, locale-prefixed (en, ar)
-    (public)/       Marketing, catalog, course player, diplomas, blog, apply flows
-    (auth)/         Sign in, sign up, verification
-    (dashboard)/    Student, instructor, admin, super-admin, volunteer areas
-  api/              Route handlers (auth, uploads, certificate assets, ICS feeds)
-src/actions/        Server actions, grouped by domain (90 modules)
-src/components/     UI grouped by area: admin, courses, dashboard, instructor, hub, learning, ...
-src/i18n/           next-intl routing, request config, navigation helpers
-src/lib/            Auth, permissions, db, queues, rate limiting, services, pdf, certificates, validations
-prisma/             Schema (114 models), migrations, seed scripts
-messages/           en/common.json and ar/common.json
-scripts/            Operational and verification scripts
-storage/            Local file storage used in development
-public/             Static assets
-```
+**Public marketplace.** Home page, course catalogue and course pages, diploma catalogue, instructor directory and public profiles, organizations, blog, FAQ, contact, and application flows for instructors, affiliates and service providers. The course player includes lessons, notes, discussion, grades, peer review, previews and the AI assistant.
 
-Supporting documents live at the repository root: `PROJECT_MAP.md` (file and module map), `ARCHITECTURE_PLAN.md` (design decisions and change history), `PRODUCTION_READINESS.md` (readiness checklist), `TODO.md` (work log), `CHANGELOG.md`.
+**For learners.** A dashboard with enrollments, progress, certificates and diplomas, a wallet and ledger, reviews, learning goals and streaks, study reminders that export to a calendar feed, and notifications.
+
+**For instructors.** Course authoring and submission for review, earnings and payouts, analytics, promo codes, advertising and sponsorship, referrals, assistants, diplomas, certificate branding and profile customisation. The Instructor Hub delivers learning programs with a core and additional roadmap, plus resources, services and a hub assistant.
+
+**For administrators.** Users, courses, enrollments, payouts and commission, top-ups, approvals, feature flags, certificate templates and issuance, homepage and footer editors, site pages, dynamic forms, blog, newsletter, announcements, audit log, analytics and reports. A super-admin layer covers platform-wide settings, financial policy and admin management, and a volunteer and ambassador module handles committees, tasks, points and volunteer certificates.
+
+## How it fits together
+
+Pages live under `src/app/[locale]` and read data through server components; every mutation is a server action in `src/actions`, grouped by domain. Prisma is the only path to PostgreSQL, and shared logic sits in `src/lib` (auth, permissions, services, queues, PDF generation, validations). Redis backs the BullMQ queues used for notifications and long-running work, plus rate limiting. Sessions and roles are handled by better-auth and resolved into permissions that gate both server actions and navigation. Certificates are rendered to PDF with jsPDF and stored; course video is served through signed Bunny Stream URLs; the course assistants answer from retrieved course material through Gemini.
 
 ## Requirements
 
-- Node.js 20.9 or newer (Next.js 16 requires it)
-- Docker, for PostgreSQL and Redis, or your own instances of both
-- A PostgreSQL database and a Redis instance reachable from the app
+- Node.js 20.9 or newer
+- PostgreSQL and Redis, either from the bundled `docker-compose.yml` or your own instances
 
 ## Getting started
 
@@ -58,18 +51,16 @@ npm run db:seed           # optional sample data
 npm run dev
 ```
 
-The app runs at http://localhost:3000. The bundled `docker-compose.yml` starts PostgreSQL 16 on port 5433 and Redis 7 on port 6379, which match the defaults in `.env.example`.
+The app runs at http://localhost:3000. The bundled `docker-compose.yml` starts PostgreSQL 16 on port 5433 and Redis 7 on port 6379, matching the defaults in `.env.example`.
 
-`npm install` runs `prisma generate` on postinstall, so Prisma needs a resolvable `DIRECT_URL` before the install finishes.
+Prisma generates its client during install, so the database URLs below need to be in place before the first `npm install` completes.
 
 ## Environment variables
-
-`.env.example` covers most of what is needed. Two variables are required by `prisma.config.ts` and are not yet listed there:
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | yes | Pooled connection string used by the app at runtime |
-| `DIRECT_URL` | yes | Direct (unpooled) connection string used by Prisma CLI and migrations |
+| `DIRECT_URL` | yes | Direct, unpooled connection string used by Prisma CLI and migrations |
 | `SHADOW_DATABASE_URL` | yes | Shadow database Prisma uses for `migrate dev` |
 | `BETTER_AUTH_SECRET` | yes | Session signing secret, at least 32 characters |
 | `BETTER_AUTH_URL` | yes | Base URL better-auth issues and validates sessions against |
@@ -78,7 +69,7 @@ The app runs at http://localhost:3000. The bundled `docker-compose.yml` starts P
 | `REDIS_URL` | yes | Redis connection for queues and rate limiting |
 | `GEMINI_API_KEY` | for AI features | Enables the student and instructor course assistants |
 | `BUNNY_STREAM_API_KEY`, `BUNNY_STREAM_LIBRARY_ID`, `BUNNY_STREAM_TOKEN_AUTH_KEY`, `BUNNY_STREAM_CDN_HOSTNAME` | for video | Bunny Stream library, signing key and pull-zone hostname |
-| `RESEND_API_KEY`, `EMAIL_FROM`, `NOTIFICATION_TRANSPORT` | for real email | Leave unset to log notifications to the console instead |
+| `RESEND_API_KEY`, `EMAIL_FROM`, `NOTIFICATION_TRANSPORT` | for email delivery | Leave unset to log notifications to the console instead |
 | `DEMO_ACCOUNT_PASSWORD` | optional | Password assigned to seeded demo accounts |
 
 ## Scripts
@@ -98,35 +89,36 @@ The app runs at http://localhost:3000. The bundled `docker-compose.yml` starts P
 | `npm run mock:partner` | Run the mock partner API used by the integration flow |
 | `npm run test:gemini` | Smoke-test the Gemini provider |
 
+## Repository layout
+
+```
+src/app/            App Router tree
+  [locale]/         Pages, locale-prefixed (en, ar)
+    (public)/       Marketing, catalog, course player, diplomas, blog, apply flows
+    (auth)/         Sign in, sign up, verification
+    (dashboard)/    Learner, instructor, admin, super-admin, volunteer areas
+  api/              Route handlers: auth, uploads, certificate assets, calendar feeds
+src/actions/        Server actions, grouped by domain
+src/components/     UI grouped by area: admin, courses, dashboard, instructor, hub, learning
+src/i18n/           next-intl routing, request config, navigation helpers
+src/lib/            Auth, permissions, database, queues, services, pdf, certificates, validations
+prisma/             Schema, migrations, seed scripts
+messages/           en/common.json and ar/common.json
+scripts/            Operational and verification scripts
+storage/            Local file storage used in development
+public/             Static assets
+```
+
+Deeper documentation sits at the repository root: `PROJECT_MAP.md` maps files and modules, `ARCHITECTURE_PLAN.md` records design decisions, `PRODUCTION_READINESS.md` holds the readiness checklist, and `CHANGELOG.md` and `TODO.md` track the work log.
+
 ## Localisation
 
 English is the default locale and Arabic is fully supported. Routing uses `localePrefix: "as-needed"`, so English is served at `/courses` and Arabic at `/ar/courses`, with the choice remembered in a cookie. UI strings live in `messages/en/common.json` and `messages/ar/common.json`.
 
-## Modules
-
-- **Public site**: home page, course catalog and course detail, course player (lessons, notes, discussion, grades, peer review, AI assistant, previews), diploma catalog and detail, instructor directory and public profiles, organizations, blog, FAQ, contact, report a problem, privacy and terms, and application flows for instructors, affiliates and service providers.
-- **Accounts**: email and password sign up and sign in, email verification, role assignments, permissions and admin page grants.
-- **Student dashboard**: enrollments, certificates, diplomas, wallet and ledger, reviews, learning goals and streaks, study reminders with calendar feeds, notifications.
-- **Instructor dashboard**: course authoring and review, earnings and payouts, analytics, the Instructor Hub and its learning programs, promo codes, advertising and sponsorship, referrals, assistants, diplomas, certificates, profile customisation.
-- **Admin and super-admin**: users, courses, enrollments, payouts and commission, top-ups, approvals, feature flags, certificate templates and certificate issuance, homepage and footer editors, site pages, dynamic forms, blog, newsletter, announcements, audit log, analytics and reports.
-- **Volunteers and ambassadors**: committees, tasks, points, leadership, volunteer certificates.
-
-## Deployment
-
-Nothing is deployed from this repository yet. It has no host configuration (no `vercel.json`, `netlify.toml` or container manifest beyond the local `docker-compose.yml`), no GitHub Pages setup, and no CI workflow on `main`. Any deployment needs a PostgreSQL database, a Redis instance, and the environment variables above.
-
-## Project status
-
-Honest state of the repository as of January 2027:
-
-- **Not deployed.** There is no public URL for this application. The public site at lnkademy.com is a separate static landing page, not this app.
-- **`npm ci` fails.** `package-lock.json` is out of sync with `package.json` (`@emnapi/runtime` and `@emnapi/core` are missing from the lock file). Use `npm install` until the lock file is regenerated.
-- **`.env.example` is incomplete.** It does not list `DIRECT_URL` or `SHADOW_DATABASE_URL`, both of which `prisma.config.ts` requires.
-- **No automated checks on this branch.** A CI workflow exists only on the unmerged `security/certificates-diplomas` branch, which is 6 commits ahead and 2 behind `main` and also carries a backup and restore runbook. The project notes record type checks and production builds passing as of September 2026; that has not been re-verified since.
-- **Project documentation trails the code.** `PROJECT_MAP.md` and `TODO.md` were last updated in early September 2026, while code continued to late November 2026.
-- **Generated artefacts are committed.** `storage/` contains generated certificate and course-file PDFs from development, and `dev-server.log` is tracked. Both add weight to clones.
-- **No licence file.**
-
 ## Contributing
 
-Work happens on feature branches off `main`. Run `npm run lint` and a production build before opening a pull request, and keep the project documents above updated when behaviour changes.
+Work happens on feature branches off `main`, with a pull request for review. Run `npm run lint` and a production build before opening one, keep the project documents above current when behaviour changes, and add migrations with `npm run db:migrate` rather than editing applied ones.
+
+## Licence
+
+Lnkademy is proprietary software. This repository is public for reference and collaboration with the team; all rights are reserved and no licence is granted for reuse, redistribution or derivative works without written permission.
