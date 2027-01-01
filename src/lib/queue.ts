@@ -77,15 +77,18 @@ export function getAdvertisingExpiryQueue(): Queue {
 }
 
 /**
- * Schedule the periodic expiry sweep (idempotent — bullmq dedupes the
- * repeatable job by its repeat key across restarts).
+ * Schedule the periodic expiry sweep (idempotent — the job scheduler keeps one
+ * entry per scheduler id across restarts).
+ *
+ * BullMQ v6 removed the `repeat` option on Queue#add; recurring work is a job
+ * scheduler now.
  */
 export async function enqueueAdvertisingExpirySweep() {
   const queue = getAdvertisingExpiryQueue();
-  await queue.add(
-    "sweep",
-    {},
-    { repeat: { every: 15 * 60 * 1000 }, jobId: "advertising-expiry-sweep" }
+  await queue.upsertJobScheduler(
+    "advertising-expiry-sweep",
+    { every: 15 * 60 * 1000 },
+    { name: "sweep", data: {} }
   );
 }
 
@@ -171,9 +174,9 @@ export async function removeStudyReminderJob(reminderId: string) {
  */
 export async function enqueueStudyReminderSweep() {
   const queue = getStudyReminderQueue();
-  await queue.add(
-    "sweep",
-    {},
-    { repeat: { every: 15 * 60 * 1000 }, jobId: "study-reminder-sweep" }
+  await queue.upsertJobScheduler(
+    "study-reminder-sweep",
+    { every: 15 * 60 * 1000 },
+    { name: "sweep", data: {} }
   );
 }
