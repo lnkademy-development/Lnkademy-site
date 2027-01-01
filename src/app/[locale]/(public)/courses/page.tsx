@@ -4,22 +4,16 @@ import { getTranslations } from "next-intl/server";
 import { getCatalogItems, getCatalogCategories } from "@/actions/course";
 import type { CatalogItemType } from "@/actions/course";
 import { CatalogClient } from "@/components/courses/catalog-client";
+import { staticPageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
-  title: "Course & Diploma Catalog | LNKADEMY",
-  description: "Browse our catalog of courses and diploma programs in web development, mobile development, data science, AI, design, and more. Filter by type, category, level, language, and price.",
-  openGraph: {
-    title: "Course & Diploma Catalog | LNKADEMY",
-    description: "Discover courses and diploma programs from expert instructors in Egypt. Filter by type, category, level, language, and price.",
-    type: "website",
-    siteName: "LNKADEMY",
-  },
-  twitter: {
-    card: "summary",
-    title: "Course & Diploma Catalog | LNKADEMY",
-    description: "Discover courses and diploma programs from expert instructors in Egypt.",
-  },
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  return staticPageMetadata("catalog", locale, "/courses");
+}
 
 interface CatalogPageProps {
   searchParams: Promise<Record<string, string | undefined>>;

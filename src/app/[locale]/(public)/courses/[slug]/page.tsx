@@ -39,6 +39,7 @@ import { CourseDetailTabs } from "@/components/courses/course-detail-tabs";
 import { CourseDiplomaBanner } from "@/components/diplomas/course-diploma-banner";
 import { ModuleLessons } from "@/components/learning/module-lessons";
 import { getCspNonce } from "@/lib/csp";
+import { buildPageMetadata } from "@/lib/seo";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
 
@@ -47,36 +48,43 @@ interface CourseDetailPageProps {
 }
 
 export async function generateMetadata(props: CourseDetailPageProps): Promise<Metadata> {
-  const { slug } = await props.params;
+  const { locale, slug } = await props.params;
   const course = await getCourseBySlug(slug);
 
   if (!course || course.status !== "PUBLISHED") {
-    return { title: "Course Not Found" };
+    return buildPageMetadata({
+      locale,
+      path: `/courses/${slug}`,
+      title: "Course not found",
+      noindex: true,
+    });
   }
 
   const priceNum = course.price != null ? Number(course.price) : 0;
+  const instructor = course.instructor?.name ?? null;
+  const level = course.level ? course.level.charAt(0) + course.level.slice(1).toLowerCase() : null;
+  const priceLine = priceNum === 0 ? "Free" : `${priceNum.toLocaleString("en-US")} EGP`;
 
-  return {
-    title: `${course.title} | LNKADEMY`,
-    description: course.description?.slice(0, 160) ?? `Learn ${course.title} on LNKADEMY. ${course.level} level, ${course.language === "EN" ? "English" : "Arabic"}.`,
-    openGraph: {
-      title: course.title,
-      description: course.description?.slice(0, 200) ?? `Learn ${course.title} on LNKADEMY`,
-      type: "website",
-      url: `${BASE_URL}/courses/${course.slug}`,
-      images: course.thumbnailUrl ? [{ url: course.thumbnailUrl, width: 1200, height: 630 }] : [],
-      siteName: "LNKADEMY",
-    },
-    twitter: {
-      card: "summary_large_image",
-      title: course.title,
-      description: course.description?.slice(0, 200) ?? `Learn ${course.title} on LNKADEMY`,
-      images: course.thumbnailUrl ? [course.thumbnailUrl] : [],
-    },
-    alternates: {
-      canonical: `${BASE_URL}/courses/${course.slug}`,
-    },
-  };
+  // Built from the course itself: name, instructor, level and price, with the
+  // course's own description underneath.
+  const description = [
+    `${course.title}${instructor ? ` by ${instructor}` : ""} on LNKADEMY.`,
+    level ? `${level} level.` : null,
+    `${priceLine}.`,
+    course.description ? course.description.slice(0, 120) : null,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, 300);
+
+  return buildPageMetadata({
+    locale,
+    path: `/courses/${course.slug}`,
+    title: course.title,
+    description,
+    image: course.thumbnailUrl ?? null,
+    keywords: [course.title, ...(instructor ? [instructor] : []), "LNKADEMY", "course", "Egypt"].filter(Boolean),
+  });
 }
 
 function StarRating({ rating, size = "sm" }: { rating: number; size?: "sm" | "lg" }) {

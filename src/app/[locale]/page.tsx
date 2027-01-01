@@ -1,8 +1,19 @@
+import type { Metadata } from "next";
 import { getHomepageData } from "@/actions/homepage";
 import { HomepageClient } from "@/components/homepage/homepage-client";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
+import { staticPageMetadata } from "@/lib/seo";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  return staticPageMetadata("home", locale, "/");
+}
 
 export default async function HomePage() {
   let excludeCourseIds: string[] = [];

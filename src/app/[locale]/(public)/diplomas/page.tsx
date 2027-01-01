@@ -4,19 +4,16 @@ import { getTranslations } from "next-intl/server";
 import { getCatalogDiplomas, getDiplomaInstructors } from "@/actions/diploma";
 import { getCatalogCategories } from "@/actions/course";
 import { DiplomaCatalogClient } from "@/components/diplomas/diploma-catalog-client";
+import { staticPageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
-  title: "Diplomas | LNKADEMY",
-  description:
-    "Browse diploma programs bundling multiple courses into one complete learning journey. Filter by category, instructor, and more.",
-  openGraph: {
-    title: "Diplomas | LNKADEMY",
-    description:
-      "Complete programs bundling multiple courses into one journey. Earn a diploma certificate when you finish all courses.",
-    type: "website",
-    siteName: "LNKADEMY",
-  },
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  return staticPageMetadata("diplomas", locale, "/diplomas");
+}
 
 interface DiplomaCatalogPageProps {
   searchParams: Promise<Record<string, string | undefined>>;

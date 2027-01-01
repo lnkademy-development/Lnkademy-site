@@ -1,6 +1,16 @@
 import Link from "next/link";
 import { GraduationCap, BookOpen, Users, DollarSign, BarChart3, CheckCircle } from "lucide-react";
 import { getTranslations } from "next-intl/server";
+import { staticPageMetadata } from "@/lib/seo";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await params;
+  return staticPageMetadata("forInstructors", locale, "/for-instructors");
+}
 
 export default async function ForInstructorsPage() {
   const t = await getTranslations("forInstructors");

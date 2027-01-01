@@ -1,9 +1,14 @@
 import { getTranslations } from "next-intl/server";
+import { staticPageMetadata } from "@/lib/seo";
 
-export const metadata = {
-  title: "Terms of Service | LNKADEMY",
-  description: "LNKADEMY Terms of Service — please read these terms carefully before using our platform.",
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await params;
+  return staticPageMetadata("terms", locale, "/terms");
+}
 
 export default async function TermsPage() {
   const t = await getTranslations("terms");

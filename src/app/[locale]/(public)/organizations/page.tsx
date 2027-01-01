@@ -3,24 +3,17 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { Building2, BookOpen, Users, GraduationCap } from "lucide-react";
 import { getActiveOrganizations } from "@/actions/organizations";
-
-const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
+import { staticPageMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
-export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations("organizationsPage");
-  return {
-    title: `${t("title")} | LNKADEMY`,
-    description: t("metaDescription"),
-    openGraph: {
-      title: t("title"),
-      description: t("metaDescription"),
-      url: `${BASE_URL}/organizations`,
-      siteName: "LNKADEMY",
-    },
-    alternates: { canonical: `${BASE_URL}/organizations` },
-  };
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  return staticPageMetadata("organizations", locale, "/organizations");
 }
 
 export default async function OrganizationsPage() {

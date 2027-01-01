@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { loadLearnCourse, progressSummary } from "@/lib/learn-course";
 import { CourseHubShell } from "@/components/learning/course-hub-shell";
@@ -7,6 +8,17 @@ import { isAiShownOnCourses } from "@/lib/services/ai";
 interface LearnLayoutProps {
   children: React.ReactNode;
   params: Promise<{ slug: string }>;
+}
+
+/**
+ * The learning area is behind enrollment, so it is not a search result: the
+ * layout marks every page under it noindex in one place.
+ */
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    title: "Learning",
+    robots: { index: false, follow: false },
+  };
 }
 
 export default async function LearnLayout({ children, params }: LearnLayoutProps) {

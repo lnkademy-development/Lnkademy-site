@@ -1,9 +1,14 @@
 import { getTranslations } from "next-intl/server";
+import { staticPageMetadata } from "@/lib/seo";
 
-export const metadata = {
-  title: "Privacy Policy | LNKADEMY",
-  description: "LNKADEMY Privacy Policy — how we collect, use, and protect your personal information.",
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await params;
+  return staticPageMetadata("privacy", locale, "/privacy");
+}
 
 export default async function PrivacyPage() {
   const t = await getTranslations("privacy");

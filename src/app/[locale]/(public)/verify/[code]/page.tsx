@@ -7,9 +7,54 @@ import { PdfDownloadButton } from "@/components/certificates/pdf-download-button
 import { resolveCertificateTemplate } from "@/lib/certificates/templates";
 import { db } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
+import type { Metadata } from "next";
+import { buildPageMetadata, STATIC_PAGE_COPY } from "@/lib/seo";
 
 interface VerifyPageProps {
-  params: Promise<{ code: string }>;
+  params: Promise<{ locale: string; code: string }>;
+}
+
+/**
+ * A verification page is per-certificate content: the title names the holder and
+ * what they earned when the code resolves, and an unknown code stays out of the
+ * index instead of becoming a soft 404 that Google remembers.
+ */
+export async function generateMetadata({ params }: VerifyPageProps): Promise<Metadata> {
+  const { locale, code } = await params;
+  const path = `/verify/${code}`;
+  const copy = STATIC_PAGE_COPY.verify[locale === "ar" ? "ar" : "en"];
+
+  const course = await getCertificateByCode(code);
+  if (course) {
+    return buildPageMetadata({
+      locale,
+      path,
+      title: `${course.user?.name ?? ""} — ${course.course?.title ?? copy.title}`.trim(),
+      description: `${copy.description} (${code.toUpperCase()})`,
+    });
+  }
+
+  const hub = await getHubCertificateByCode(code);
+  if (hub) {
+    return buildPageMetadata({
+      locale,
+      path,
+      title: `${hub.user?.name ?? ""} — ${hub.program?.title ?? copy.title}`.trim(),
+      description: `${copy.description} (${code.toUpperCase()})`,
+    });
+  }
+
+  const diploma = await getDiplomaCertificateByCode(code);
+  if (diploma) {
+    return buildPageMetadata({
+      locale,
+      path,
+      title: `${diploma.user?.name ?? ""} — ${diploma.diploma?.title ?? copy.title}`.trim(),
+      description: `${copy.description} (${code.toUpperCase()})`,
+    });
+  }
+
+  return buildPageMetadata({ locale, path, title: copy.title, description: copy.description, noindex: true });
 }
 
 export default async function VerifyCertificatePage(props: VerifyPageProps) {

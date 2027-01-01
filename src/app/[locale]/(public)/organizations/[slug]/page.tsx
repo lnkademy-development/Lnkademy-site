@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import type { Metadata } from "next";
+import { buildPageMetadata } from "@/lib/seo";
 import { getTranslations } from "next-intl/server";
 import { Building2, Star, Users, GraduationCap, ExternalLink, ChevronRight, BookOpen } from "lucide-react";
 import { getOrganizationBySlug, getActiveOrganizations } from "@/actions/organizations";
@@ -17,21 +18,18 @@ export async function generateStaticParams() {
 }
 
 export async function generateMetadata(props: OrgPageProps): Promise<Metadata> {
-  const { slug } = await props.params;
+  const { locale, slug } = await props.params;
   const org = await getOrganizationBySlug(slug);
-  if (!org) return { title: "Organization Not Found" };
-  return {
-    title: `${org.name} | LNKADEMY`,
-    description: org.description?.slice(0, 160) ?? `${org.name} — Partner organization on LNKADEMY`,
-    openGraph: {
-      title: org.name,
-      description: org.description?.slice(0, 200) ?? `${org.name} on LNKADEMY`,
-      images: org.logoUrl ? [{ url: org.logoUrl }] : [],
-      url: `${BASE_URL}/organizations/${org.slug}`,
-      siteName: "LNKADEMY",
-    },
-    alternates: { canonical: `${BASE_URL}/organizations/${org.slug}` },
-  };
+  if (!org) {
+    return buildPageMetadata({ locale, path: `/organizations/${slug}`, title: "Organization not found", noindex: true });
+  }
+  return buildPageMetadata({
+    locale,
+    path: `/organizations/${org.slug}`,
+    title: org.name,
+    description: org.description?.slice(0, 200) ?? `${org.name} — partner organization on LNKADEMY.`,
+    image: org.logoUrl ?? null,
+  });
 }
 
 export default async function OrganizationDetailPage(props: OrgPageProps) {

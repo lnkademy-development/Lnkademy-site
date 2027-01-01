@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Award, BookOpen, Calendar, ChevronRight, ExternalLink } from "lucide-react";
 import type { Metadata } from "next";
+import { buildPageMetadata } from "@/lib/seo";
 import { getStudentProfile } from "@/actions/profile";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
@@ -14,37 +15,24 @@ interface StudentPageProps {
 }
 
 export async function generateMetadata(props: StudentPageProps): Promise<Metadata> {
-  const { username } = await props.params;
+  const { locale, username } = await props.params;
   const data = await getStudentProfile(username);
 
   if (!data) {
-    return { title: "Student Not Found" };
+    return buildPageMetadata({ locale, path: `/u/${username}`, title: "Profile not found", noindex: true });
   }
 
   const certCount = data.certificates.length;
-  const certStr = certCount > 0
-    ? ` — ${certCount} verified certificate${certCount !== 1 ? "s" : ""}`
-    : "";
+  const certStr = certCount > 0 ? ` — ${certCount} verified certificate${certCount !== 1 ? "s" : ""}` : "";
 
-  return {
-    title: `${data.user.name} | LNKADEMY`,
+  return buildPageMetadata({
+    locale,
+    path: `/u/${data.user.username}`,
+    title: data.user.name,
     description: `${data.user.name}'s public profile on LNKADEMY${certStr}.`,
-    openGraph: {
-      title: `${data.user.name} — LNKADEMY`,
-      description: `${data.user.name}'s public profile on LNKADEMY`,
-      type: "profile",
-      url: `${BASE_URL}/u/${data.user.username}`,
-      siteName: "LNKADEMY",
-    },
-    twitter: {
-      card: "summary",
-      title: `${data.user.name} — LNKADEMY`,
-      description: `${data.user.name}'s public profile on LNKADEMY`,
-    },
-    alternates: {
-      canonical: `${BASE_URL}/u/${data.user.username}`,
-    },
-  };
+    image: data.user.avatarUrl ?? null,
+    type: "profile",
+  });
 }
 
 export default async function StudentProfilePage(props: StudentPageProps) {

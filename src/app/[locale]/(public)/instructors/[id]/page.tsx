@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
+import { buildPageMetadata } from "@/lib/seo";
 import { getTranslations } from "next-intl/server";
 import { getInstructorProfile } from "@/actions/profile";
 import { auth } from "@/lib/auth";
@@ -23,39 +24,32 @@ interface InstructorPageProps {
 }
 
 export async function generateMetadata(props: InstructorPageProps): Promise<Metadata> {
-  const { id } = await props.params;
+  const { locale, id } = await props.params;
   const data = await getInstructorProfile(id);
   const t = await getTranslations("instructorsPage");
 
   if (!data) {
-    return { title: `${t("title")} — Not Found` };
+    return buildPageMetadata({
+      locale,
+      path: `/instructors/${id}`,
+      title: t("title"),
+      noindex: true,
+    });
   }
 
-  const domainsStr = data.profile.domains.length > 0
-    ? ` — ${data.profile.domains.join(", ")}`
-    : "";
+  const domains = data.profile.domains.length > 0 ? ` — ${data.profile.domains.join(", ")}` : "";
+  const description =
+    data.profile.bio?.slice(0, 200) ??
+    `${data.user.name} ${t("metaDesc")}${domains}. ${data.stats.publishedCourses} ${t("publishedCourses")}, ${data.stats.totalStudents.toLocaleString()} students.`;
 
-  const siteName = "LNKADEMY";
-
-  return {
-    title: `${data.user.name} — ${t("pageInstructor")} | ${siteName}`,
-    description: data.profile.bio?.slice(0, 160) ?? `${data.user.name} ${t("metaDesc")}${domainsStr}. ${data.stats.publishedCourses} ${t("publishedCourses")}, ${data.stats.totalStudents.toLocaleString()} students.`,
-    openGraph: {
-      title: `${data.user.name} — ${siteName} ${t("pageInstructor")}`,
-      description: data.profile.bio?.slice(0, 200) ?? `${data.user.name} ${t("onPlatform")}`,
-      type: "profile",
-      url: `${BASE_URL}/instructors/${data.user.id}`,
-      siteName,
-    },
-    twitter: {
-      card: "summary",
-      title: `${data.user.name} — ${siteName} ${t("pageInstructor")}`,
-      description: data.profile.bio?.slice(0, 200) ?? `${data.user.name} ${t("onPlatform")}`,
-    },
-    alternates: {
-      canonical: `${BASE_URL}/instructors/${data.user.id}`,
-    },
-  };
+  return buildPageMetadata({
+    locale,
+    path: `/instructors/${data.user.id}`,
+    title: `${data.user.name} — ${t("pageInstructor")}`,
+    description,
+    image: data.user.avatarUrl ?? null,
+    type: "profile",
+  });
 }
 
 export default async function InstructorProfilePage(props: InstructorPageProps) {

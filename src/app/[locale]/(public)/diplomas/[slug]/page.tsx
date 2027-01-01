@@ -15,6 +15,7 @@ import {
   Clock,
 } from "lucide-react";
 import type { Metadata } from "next";
+import { buildPageMetadata } from "@/lib/seo";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { Fragment } from "react";
@@ -34,20 +35,25 @@ interface DiplomaDetailPageProps {
 }
 
 export async function generateMetadata(props: DiplomaDetailPageProps): Promise<Metadata> {
-  const { slug } = await props.params;
+  const { locale, slug } = await props.params;
   const diploma = await getDiplomaBySlug(slug);
 
   if (!diploma) {
-    return { title: "Diploma Not Found" };
+    return buildPageMetadata({ locale, path: `/diplomas/${slug}`, title: "Diploma not found", noindex: true });
   }
 
-  return {
-    title: `${diploma.title} | LNKADEMY`,
-    description: diploma.description?.slice(0, 160) ?? `${diploma.title} on LNKADEMY`,
-    alternates: {
-      canonical: `${BASE_URL}/diplomas/${diploma.slug}`,
-    },
-  };
+  const courseCount = diploma.courses?.length ?? 0;
+  const description =
+    diploma.description?.slice(0, 200) ??
+    `${diploma.title} — a LNKADEMY diploma program${courseCount ? ` of ${courseCount} courses` : ""}.`;
+
+  return buildPageMetadata({
+    locale,
+    path: `/diplomas/${diploma.slug}`,
+    title: diploma.title,
+    description,
+    image: diploma.courses?.[0]?.course?.thumbnailUrl ?? null,
+  });
 }
 
 function StarRating({ rating, size = "sm" }: { rating: number; size?: "sm" | "lg" }) {

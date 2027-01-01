@@ -2,13 +2,18 @@ import Link from "next/link";
 import { Star, BookOpen, Users, ArrowRight } from "lucide-react";
 import { db } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
+import { staticPageMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = {
-  title: "Top Instructors | LNKADEMY",
-  description: "Learn from Egypt's best verified instructors across web development, data science, AI, design, and more.",
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await params;
+  return staticPageMetadata("instructors", locale, "/instructors");
+}
 
 export default async function InstructorsPage() {
   const t = await getTranslations("instructorsPage");

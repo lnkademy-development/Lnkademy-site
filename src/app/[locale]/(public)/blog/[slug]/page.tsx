@@ -6,6 +6,7 @@ import { getTranslations } from "next-intl/server";
 import { getPublishedBlogArticleBySlug } from "@/actions/blog";
 import { BlocksRenderer } from "@/components/site/blocks-renderer";
 import { getCspNonce } from "@/lib/csp";
+import { buildPageMetadata } from "@/lib/seo";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
 
@@ -16,32 +17,20 @@ interface ArticlePageProps {
 export async function generateMetadata({ params }: ArticlePageProps): Promise<Metadata> {
   const { locale, slug } = await params;
   const article = await getPublishedBlogArticleBySlug(slug);
-  if (!article) return { title: "Not Found" };
+  if (!article) {
+    return buildPageMetadata({ locale, path: `/blog/${slug}`, title: "Article not found", noindex: true });
+  }
 
-  const title = article.seoTitle ?? article.title;
-  const description = article.seoDescription ?? article.summary;
-
-  return {
-    title: `${title} | LNKADEMY`,
-    description: description || undefined,
-    alternates: { canonical: `/${locale}/blog/${article.slug}` },
-    openGraph: {
-      title,
-      description: description || undefined,
-      type: "article",
-      siteName: "LNKADEMY",
-      url: `${BASE_URL}/${locale}/blog/${article.slug}`,
-      ...(article.coverImageUrl ? { images: [article.coverImageUrl] } : {}),
-      publishedTime: article.publishedAt.toISOString(),
-      authors: article.authorName ? [article.authorName] : undefined,
-    },
-    twitter: {
-      card: "summary_large_image",
-      title,
-      description: description || undefined,
-      ...(article.coverImageUrl ? { images: [article.coverImageUrl] } : {}),
-    },
-  };
+  return buildPageMetadata({
+    locale,
+    path: `/blog/${article.slug}`,
+    title: article.seoTitle ?? article.title,
+    description: article.seoDescription ?? article.summary ?? undefined,
+    image: article.coverImageUrl ?? null,
+    type: "article",
+    publishedTime: article.publishedAt.toISOString(),
+    authors: article.authorName ? [article.authorName] : undefined,
+  });
 }
 
 export default async function ArticlePage(props: ArticlePageProps) {

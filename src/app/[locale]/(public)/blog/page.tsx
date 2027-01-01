@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { getPublishedBlogArticles } from "@/actions/blog";
 import { BlogCard } from "@/components/blog/blog-card";
+import { staticPageMetadata } from "@/lib/seo";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
 
@@ -13,19 +14,7 @@ interface BlogPageProps {
 
 export async function generateMetadata({ params }: BlogPageProps): Promise<Metadata> {
   const { locale } = await params;
-  return {
-    title: "Blog | LNKADEMY",
-    description: "Articles and updates from the LNKADEMY team on education, research, and development.",
-    alternates: { canonical: `/${locale}/blog` },
-    openGraph: {
-      title: "Blog | LNKADEMY",
-      description: "Articles and updates from the LNKADEMY team.",
-      type: "website",
-      siteName: "LNKADEMY",
-      url: `${BASE_URL}/${locale}/blog`,
-    },
-    twitter: { card: "summary", title: "Blog | LNKADEMY", description: "Articles and updates from the LNKADEMY team." },
-  };
+  return staticPageMetadata("blog", locale, "/blog");
 }
 
 export default async function BlogListingPage(props: BlogPageProps) {

@@ -1,11 +1,16 @@
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { getTranslations } from "next-intl/server";
+import { staticPageMetadata } from "@/lib/seo";
 
-export const metadata = {
-  title: "Frequently Asked Questions | LNKADEMY",
-  description: "Find answers to common questions about LNKADEMY courses, enrollment, certificates, and more.",
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await params;
+  return staticPageMetadata("faq", locale, "/faq");
+}
 
 export default async function FAQPage() {
   const t = await getTranslations("faq");
