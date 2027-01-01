@@ -5,7 +5,7 @@ import { nextCookies } from "better-auth/next-js";
 import { db } from "@/lib/db";
 import { getNotificationTransport } from "@/lib/services/notification";
 import { getBooleanSetting } from "@/lib/services/settings";
-import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { checkRateLimit, RATE_LIMITS, RateLimitStoreUnavailableError } from "@/lib/rate-limit";
 
 export const auth = betterAuth({
   database: prismaAdapter(db, {
@@ -58,14 +58,24 @@ export const auth = betterAuth({
     enabled: true,
     customRules: {
       "/sign-in/email": async (request, currentRule) => {
+        // (see below) the custom rule must not turn a Redis outage into
+        // "too many sign-in attempts".
         const ip =
           (request as Request & { ip?: string }).ip ??
           request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
           "unknown";
-        const { allowed } = await checkRateLimit(
-          `signin:${ip}`,
-          RATE_LIMITS.SIGN_IN
-        );
+        let allowed = true;
+        try {
+          ({ allowed } = await checkRateLimit(`signin:${ip}`, RATE_LIMITS.SIGN_IN));
+        } catch (error) {
+          if (error instanceof RateLimitStoreUnavailableError) {
+            throw new APIError("SERVICE_UNAVAILABLE", {
+              message:
+                "SIGN_IN_UNAVAILABLE: Sign-in is temporarily unavailable. Please try again in a moment.",
+            });
+          }
+          throw error;
+        }
         if (!allowed) {
           throw new APIError("TOO_MANY_REQUESTS", {
             message: "RATE_LIMITED: Too many sign-in attempts. Please wait.",

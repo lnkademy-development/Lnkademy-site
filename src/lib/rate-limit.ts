@@ -40,6 +40,24 @@ function getLimiter(key: string, config: RateLimitConfig): RateLimiterRedis {
   return limiter;
 }
 
+export class RateLimitStoreUnavailableError extends Error {
+  constructor(cause?: unknown) {
+    super("RATE_LIMIT_STORE_UNAVAILABLE: the rate-limit store (Redis) is unreachable");
+    this.name = "RateLimitStoreUnavailableError";
+    this.cause = cause;
+  }
+}
+
+function isConnectionFailure(error: unknown): boolean {
+  const e = error as { code?: string; message?: string } | null;
+  const code = String(e?.code ?? "");
+  const message = String(e?.message ?? "");
+  return (
+    ["ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "ETIMEDOUT", "NR_CLOSED"].includes(code) ||
+    /ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|Connection is closed|Stream isn't writeable/i.test(message)
+  );
+}
+
 export async function checkRateLimit(
   key: string,
   config: RateLimitConfig
@@ -50,6 +68,13 @@ export async function checkRateLimit(
     await limiter.consume(key);
     return { allowed: true, retryAfterMs: 0 };
   } catch (rejRes: unknown) {
+    // A store that cannot be reached is not the same as a user who is over the
+    // limit. Answering "too many attempts" here hides an outage behind a
+    // credential error, for the operator and for the person signing in.
+    if (isConnectionFailure(rejRes)) {
+      throw new RateLimitStoreUnavailableError(rejRes);
+    }
+
     const retryAfterMs =
       rejRes instanceof Object && "msBeforeNext" in rejRes
         ? (rejRes as { msBeforeNext: number }).msBeforeNext
