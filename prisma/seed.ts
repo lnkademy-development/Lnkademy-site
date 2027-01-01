@@ -854,7 +854,58 @@ async function seedHubAssistantRules() {
   console.log(`${LEGACY_RULES.length} Hub Assistant intent rules seeded`);
 }
 
+/**
+ * The seed creates login-ready demo accounts (admin@lnkademy.com / Admin123!,
+ * student, instructor, affiliates). Those must never exist on a production
+ * database, so the seed refuses to run at all when the target looks like
+ * production, and it fails loudly instead of continuing quietly: a silent skip
+ * would leave an operator believing the seed ran when the accounts it expects
+ * were never created (or, worse, the reverse).
+ */
+function assertSeedTargetIsDevelopment(): void {
+  const databaseUrl = process.env.DATABASE_URL ?? "";
+  const localHosts = new Set(["localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal"]);
+  const reasons: string[] = [];
+
+  if (process.env.NODE_ENV === "production") {
+    reasons.push("NODE_ENV is \"production\"");
+  }
+
+  let host = "";
+  try {
+    host = databaseUrl ? new URL(databaseUrl).hostname.replace(/^\[|\]$/g, "") : "";
+  } catch {
+    reasons.push("DATABASE_URL is not a parseable connection string");
+  }
+  if (databaseUrl && host && !localHosts.has(host)) {
+    reasons.push(`DATABASE_URL points at ${host}, which is not a local database`);
+  }
+  if (!databaseUrl) {
+    reasons.push("DATABASE_URL is not set");
+  }
+
+  if (reasons.length === 0) return;
+
+  console.error("");
+  console.error("================================================================");
+  console.error("SEED REFUSED: this database does not look like a development database.");
+  console.error("  " + reasons.join("\n  "));
+  console.error("");
+  console.error("The seed creates login-ready demo accounts, including");
+  console.error("  admin@lnkademy.com / Admin123!  (SUPER_ADMIN)");
+  console.error("  student@lnkademy.com / Student123!");
+  console.error("  instructor@lnkademy.com / Instructor123!");
+  console.error("Creating those on a production database hands out admin access.");
+  console.error("");
+  console.error("Point DATABASE_URL at a local database, or seed production data");
+  console.error("through a separate, non-demo path. Nothing was written.");
+  console.error("================================================================");
+  console.error("");
+  throw new Error("SEED_REFUSED_NON_DEVELOPMENT_DATABASE");
+}
+
 async function main() {
+  assertSeedTargetIsDevelopment();
   console.log("Seeding database...");
 
   const superAdmin = await seedUser(
