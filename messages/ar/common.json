@@ -2089,6 +2089,7 @@
     "receiptTooLarge": "الملف أكبر من ١٠ ميجا. ارفع صورة أصغر.",
     "receiptWrongType": "ارفع صورة أو ملف PDF.",
     "receiptRequired": "رابط الإيصال مطلوب",
+    "viewReceipt": "عرض إثبات التحويل",
     "topUpSubmitted": "تم إرسال طلب الشحن بنجاح! بانتظار موافقة الإدارة.",
     "approved": "تمت الموافقة",
     "rejected": "مرفوض",

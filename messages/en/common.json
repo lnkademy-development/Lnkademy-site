@@ -2090,6 +2090,7 @@
     "receiptTooLarge": "That file is larger than 10 MB. Please attach a smaller image.",
     "receiptWrongType": "Attach an image or a PDF.",
     "receiptRequired": "Receipt URL is required",
+    "viewReceipt": "View receipt",
     "topUpSubmitted": "Top-up request submitted successfully! Awaiting admin approval.",
     "approved": "Approved",
     "rejected": "Rejected",

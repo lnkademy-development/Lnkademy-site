@@ -121,6 +121,15 @@ async function authorizeKey(
     return isAdmin;
   }
 
+  // Top-up receipts — the learner who uploaded the proof, and admins. The key
+  // is topup-receipts/<userId>/<uuid><ext>, so ownership is the second segment:
+  // a learner opening their own receipt is the point, and anyone else's is not.
+  if (key.startsWith("topup-receipts/")) {
+    if (isAdmin) return true;
+    const ownerId = key.split("/")[1] ?? "";
+    return !!userId && ownerId !== "" && ownerId === userId;
+  }
+
   // Everything else — admin only
   return isAdmin;
 }

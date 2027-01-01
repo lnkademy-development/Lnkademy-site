@@ -586,10 +586,20 @@ export async function getTopUpRequestsByUser() {
     orderBy: { createdAt: "desc" },
   });
 
-  return requests.map((r) => ({
-    ...r,
-    amount: Number(r.amount),
-  }));
+  // receiptUrl holds the storage key the learner uploaded. Resolve it to the
+  // same short-lived link the admin queue uses, so the learner can open the
+  // proof of transfer they attached.
+  return Promise.all(
+    requests.map(async (r) => ({
+      ...r,
+      amount: Number(r.amount),
+      receiptUrl: r.receiptUrl
+        ? /^https?:\/\//i.test(r.receiptUrl)
+          ? r.receiptUrl
+          : await storage.getSignedUrl(r.receiptUrl)
+        : null,
+    }))
+  );
 }
 
 // ─── Read: Get Wallet Balance ──────────────────────────

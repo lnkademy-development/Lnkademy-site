@@ -36,6 +36,7 @@ interface TopUpRequest {
   status: string;
   createdAt: Date;
   rejectionReason?: string | null;
+  receiptUrl?: string | null;
 }
 
 interface LedgerEntry {
@@ -510,6 +511,16 @@ export default function WalletPage() {
                       <p className="text-xs text-text-muted break-words">
                         {t("ref", { ref: req.transactionRef, date: new Date(req.createdAt).toLocaleDateString() })}
                       </p>
+                      {req.receiptUrl && (
+                        <a
+                          href={req.receiptUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-block mt-1 text-xs font-medium text-primary hover:underline"
+                        >
+                          {t("viewReceipt")}
+                        </a>
+                      )}
                     </div>
                     <span className="shrink-0 px-2 py-1 text-xs font-medium rounded-full bg-warning/10 text-warning">
                       {t("pending")}
@@ -540,6 +551,16 @@ export default function WalletPage() {
                         {t("ref", { ref: req.transactionRef, date: new Date(req.createdAt).toLocaleDateString() })}
                         {req.rejectionReason && ` — ${req.rejectionReason}`}
                       </p>
+                      {req.receiptUrl && (
+                        <a
+                          href={req.receiptUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-block mt-1 text-xs font-medium text-primary hover:underline"
+                        >
+                          {t("viewReceipt")}
+                        </a>
+                      )}
                     </div>
                     <span className={cn("shrink-0 px-2 py-1 text-xs font-medium rounded-full", req.status === "APPROVED" ? "bg-success/10 text-success" : "bg-error/10 text-error")}>
                       {req.status === "APPROVED" ? t("approved") : t("rejected")}
