@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { recomputeAndPersistScores, getRecommendedCourses } from "@/lib/services/recommendation";
 import { getHomepageData, saveHomepageLayout, getHomepageLayout } from "@/actions/homepage";
 import { enqueueRecommendationRecompute } from "@/lib/queue";
+import { refuseHardcodedUserAction } from "@/lib/dev-only";
 
 type Result = { name: string; status: "PASS" | "FAIL"; detail: string };
 
@@ -18,6 +19,7 @@ const STUDENT_ID = "cmrwawhs9000as2dciw47l865";
 const TEST_USER_ID = "rlrFUkeVekvZjoeuWrI0kDYLnECk1Rus";
 
 export async function runPhase11Tests(): Promise<Result[]> {
+  refuseHardcodedUserAction("runPhase11Tests");
   const results: Result[] = [];
 
   // ─── Test 1: Homepage layout config exists and returns sections ───

@@ -16,6 +16,7 @@ import {
   updateHubIntentRule,
   deleteHubIntentRule,
 } from "@/actions/admin-hub-intents";
+import { assertDevAdminAction } from "@/lib/dev-only";
 
 type Result = { name: string; status: "PASS" | "FAIL"; detail: string };
 
@@ -27,6 +28,7 @@ function fail(name: string, detail: string): Result {
 }
 
 export async function runPhase12Tests(): Promise<Result[]> {
+  await assertDevAdminAction();
   const results: Result[] = [];
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) {

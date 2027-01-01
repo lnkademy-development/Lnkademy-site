@@ -13,6 +13,7 @@ import {
   getNotificationTransport,
   setNotificationTransport,
 } from "@/lib/services/notification";
+import { assertDevAdminAction } from "@/lib/dev-only";
 
 type Result = { name: string; status: "PASS" | "FAIL"; detail: string };
 
@@ -32,6 +33,7 @@ const VALID_BLOCKS = [
 ];
 
 export async function runEmailCampaignTests(): Promise<Result[]> {
+  await assertDevAdminAction();
   const results: Result[] = [];
   const email = `verify-campaign-${Date.now()}@lnkademy.test`;
   let campaignId = "";

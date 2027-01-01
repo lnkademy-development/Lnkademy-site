@@ -11,6 +11,7 @@ import {
   getSiteFooter,
   saveSiteFooter,
 } from "@/actions/site-pages";
+import { assertDevAdminAction } from "@/lib/dev-only";
 
 type Result = { name: string; status: "PASS" | "FAIL"; detail: string };
 
@@ -22,6 +23,7 @@ function fail(name: string, detail: string): Result {
 }
 
 export async function runSiteCmsTests(): Promise<Result[]> {
+  await assertDevAdminAction();
   const results: Result[] = [];
   const email = `verify-${Date.now()}@lnkademy.test`;
   const tokenSuffix = Date.now().toString(36);

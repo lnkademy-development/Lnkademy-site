@@ -1,6 +1,7 @@
 "use server";
 
 import { db } from "@/lib/db";
+import { assertDevAdminAction } from "@/lib/dev-only";
 
 interface TestResult {
   name: string;
@@ -17,6 +18,7 @@ function fail(name: string, detail: string): TestResult {
 }
 
 export async function runPhase9Tests(): Promise<TestResult[]> {
+  await assertDevAdminAction();
   const results: TestResult[] = [];
 
   // ─── Test 1: Committee creation ──────────────────────

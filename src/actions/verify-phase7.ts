@@ -5,12 +5,14 @@ import { getChannels, getMessages, createMessage, pinMessage } from "@/actions/d
 import { getRubric, createCriterion, deleteCriterion } from "@/actions/rubric";
 import { submitProject, getSubmissions } from "@/actions/submission";
 import { getReviews } from "@/actions/review";
+import { refuseHardcodedUserAction } from "@/lib/dev-only";
 
 const INSTRUCTOR_ID = "cmrwawhon0004s2dchu3g86kc";
 const STUDENT_ID = "cmrwawhs9000as2dciw47l865";
 const ADMIN_ID = "cmrwawhkf0000s2dcifn2ivvd";
 
 export async function runPhase7Tests() {
+  refuseHardcodedUserAction("runPhase7Tests");
   const results: { name: string; passed: boolean; detail: string }[] = [];
 
   const course = await db.course.findFirst({

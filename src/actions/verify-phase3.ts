@@ -1,10 +1,12 @@
 "use server";
 
 import { can, getUserWithRoles } from "@/lib/authorization";
+import { assertDevAdminAction } from "@/lib/dev-only";
 
 export async function testStudentBlockedFromAdmin(
   studentUserId: string
 ): Promise<{ allowed: boolean; action: string; reason: string }> {
+  await assertDevAdminAction();
   const user = await getUserWithRoles(studentUserId);
   const result = can(user, "admin.settings.edit");
   return {
@@ -19,6 +21,7 @@ export async function testStudentBlockedFromAdmin(
 export async function testInstructorBlockedFromAdmin(
   instructorUserId: string
 ): Promise<{ allowed: boolean; action: string; reason: string }> {
+  await assertDevAdminAction();
   const user = await getUserWithRoles(instructorUserId);
   const result = can(user, "admin.settings.edit");
   return {

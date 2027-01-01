@@ -17,6 +17,7 @@ import {
   approveAdvertisingPurchase,
   rejectAdvertisingPurchase,
 } from "@/actions/advertising";
+import { assertDevAdminAction } from "@/lib/dev-only";
 
 export interface TestResult {
   name: string;
@@ -87,6 +88,7 @@ async function ensureBlastRecipient(studentEmail: string, categoryId: string, in
 // ─── Phase 1: Instructor setup (session = instructor) ──────────────
 
 export async function runAdvertisingInstructorSetup(): Promise<TestResult[]> {
+  await assertDevAdminAction();
   const userId = await getSessionUser();
   await resetRateLimitKeys([`advertisingPurchase:${userId}`]);
   const results: TestResult[] = [];
@@ -248,6 +250,7 @@ export async function runAdvertisingInstructorSetup(): Promise<TestResult[]> {
 // ─── Phase 2: Admin review (session = admin) ───────────────────────
 
 export async function runAdvertisingAdminReview(): Promise<TestResult[]> {
+  await assertDevAdminAction();
   const adminId = await getSessionUser();
   await resetRateLimitKeys([`adminAdvertising:${adminId}`]);
   const results: TestResult[] = [];
@@ -542,6 +545,7 @@ export async function runAdvertisingAdminReview(): Promise<TestResult[]> {
 // ─── Phase 3: Instructor verify (session = instructor) ─────────────
 
 export async function runAdvertisingInstructorVerify(): Promise<TestResult[]> {
+  await assertDevAdminAction();
   const userId = await getSessionUser();
   const results: TestResult[] = [];
 
@@ -605,6 +609,7 @@ export async function runAdvertisingInstructorVerify(): Promise<TestResult[]> {
 // ─── Cleanup ────────────────────────────────────────────────────────
 
 export async function cleanupAdvertisingVerification(): Promise<void> {
+  await assertDevAdminAction();
   const adminId = await getSessionUser();
 
   const purchases = await db.advertisingPurchase.findMany();

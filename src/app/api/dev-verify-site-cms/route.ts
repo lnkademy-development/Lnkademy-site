@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { runSiteCmsTests } from "@/actions/verify-site-cms";
+import { devApiDenied } from "@/lib/dev-only";
 
 export async function GET() {
-  if (process.env.NODE_ENV === "production") {
-    return NextResponse.json({ error: "Not available in production" }, { status: 403 });
-  }
+  // Unreachable in production whatever the session; admin session required in dev.
+  const denied = await devApiDenied();
+  if (denied) return denied;
 
   try {
     const results = await runSiteCmsTests();

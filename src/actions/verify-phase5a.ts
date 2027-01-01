@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { createWalletEntry } from "@/lib/services/wallet";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
+import { refuseHardcodedUserAction } from "@/lib/dev-only";
 
 const STUDENT_ID = "cmrwawhs9000as2dciw47l865";
 const ADMIN_ID = "cmrwawhkf0000s2dcifn2ivvd";
@@ -49,6 +50,7 @@ async function cleanState(): Promise<string> {
 }
 
 export async function runAllPhase5aTests(): Promise<TestResult[]> {
+  refuseHardcodedUserAction("runAllPhase5aTests");
   const results: TestResult[] = [];
   const walletId = await cleanState();
 

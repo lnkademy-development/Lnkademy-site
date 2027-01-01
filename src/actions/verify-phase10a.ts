@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { getUserWithRoles } from "@/lib/authorization";
 import { getAllSettings, setSetting } from "@/lib/services/settings";
 import { getAuditLogs } from "@/lib/services/audit";
+import { assertDevAdminAction } from "@/lib/dev-only";
 
 type Result = { name: string; status: "PASS" | "FAIL"; detail: string };
 
@@ -17,6 +18,7 @@ function fail(name: string, detail: string): Result {
 }
 
 export async function runPhase10aTests(): Promise<Result[]> {
+  await assertDevAdminAction();
   const results: Result[] = [];
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) {

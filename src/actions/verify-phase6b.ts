@@ -2,6 +2,7 @@
 
 import { db } from "@/lib/db";
 import { issueCertificate, getCertificateByCode, getMyCertificates } from "@/actions/certificate";
+import { refuseHardcodedUserAction } from "@/lib/dev-only";
 
 // ─── Helpers ───────────────────────────────────────────
 
@@ -16,6 +17,7 @@ async function cleanupTestData(userId: string, courseId: string) {
 // ─── Tests ─────────────────────────────────────────────
 
 export async function runPhase6bTests() {
+  refuseHardcodedUserAction("runPhase6bTests");
   const results: { name: string; passed: boolean; detail: string }[] = [];
 
   // Setup: create a course with 2 modules, 2 lessons each, fully completed by the student

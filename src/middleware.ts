@@ -28,6 +28,15 @@ export function middleware(request: NextRequest) {
 
   const isProtected = PROTECTED_PREFIXES.some((path) => stripped.startsWith(path));
   const isAuthPath = AUTH_PATHS.some((path) => stripped.startsWith(path));
+  const isDevTool = stripped === "/dev" || stripped.startsWith("/dev/");
+
+  // The /dev pages are manual verification harnesses, never product pages: they must
+  // not exist in production, and they are not reachable without a session in
+  // development either. The admin check itself lives in the dev layout, which runs on
+  // the server; this is the edge half that guarantees a real 404 status.
+  if (isDevTool && (process.env.NODE_ENV === "production" || !sessionCookie)) {
+    return new NextResponse(null, { status: 404 });
+  }
 
   if (isProtected && !sessionCookie) {
     const signInPath = currentLocale ? `/${currentLocale}/sign-in` : "/sign-in";

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getNotificationTransport } from "@/lib/services/notification";
+import { devApiDenied } from "@/lib/dev-only";
 
 /**
  * Dev-only test endpoint — sends a real email through the active transport.
@@ -8,9 +9,9 @@ import { getNotificationTransport } from "@/lib/services/notification";
  * Only works when RESEND_API_KEY is set and NOTIFICATION_TRANSPORT is not "console".
  */
 export async function GET(request: Request) {
-  if (process.env.NODE_ENV === "production") {
-    return NextResponse.json({ error: "Not available in production" }, { status: 403 });
-  }
+  // Unreachable in production whatever the session; admin session required in dev.
+  const denied = await devApiDenied();
+  if (denied) return denied;
 
   const { searchParams } = new URL(request.url);
   const to = searchParams.get("to") ?? "lnkademy.edu@gmail.com";

@@ -8,6 +8,7 @@ import { hashPassword, verifyPassword } from "@better-auth/utils/password";
 import { DEMO_ACCOUNT_PASSWORDS } from "@/lib/demo-accounts";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { createAuditLog } from "@/lib/services/audit";
+import { assertDevAdminAction } from "@/lib/dev-only";
 
 export interface DemoAccountStatus {
   email: string;
@@ -70,6 +71,7 @@ async function statusFor(email: string, documentedPassword: string): Promise<Dem
 }
 
 export async function verifyDemoAccounts(): Promise<DemoAccountStatus[]> {
+  await assertDevAdminAction();
   await requireSuperAdminSession();
   const statuses: DemoAccountStatus[] = [];
   for (const [email, password] of Object.entries(DEMO_ACCOUNT_PASSWORDS)) {
@@ -79,6 +81,7 @@ export async function verifyDemoAccounts(): Promise<DemoAccountStatus[]> {
 }
 
 export async function repairDemoAccount(email: string): Promise<DemoAccountStatus> {
+  await assertDevAdminAction();
   const { userId } = await requireSuperAdminSession();
   const { allowed } = await checkRateLimit(`demoRepair:${userId}`, RATE_LIMITS.ADMIN_ACTION);
   if (!allowed) throw new Error("RATE_LIMITED: Too many actions. Please wait.");

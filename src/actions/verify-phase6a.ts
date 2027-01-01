@@ -3,6 +3,7 @@
 import { db } from "@/lib/db";
 import { recordWatchPing, markLessonComplete } from "@/actions/learning";
 import { getNumberSetting } from "@/lib/services/settings";
+import { refuseHardcodedUserAction } from "@/lib/dev-only";
 
 const STUDENT_ID = "cmrwawhs9000as2dciw47l865";
 
@@ -205,6 +206,7 @@ async function testSeekBackwardDoesNotReduce(): Promise<TestResult> {
 // ─── Run All Tests ────────────────────────────────────
 
 export async function runAllPhase6aTests(): Promise<TestResult[]> {
+  refuseHardcodedUserAction("runAllPhase6aTests");
   const results: TestResult[] = [];
   const tests = [
     testScrubForwardDoesNotCount,
