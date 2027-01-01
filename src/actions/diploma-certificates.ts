@@ -3,14 +3,10 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
-import { createAuditLog } from "@/lib/services/audit";
-import { createNotification } from "@/lib/services/notification";
 import { storage } from "@/lib/storage";
 import { certificatePdfBuffer } from "@/lib/certificates/pdf";
-import type { CertificatePdfData } from "@/lib/certificates/pdf";
 import {
   resolveCertificateTemplate,
-  generateVerificationCode,
   certificateVerifyUrl,
 } from "@/lib/certificates/templates";
 import { resolveStorageLogoDataUrl, resolveUrlLogoDataUrl } from "@/lib/certificates/logos";

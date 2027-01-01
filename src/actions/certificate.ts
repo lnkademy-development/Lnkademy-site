@@ -1,26 +1,14 @@
 "use server";
 
-import { randomBytes } from "crypto";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
-import { createAuditLog } from "@/lib/services/audit";
-import { createNotification } from "@/lib/services/notification";
-import { issueCertificateSchema } from "@/lib/validations/wallet";
-import { tryIssueDiplomaCertificate } from "@/lib/services/diploma-certificate-issuance";
 import { storeCertificatePdf } from "@/lib/services/certificate-issuance";
-import { storage } from "@/lib/storage";
-import { certificatePdfBuffer } from "@/lib/certificates/pdf";
-import type { CertificatePdfData } from "@/lib/certificates/pdf";
 import {
   resolveCertificateTemplate,
   certificateVerifyUrl,
 } from "@/lib/certificates/templates";
 import { resolveStorageLogoDataUrl, resolveUrlLogoDataUrl } from "@/lib/certificates/logos";
-
-// ─── Helpers ───────────────────────────────────────────
-
-// ─── Issue Certificate (Idempotent) ────────────────────
 
 // ─── Public: Verify Certificate by Code ────────────────
 

@@ -4,16 +4,6 @@ import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { hasRole, getUserWithRoles, can } from "@/lib/authorization";
-import { createAuditLog } from "@/lib/services/audit";
-import { createNotification } from "@/lib/services/notification";
-import { storage } from "@/lib/storage";
-import { certificatePdfBuffer } from "@/lib/certificates/pdf";
-import {
-  resolveCertificateTemplate,
-  generateVerificationCode,
-  certificateVerifyUrl,
-} from "@/lib/certificates/templates";
-import { summarizeProgramCompletion } from "@/lib/services/learning-center";
 
 async function requireInstructorSession() {
   const session = await auth.api.getSession({ headers: await headers() });

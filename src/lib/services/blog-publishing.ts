@@ -30,6 +30,13 @@ export async function notifyOnPublish(article: {
   });
 }
 
+export interface PublishArticleResult {
+  id: string;
+  slug: string;
+  status: string;
+  pointsAwarded: boolean;
+}
+
 export async function publishArticleCore(
   id: string,
   publish: boolean,

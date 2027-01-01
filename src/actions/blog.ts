@@ -19,6 +19,7 @@ import type {
 } from "@/lib/validations/blog";
 import { normalizeFormPath, getRoutePrefixes } from "@/lib/dynamic-form-paths";
 import { notifyOnPublish, publishArticleCore } from "@/lib/services/blog-publishing";
+export type { PublishArticleResult } from "@/lib/services/blog-publishing";
 import type { SitePageBlock } from "@/lib/validations/site-pages";
 
 // ─── Shared helpers ─────────────────────────────────────
@@ -535,12 +536,6 @@ export async function deleteBlogArticle(id: string) {
 
 // ─── Publish + volunteer-task award ─────────────────────
 
-export interface PublishArticleResult {
-  id: string;
-  slug: string;
-  status: string;
-  pointsAwarded: boolean;
-}
 
 /**
  * Core publish/unpublish logic (auth-free so peer-verification scripts can
