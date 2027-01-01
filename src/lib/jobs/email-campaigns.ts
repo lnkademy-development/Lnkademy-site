@@ -137,7 +137,3 @@ export function getEmailCampaignWorker(): Worker | null {
   }
 }
 
-// Start worker on import (server-side only)
-if (typeof window === "undefined") {
-  getEmailCampaignWorker();
-}

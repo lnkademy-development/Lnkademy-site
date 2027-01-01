@@ -47,7 +47,3 @@ export function getAdvertisingExpiryWorker(): Worker | null {
   }
 }
 
-// Start worker on import (server-side only)
-if (typeof window === "undefined") {
-  getAdvertisingExpiryWorker();
-}

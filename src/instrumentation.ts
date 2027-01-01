@@ -22,15 +22,18 @@ export async function register() {
         error instanceof Error ? error.message : error
       );
     }
-    // Start the recommendation worker on server boot
-    await import("@/lib/jobs/recommendations");
-    // Start the advertising workers (email-blast dispatch + periodic expiry)
-    await import("@/lib/jobs/advertising-blast");
-    await import("@/lib/jobs/advertising-expiry");
-    // Start the email campaign worker (Prompt 11 broadcasts)
-    await import("@/lib/jobs/email-campaigns");
-    // Start the study-reminder worker (Prompt 13 scheduled study nudges)
-    await import("@/lib/jobs/study-reminders");
+    // Background workers are opt-in per process. The web app serves pages; the
+    // queue belongs to the standalone worker service (`npm run worker`), so two
+    // web instances never carry (or duplicate) queue work. Set
+    // WORKERS_ENABLED=true to run the workers inside this process instead.
+    const { startWorkers, workersEnabled } = await import("@/lib/jobs");
+    if (workersEnabled()) {
+      startWorkers();
+    } else {
+      console.log(
+        "[workers] not started in this process (web); run the worker service with `npm run worker`"
+      );
+    }
 
     // Notification transport is auto-resolved by getNotificationTransport()
     // in src/lib/services/notification.ts based on RESEND_API_KEY presence.
