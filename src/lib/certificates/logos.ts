@@ -21,24 +21,9 @@ export function logoDataUrlFromBuffer(buffer: Buffer, ext: string): string {
   return `data:${mime};base64,${buffer.toString("base64")}`;
 }
 
-/** Reads a stored object from local disk. Falls back to the storage abstraction
- *  (signed URL + fetch) for remote providers. */
+/** Reads a stored object through the configured storage driver, whichever it is. */
 export async function readStorageBuffer(key: string): Promise<Buffer | null> {
-  try {
-    const fs = await import("fs/promises");
-    const path = await import("path");
-    const localPath = path.join(process.cwd(), "storage", key);
-    return await fs.readFile(localPath);
-  } catch {
-    try {
-      const url = await storage.getSignedUrl(key, 60);
-      const res = await fetch(url);
-      if (!res.ok) return null;
-      return Buffer.from(await res.arrayBuffer());
-    } catch {
-      return null;
-    }
-  }
+  return storage.read(key);
 }
 
 export async function resolveStorageLogoDataUrl(key: string | null | undefined): Promise<string | null> {

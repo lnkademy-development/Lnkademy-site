@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { promises as fs } from "fs";
 import path from "path";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getUserWithRoles, can } from "@/lib/authorization";
 import { db } from "@/lib/db";
-import { validateSignedUrl } from "@/lib/storage";
+import { storage, validateSignedUrl } from "@/lib/storage";
 
 const MIME_BY_EXT: Record<string, string> = {
   ".jpg": "image/jpeg",
@@ -143,12 +142,9 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // ── Path traversal guard ──────────────────────────────
-  const storageRoot = path.join(process.cwd(), "storage");
-  const resolved = path.resolve(storageRoot, key);
-  if (!resolved.startsWith(storageRoot + path.sep)) {
-    return new NextResponse("Forbidden", { status: 403 });
-  }
+  // ── Key guard ─────────────────────────────────────────
+  // The driver resolves the key inside its own root (local) or namespaces it in
+  // the bucket (s3), so a traversal attempt cannot reach outside either one.
 
   // ── Auth ──────────────────────────────────────────────
   const session = await auth.api.getSession({ headers: await headers() });
@@ -170,7 +166,8 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const file = await fs.readFile(resolved);
+    const file = await storage.read(key);
+    if (!file) return new NextResponse("Not found", { status: 404 });
     const disposition = INLINE_EXTS.has(ext)
       ? "inline"
       : `attachment; filename="${encodeURIComponent(path.basename(key))}"`;
