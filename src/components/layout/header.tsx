@@ -63,7 +63,7 @@ export function Header() {
   return (
     <>
       <header className="border-b border-border bg-surface sticky top-0 z-50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16 gap-2">
             {/* Mobile hamburger */}
             <button
@@ -83,7 +83,7 @@ export function Header() {
                 className="rounded-lg"
                 priority
               />
-              <span className="text-lg sm:text-xl font-bold text-primary whitespace-nowrap">LNKADEMY</span>
+              <span className="text-base sm:text-xl font-bold text-primary whitespace-nowrap">LNKADEMY</span>
             </Link>
 
             {/* Desktop nav */}
@@ -91,9 +91,13 @@ export function Header() {
               <ExploreMegaMenu />
             </nav>
 
-            <div className="flex items-center gap-1 sm:gap-3 md:gap-4 shrink-0">
-              <LanguageSwitcher />
-              <ThemeToggle />
+            <div className="flex items-center gap-1 sm:gap-3 md:gap-4 min-w-0">
+              <span className="hidden min-[375px]:block">
+                <LanguageSwitcher />
+              </span>
+              <span className="hidden sm:block">
+                <ThemeToggle />
+              </span>
               {session && <NotificationsBell />}
               {session ? (
                 <div className="relative">
@@ -102,7 +106,7 @@ export function Header() {
                     onClick={() => setMenuOpen(!menuOpen)}
                     aria-expanded={menuOpen}
                     aria-haspopup="menu"
-                    className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-surface-muted transition-colors"
+                    className="flex items-center gap-2 px-2 sm:px-3 py-2 rounded-lg hover:bg-surface-muted transition-colors"
                   >
                     <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-sm font-medium">
                       {session.user.name?.charAt(0)?.toUpperCase() ?? "U"}
@@ -111,7 +115,7 @@ export function Header() {
                       {session.user.name}
                     </span>
                     <ChevronDown
-                      className={`w-4 h-4 text-text-muted transition-transform duration-200 ${
+                      className={`hidden sm:block w-4 h-4 text-text-muted transition-transform duration-200 ${
                         menuOpen ? "rotate-180" : ""
                       }`}
                     />
