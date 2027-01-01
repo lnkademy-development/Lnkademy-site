@@ -57,7 +57,7 @@ interface PayoutRequest {
   createdAt: Date;
 }
 
-type PaymentMethodCode = "VODAFONE_CASH" | "INSTAPAY" | "BANK_TRANSFER" | "OTHER";
+type PaymentMethodCode = "VODAFONE_CASH" | "INSTAPAY" | "BANK_TRANSFER" | "QNB" | "BANQUE_MISR" | "OTHER";
 
 interface PaymentMethod {
   code: string;
@@ -275,6 +275,10 @@ export default function WalletPage() {
         return t("instapay");
       case "BANK_TRANSFER":
         return t("bankTransfer");
+      case "QNB":
+        return t("qnb");
+      case "BANQUE_MISR":
+        return t("banqueMisr");
       case "OTHER":
         return t("other");
       default:

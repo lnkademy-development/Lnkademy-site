@@ -35,23 +35,64 @@ export async function getActivePaymentMethods() {
 
 export async function listPaymentMethods() {
   await requireAdminSession();
-  return db.paymentMethodConfig.findMany({
+  const rows = await db.paymentMethodConfig.findMany({
     orderBy: { sortOrder: "asc" },
   });
+
+  // Show every method the enum supports, including ones nobody has configured
+  // yet: an admin needs a row to fill in when the business hands over an
+  // account number. Unconfigured methods appear inactive with an empty number,
+  // and saving one upserts the row.
+  const known = new Set(rows.map((r) => r.code));
+  const placeholders = (["VODAFONE_CASH", "INSTAPAY", "BANK_TRANSFER", "QNB", "BANQUE_MISR", "OTHER"] as const)
+    .filter((code) => !known.has(code))
+    .map((code) => ({
+      code,
+      label: PLACEHOLDER_LABELS[code],
+      transferNumber: "",
+      instructions: null,
+      isActive: false,
+      sortOrder: 90,
+      updatedByUserId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }));
+
+  return [...rows, ...placeholders].sort((a, b) => a.sortOrder - b.sortOrder);
 }
+
+const PLACEHOLDER_LABELS: Record<string, string> = {
+  VODAFONE_CASH: "Vodafone Cash",
+  INSTAPAY: "InstaPay",
+  BANK_TRANSFER: "Bank Transfer",
+  QNB: "QNB",
+  BANQUE_MISR: "Banque Misr",
+  OTHER: "Other",
+};
 
 export async function updatePaymentMethod(input: UpdatePaymentMethodInput) {
   const { userId } = await requireAdminSession();
   const parsed = updatePaymentMethodSchema.parse(input);
 
   const existing = await db.paymentMethodConfig.findUnique({ where: { code: parsed.code } });
-  if (!existing) throw new Error("NOT_FOUND: Payment method not found");
 
-  const updated = await db.paymentMethodConfig.update({
+  // Upsert: an admin adds a method that does not exist yet (a new bank, say) and
+  // edits the ones that do. A method created this way is inactive until it has
+  // a transfer number, which the schema enforces.
+  const updated = await db.paymentMethodConfig.upsert({
     where: { code: parsed.code },
-    data: {
+    create: {
+      code: parsed.code,
       label: parsed.label,
-      transferNumber: parsed.transferNumber,
+      transferNumber: parsed.transferNumber.trim(),
+      instructions: parsed.instructions?.trim() || null,
+      isActive: parsed.isActive,
+      sortOrder: parsed.sortOrder,
+      updatedByUserId: userId,
+    },
+    update: {
+      label: parsed.label,
+      transferNumber: parsed.transferNumber.trim(),
       instructions: parsed.instructions?.trim() || null,
       isActive: parsed.isActive,
       sortOrder: parsed.sortOrder,

@@ -119,6 +119,8 @@ enum PaymentMethod {
   VODAFONE_CASH
   INSTAPAY
   BANK_TRANSFER
+  QNB
+  BANQUE_MISR
   OTHER
 }
 

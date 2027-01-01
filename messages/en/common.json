@@ -2097,6 +2097,8 @@
     "vodafoneCash": "Vodafone Cash",
     "instapay": "InstaPay",
     "bankTransfer": "Bank Transfer",
+    "qnb": "QNB",
+    "banqueMisr": "Banque Misr",
     "other": "Other",
     "topUpHistory": "Top-Up History",
     "paymentBreakdown": "Payment Breakdown",

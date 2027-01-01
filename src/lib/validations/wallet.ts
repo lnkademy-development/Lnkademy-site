@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const topUpRequestSchema = z.object({
   amount: z.number().positive("Amount must be positive").max(100000, "Amount too large"),
-  paymentMethod: z.enum(["VODAFONE_CASH", "INSTAPAY", "BANK_TRANSFER", "OTHER"]),
+  paymentMethod: z.enum(["VODAFONE_CASH", "INSTAPAY", "BANK_TRANSFER", "QNB", "BANQUE_MISR", "OTHER"]),
   transactionRef: z.string().min(1, "Transaction reference is required").max(100),
   // Required: an admin cannot verify a transfer without seeing it. Accepts the
   // storage key returned by the upload route, or an absolute URL for older rows.

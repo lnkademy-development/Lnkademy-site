@@ -18,6 +18,8 @@ const METHOD_LABELS: Record<string, string> = {
   VODAFONE_CASH: "Vodafone Cash",
   INSTAPAY: "InstaPay",
   BANK_TRANSFER: "Bank Transfer",
+  QNB: "QNB",
+  BANQUE_MISR: "Banque Misr",
   OTHER: "Other",
 };
 
@@ -56,7 +58,7 @@ export default function AdminPaymentMethodsPage() {
     setSaving(true);
     try {
       await updatePaymentMethod({
-        code: code as "VODAFONE_CASH" | "INSTAPAY" | "BANK_TRANSFER" | "OTHER",
+        code: code as "VODAFONE_CASH" | "INSTAPAY" | "BANK_TRANSFER" | "QNB" | "BANQUE_MISR" | "OTHER",
         label: editLabel,
         transferNumber: editTransferNumber,
         instructions: editInstructions,
