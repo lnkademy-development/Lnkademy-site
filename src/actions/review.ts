@@ -1,6 +1,7 @@
 "use server";
 
 import { auth } from "@/lib/auth";
+import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles } from "@/lib/authorization";
@@ -343,6 +344,12 @@ export async function createReview(input: {
   feedback: string;
 }) {
   const { userId } = await requireReviewerSession();
+
+  // Peer reviews are a write a reviewer can repeat at machine speed; ten a
+  // minute is well above what reading a submission and scoring it allows.
+  const { allowed } = await checkRateLimit(`peer-review:${userId}`, RATE_LIMITS.FORM_SUBMIT);
+  if (!allowed) throw new Error("RATE_LIMITED: You are submitting reviews too quickly. Please wait a moment.");
+
   const parsed = createReviewSchema.parse(input);
 
   const submission = await db.projectSubmission.findUnique({
@@ -535,6 +542,9 @@ export async function reportReview(input: { reviewId: string; reason: string }) 
   const user = await getUserWithRoles(session.user.id);
   if (!user) throw new Error("UNAUTHORIZED: User not found");
   if (!can(user, "review.report")) throw new Error("FORBIDDEN: Review access required");
+
+  const { allowed } = await checkRateLimit(`review-report:${user.id}`, RATE_LIMITS.FORM_SUBMIT);
+  if (!allowed) throw new Error("RATE_LIMITED: You are reporting too quickly. Please wait a moment.");
 
   const parsed = reportReviewSchema.parse(input);
 

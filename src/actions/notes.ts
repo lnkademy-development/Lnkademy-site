@@ -1,6 +1,7 @@
 "use server";
 
 import { auth } from "@/lib/auth";
+import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { requireEnrollment } from "@/actions/enrollment";
@@ -32,6 +33,11 @@ export async function getCourseNotes(courseId: string): Promise<CourseNoteView[]
 
 export async function addCourseNote(input: { courseId: string; content: string }): Promise<CourseNoteView> {
   const { userId } = await requireEnrollment(input.courseId);
+
+  // Notes had no ceiling: a script could write them as fast as the database
+  // would take them. Ten a minute is more than anyone types by hand.
+  const { allowed } = await checkRateLimit(`note-write:${userId}`, RATE_LIMITS.FORM_SUBMIT);
+  if (!allowed) throw new Error("RATE_LIMITED: You are saving notes too quickly. Please wait a moment.");
 
   const content = input.content.trim();
   if (!content) throw new Error("EMPTY_NOTE: Note cannot be empty");
