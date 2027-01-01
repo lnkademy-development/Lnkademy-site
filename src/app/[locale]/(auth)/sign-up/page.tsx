@@ -49,9 +49,15 @@ export default function SignUpPage() {
         setError(result.error.message ?? t('errorGeneric'));
       } else {
         let needsVerification = true;
-        if (result.data?.user?.id) {
-          const signupResult = await completeSignUp(result.data.user.id);
+        try {
+          // No id is passed: the action reads the account from the session.
+          const signupResult = await completeSignUp();
           needsVerification = signupResult.needsVerification;
+        } catch {
+          // Provisioning already ran in the sign-up hook; if this call fails
+          // (for example when the deployment requires email verification and
+          // there is no session yet) keep the safe default rather than failing
+          // a registration that already succeeded.
         }
         if (needsVerification) {
           window.location.assign(`/check-email?email=${encodeURIComponent(email)}`);

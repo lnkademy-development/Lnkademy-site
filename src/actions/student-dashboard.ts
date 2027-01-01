@@ -3,7 +3,7 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
-import { computeEnrollmentProgress } from "@/actions/enrollment";
+import { computeEnrollmentProgress } from "@/lib/services/enrollment-progress";
 import { createGoalSchema, updateGoalSchema, deleteGoalSchema } from "@/lib/validations/goals";
 import { createAuditLog } from "@/lib/services/audit";
 

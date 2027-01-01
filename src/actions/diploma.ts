@@ -28,7 +28,7 @@ import {
   type CreateDiplomaInput,
   type UpdateDiplomaInput,
 } from "@/lib/validations/diploma";
-import { computeEnrollmentProgress } from "@/actions/enrollment";
+import { computeEnrollmentProgress } from "@/lib/services/enrollment-progress";
 import type { DiplomaPricingPolicy, DiplomaStatus, Prisma } from "@prisma/client";
 
 // ─── Session Helpers ───────────────────────────────────

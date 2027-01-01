@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { createAuditLog } from "@/lib/services/audit";
+import { ensureAccountProvisioned } from "@/lib/services/account-provisioning";
 
 export type UserRole = {
   role: string;
@@ -62,66 +63,26 @@ export async function getMyAdminPageGrants(): Promise<string[]> {
   return grants.map((g) => g.page);
 }
 
-export async function completeSignUp(userId: string): Promise<{ needsVerification: boolean }> {
+/**
+ * Finish provisioning the account that just signed up.
+ *
+ * There is no user id parameter: the account is whatever the session says it
+ * is. Provisioning itself happens in the better-auth user.create.after hook, so
+ * this is only the idempotent belt-and-braces pass plus the verification flag
+ * the sign-up page needs. A caller cannot act for somebody else, and a
+ * signed-out caller gets nothing.
+ */
+export async function completeSignUp(): Promise<{ needsVerification: boolean }> {
+  const session = await auth.api.getSession({ headers: await headers() });
+  const userId = session?.user?.id;
+  if (!userId) throw new Error("UNAUTHORIZED: No session");
+
   const { allowed } = await checkRateLimit(`signUp:${userId}`, RATE_LIMITS.SIGN_UP);
   if (!allowed) throw new Error("RATE_LIMITED: Too many sign-up attempts. Please wait.");
 
-  const existingRole = await db.roleAssignment.findFirst({
-    where: { userId, role: "STUDENT" },
-  });
+  // Idempotent: normally the create hook already did this.
+  await ensureAccountProvisioned(userId);
 
-  if (!existingRole) {
-    await db.roleAssignment.create({
-      data: {
-        userId,
-        role: "STUDENT",
-        scopeType: "GLOBAL",
-      },
-    });
-  }
-
-  const existingWallet = await db.wallet.findUnique({
-    where: { userId },
-  });
-
-  if (!existingWallet) {
-    await db.wallet.create({
-      data: {
-        userId,
-        balance: 0,
-        currency: "EGP",
-      },
-    });
-  }
-
-  const existingPublicProfile = await db.publicProfile.findUnique({
-    where: { userId },
-  });
-
-  if (!existingPublicProfile) {
-    await db.publicProfile.create({
-      data: {
-        userId,
-        bio: "",
-        visible: true,
-      },
-    });
-  }
-
-  await createAuditLog({
-    actorUserId: userId,
-    action: "auth.sign_up.complete",
-    targetType: "User",
-    targetId: userId,
-    details: {
-      roleCreated: !existingRole,
-      walletCreated: !existingWallet,
-      publicProfileCreated: !existingPublicProfile,
-    },
-  });
-
-  // Check if user was already auto-verified by the user.create.after hook
-  // (when signup_verification_enabled is OFF, the hook sets emailVerified: true immediately)
   const user = await db.user.findUnique({ where: { id: userId }, select: { emailVerified: true } });
   return { needsVerification: !user?.emailVerified };
 }

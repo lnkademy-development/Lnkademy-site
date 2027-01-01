@@ -3,7 +3,7 @@
 import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
-import { computeEnrollmentProgress } from "@/actions/enrollment";
+import { computeEnrollmentProgress } from "@/lib/services/enrollment-progress";
 import { getRecommendedCourses } from "@/lib/services/recommendation";
 import {
   getInstructorBadgePointsMap,
@@ -603,9 +603,19 @@ export interface StudentRecommendations {
   personalizedRecs: RecommendedCourseData[];
 }
 
-export async function getStudentRecommendations(userId: string): Promise<StudentRecommendations> {
+/**
+ * Recommendations for the signed-in learner.
+ *
+ * No user id parameter: the user comes from the session, so a caller cannot ask
+ * for somebody else's progress and recommendations.
+ */
+export async function getStudentRecommendations(): Promise<StudentRecommendations> {
   let continueLearning: ContinueLearningCourse[] = [];
   let personalizedRecs: RecommendedCourseData[] = [];
+
+  const session = await auth.api.getSession({ headers: await headers() });
+  const userId = session?.user?.id;
+  if (!userId) return { continueLearning: [], personalizedRecs: [] };
 
   try {
     const recentProgress = await db.lessonProgress.findMany({

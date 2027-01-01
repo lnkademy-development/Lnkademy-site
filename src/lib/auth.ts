@@ -7,6 +7,7 @@ import { getNotificationTransport } from "@/lib/services/notification";
 import { getBooleanSetting } from "@/lib/services/settings";
 import { renderAuthEmail } from "@/lib/services/auth-emails";
 import { checkRateLimit, RATE_LIMITS, RateLimitStoreUnavailableError } from "@/lib/rate-limit";
+import { ensureAccountProvisioned } from "@/lib/services/account-provisioning";
 
 export const auth = betterAuth({
   database: prismaAdapter(db, {
@@ -50,6 +51,19 @@ export const auth = betterAuth({
             }
           } catch {
             // Settings DB unavailable — keep requireEmailVerification default (true)
+          }
+
+          // Provision the account here, on the server, for every sign-up path
+          // (email and Google alike). Nothing about it depends on a user id the
+          // client sends, and a failure must not fail the sign-up itself.
+          try {
+            await ensureAccountProvisioned(user.id);
+          } catch (error) {
+            console.error(
+              "[auth] account provisioning failed for",
+              user.id,
+              error instanceof Error ? error.message : error,
+            );
           }
         },
       },
