@@ -66,5 +66,15 @@ export function createLocalDriver(baseDir: string = process.env.STORAGE_DIR ?? "
         return false;
       }
     },
+
+    async healthCheck() {
+      // A write, not a stat: the directory can exist and still be read-only for
+      // the user the app runs as, which only shows up on the first upload.
+      const fs = await import("node:fs/promises");
+      await fs.mkdir(root, { recursive: true });
+      const probe = path.join(root, ".health-probe");
+      await fs.writeFile(probe, "ok");
+      await fs.unlink(probe);
+    },
   };
 }

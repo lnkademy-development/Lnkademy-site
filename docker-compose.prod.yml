@@ -1,0 +1,111 @@
+# Production-like stack, for running the real production image and the worker on
+# one machine. This is what you use to check a deploy before it reaches a host.
+#
+#   cp .env.production.example .env.production     # then fill it in
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+#   docker compose -f docker-compose.prod.yml --env-file .env.production --profile seed run --rm seed
+#   curl -s localhost:3000/api/health
+#
+# The dev dependencies only (Postgres + Redis) live in docker-compose.yml.
+name: lnkademy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file: [.env.production]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # One-off: applies prisma/migrations. The app waits for it to finish, so a
+  # deploy never serves traffic against a half-migrated database.
+  migrate:
+    build:
+      context: .
+      target: builder
+    command: ["npx", "prisma", "migrate", "deploy"]
+    env_file: [.env.production]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  # One-off, opt-in: reference data only (no users, no demo content).
+  seed:
+    profiles: ["seed"]
+    build:
+      context: .
+      target: builder
+    command: ["npx", "tsx", "prisma/seed-production.ts"]
+    env_file: [.env.production]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  app:
+    build:
+      context: .
+      target: runner
+    restart: unless-stopped
+    env_file: [.env.production]
+    environment:
+      # The web process serves pages and never owns queue work.
+      WORKERS_ENABLED: ""
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - "CMD"
+        - "node"
+        - "-e"
+        - "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  worker:
+    build:
+      context: .
+      target: worker
+    command: ["npm", "run", "worker"]
+    restart: unless-stopped
+    env_file: [.env.production]
+    environment:
+      WORKERS_ENABLED: "true"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:

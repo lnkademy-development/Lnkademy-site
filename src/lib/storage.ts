@@ -22,6 +22,8 @@ export interface StorageProvider {
   /** The bytes themselves, for server-side readers. */
   read(key: string): Promise<Buffer | null>;
   exists(key: string): Promise<boolean>;
+  /** Prove the backend is reachable and writable. Throws when it is not. */
+  healthCheck(): Promise<void>;
 }
 
 export type StorageDriverName = "local" | "s3";

@@ -1,6 +1,7 @@
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadBucketCommand,
   HeadObjectCommand,
   PutObjectCommand,
   S3Client,
@@ -89,6 +90,11 @@ export function createS3Driver(): StorageProvider {
       } catch {
         return false;
       }
+    },
+
+    async healthCheck() {
+      // HeadBucket proves the endpoint answers and the credentials are accepted.
+      await client.send(new HeadBucketCommand({ Bucket: bucket! }));
     },
   };
 }

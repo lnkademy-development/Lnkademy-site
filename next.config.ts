@@ -12,6 +12,9 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Production images run the self-contained server bundle (.next/standalone),
+  // so the runtime image needs no node_modules install and no dev tooling.
+  output: "standalone",
   experimental: {
     agentUpgrade: "security",
   },
