@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { RateLimiterRedis } from "rate-limiter-flexible";
+import { RateLimiterMemory, RateLimiterRedis } from "rate-limiter-flexible";
 import Redis from "ioredis";
 
 const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
@@ -26,6 +26,36 @@ export interface RateLimitConfig {
 }
 
 const limiters = new Map<string, RateLimiterRedis>();
+
+/**
+ * The in-process stand-in used when the shared store is unreachable. Each
+ * process keeps its own budget, so several instances together allow more than
+ * one would, but the alternative is failing every rate-limited action with a
+ * 500 while Redis is down.
+ */
+const memoryLimiters = new Map<string, RateLimiterMemory>();
+let warnedAboutFallback = false;
+
+async function consumeInMemory(
+  key: string,
+  config: RateLimitConfig
+): Promise<{ allowed: boolean; retryAfterMs: number }> {
+  let limiter = memoryLimiters.get(key);
+  if (!limiter) {
+    limiter = new RateLimiterMemory({ points: config.points, duration: config.duration });
+    memoryLimiters.set(key, limiter);
+  }
+  try {
+    await limiter.consume(key);
+    return { allowed: true, retryAfterMs: 0 };
+  } catch (rejRes) {
+    const retryAfterMs =
+      rejRes instanceof Object && "msBeforeNext" in rejRes
+        ? (rejRes as { msBeforeNext: number }).msBeforeNext
+        : config.duration * 1000;
+    return { allowed: false, retryAfterMs };
+  }
+}
 
 function getLimiter(key: string, config: RateLimitConfig): RateLimiterRedis {
   let limiter = limiters.get(key);
@@ -70,10 +100,17 @@ export async function checkRateLimit(
     return { allowed: true, retryAfterMs: 0 };
   } catch (rejRes: unknown) {
     // A store that cannot be reached is not the same as a user who is over the
-    // limit. Answering "too many attempts" here hides an outage behind a
-    // credential error, for the operator and for the person signing in.
+    // limit. Answering "too many attempts" here would hide an outage behind a
+    // credential error, and throwing would turn every rate-limited action into
+    // a 500, so the process keeps its own budget until the store is back.
     if (isConnectionFailure(rejRes)) {
-      throw new RateLimitStoreUnavailableError(rejRes);
+      if (!warnedAboutFallback) {
+        warnedAboutFallback = true;
+        console.error(
+          "[rate-limit] shared store unreachable; using the in-process limiter until it returns"
+        );
+      }
+      return await consumeInMemory(key, config);
     }
 
     const retryAfterMs =
