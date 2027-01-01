@@ -15,6 +15,8 @@ const nextConfig: NextConfig = {
   // Production images run the self-contained server bundle (.next/standalone),
   // so the runtime image needs no node_modules install and no dev tooling.
   output: "standalone",
+  // The framework version is not something to hand to every visitor.
+  poweredByHeader: false,
   experimental: {
     agentUpgrade: "security",
   },

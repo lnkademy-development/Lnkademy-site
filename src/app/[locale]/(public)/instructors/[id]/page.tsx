@@ -14,6 +14,7 @@ import {
   type ProfileTheme,
   type ProfileNavbar,
 } from "@/lib/validations/profile-layout";
+import { getCspNonce } from "@/lib/csp";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
 
@@ -58,6 +59,7 @@ export async function generateMetadata(props: InstructorPageProps): Promise<Meta
 }
 
 export default async function InstructorProfilePage(props: InstructorPageProps) {
+  const nonce = await getCspNonce();
   const { id } = await props.params;
   const data = await getInstructorProfile(id);
   const t = await getTranslations("instructorsPage");
@@ -85,6 +87,7 @@ export default async function InstructorProfilePage(props: InstructorPageProps) 
   return (
     <>
       <script
+        nonce={nonce}
         type="application/ld+json"
         dangerouslySetInnerHTML={{
           __html: JSON.stringify({

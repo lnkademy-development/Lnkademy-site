@@ -5,6 +5,7 @@ import { CalendarDays, User } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { getPublishedBlogArticleBySlug } from "@/actions/blog";
 import { BlocksRenderer } from "@/components/site/blocks-renderer";
+import { getCspNonce } from "@/lib/csp";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
 
@@ -44,6 +45,7 @@ export async function generateMetadata({ params }: ArticlePageProps): Promise<Me
 }
 
 export default async function ArticlePage(props: ArticlePageProps) {
+  const nonce = await getCspNonce();
   const { locale, slug } = await props.params;
   const article = await getPublishedBlogArticleBySlug(slug);
   const t = await getTranslations("blog");
@@ -78,7 +80,7 @@ export default async function ArticlePage(props: ArticlePageProps) {
 
   return (
     <div className="min-h-screen bg-surface-alt">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" nonce={nonce} dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
 
       {article.coverImageUrl && (
         <div className="relative aspect-[2/1] max-h-[420px] w-full overflow-hidden">

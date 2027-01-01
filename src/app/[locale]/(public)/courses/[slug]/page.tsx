@@ -38,6 +38,7 @@ import { CourseCard } from "@/components/homepage/course-card";
 import { CourseDetailTabs } from "@/components/courses/course-detail-tabs";
 import { CourseDiplomaBanner } from "@/components/diplomas/course-diploma-banner";
 import { ModuleLessons } from "@/components/learning/module-lessons";
+import { getCspNonce } from "@/lib/csp";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
 
@@ -107,6 +108,7 @@ function ReviewBar({ count, total }: { count: number; total: number }) {
 }
 
 export default async function CourseDetailPage(props: CourseDetailPageProps) {
+  const nonce = await getCspNonce();
   const { slug } = await props.params;
   const t = await getTranslations();
   const course = await getCourseBySlug(slug);
@@ -225,6 +227,7 @@ export default async function CourseDetailPage(props: CourseDetailPageProps) {
     <div className="min-h-screen bg-surface-alt">
       {/* JSON-LD Course Schema */}
       <script
+        nonce={nonce}
         type="application/ld+json"
         dangerouslySetInnerHTML={{
           __html: JSON.stringify({
