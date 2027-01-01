@@ -102,17 +102,58 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
+    services:
+      # The image build prerenders pages that read the database, so it needs one.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: lnkademy
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/lnkademy?schema=public
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/lnkademy?schema=public
+      SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/lnkademy_shadow?schema=public
+      BETTER_AUTH_SECRET: ci-placeholder-secret-not-used-anywhere-000000
+      BETTER_AUTH_URL: https://ci.invalid
+      NEXT_PUBLIC_APP_URL: https://ci.invalid
+      NEXT_PUBLIC_BASE_URL: https://ci.invalid
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           persist-credentials: false
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The image build reads this database, so it has to have the schema first.
+      - name: Prepare the build database
+        run: |
+          npx prisma generate
+          npx prisma migrate deploy
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
       # Builds only, never pushed or loaded. The point is to catch a Dockerfile
-      # that cannot build before it reaches a host.
+      # that cannot build before it reaches a host. The build container reaches
+      # the service container through the host gateway.
       - name: Build web image
         uses: docker/build-push-action@v6
         with:
@@ -120,6 +161,11 @@ jobs:
           target: runner
           push: false
           load: false
+          add-hosts: host.docker.internal:host-gateway
+          build-args: |
+            DATABASE_URL=postgresql://postgres:postgres@host.docker.internal:5432/lnkademy?schema=public
+            DIRECT_URL=postgresql://postgres:postgres@host.docker.internal:5432/lnkademy?schema=public
+            BETTER_AUTH_SECRET=ci-placeholder-secret-not-used-anywhere-000000
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
 
@@ -130,5 +176,10 @@ jobs:
           target: worker
           push: false
           load: false
+          add-hosts: host.docker.internal:host-gateway
+          build-args: |
+            DATABASE_URL=postgresql://postgres:postgres@host.docker.internal:5432/lnkademy?schema=public
+            DIRECT_URL=postgresql://postgres:postgres@host.docker.internal:5432/lnkademy?schema=public
+            BETTER_AUTH_SECRET=ci-placeholder-secret-not-used-anywhere-000000
           cache-from: type=gha,scope=worker
           cache-to: type=gha,mode=max,scope=worker

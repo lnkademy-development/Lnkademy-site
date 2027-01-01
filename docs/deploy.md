@@ -87,15 +87,26 @@ Run these in order. Steps 1 to 4 are one-time; 5 to 9 repeat on every deploy.
 2. **Set the environment** on the host (or in `.env.production` for compose).
    Every required variable from the table above. Generate
    `BETTER_AUTH_SECRET` fresh; do not reuse a development one.
-3. **Build the image.** `docker build -t lnkademy-web --target runner .` for the
-   web app, `docker build -t lnkademy-worker --target worker .` for the worker.
-   The build generates the Prisma client and produces a standalone Next bundle;
-   the runtime image contains no source tree and no dev tooling.
-4. **Point DNS and TLS at the web process.** It must answer on the https origin
-   in `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL` and `NEXT_PUBLIC_BASE_URL`.
-5. **Migrate.** One-off, before the new version serves traffic:
+3. **Migrate.** One-off, before anything is built or served:
    `npx prisma migrate deploy` with `DIRECT_URL` set. It is idempotent and safe
-   to re-run.
+   to re-run. This comes before the image build because the build reads the
+   database (see the next step).
+4. **Build the image.** The build prerenders pages that read the database, for
+   example `/[locale]/organizations/[slug]`, so it needs a reachable, migrated
+   database and will fail with `DatabaseNotReachable` without one:
+
+   ```bash
+   docker build -t lnkademy-web --target runner \
+     --build-arg DATABASE_URL="$DIRECT_URL" .
+   docker build -t lnkademy-worker --target worker .
+   ```
+
+   The build generates the Prisma client and produces a standalone Next bundle;
+   the runtime image contains no source tree and no dev tooling, and none of the
+   build-arg values are baked into it. On a build machine that cannot reach the
+   database, point the arg at a migrated copy instead.
+5. **Point DNS and TLS at the web process.** It must answer on the https origin
+   in `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL` and `NEXT_PUBLIC_BASE_URL`.
 6. **Seed reference data**, once per fresh database:
    `npx tsx prisma/seed-production.ts` (`npm run db:seed:prod`). It writes
    categories, commission and payout rules, promo pricing, validity tiers,
@@ -186,9 +197,9 @@ The app is a normal Node 22 application:
 ```bash
 npm ci
 npx prisma generate
-npm run build          # produces .next/standalone
-npx prisma migrate deploy
-npm run db:seed:prod   # once per fresh database
+npx prisma migrate deploy   # the build reads the database
+npm run build               # produces .next/standalone
+npm run db:seed:prod        # once per fresh database
 NODE_ENV=production PORT=3000 node .next/standalone/server.js
 npm run worker         # separate process, WORKERS_ENABLED=true
 ```

@@ -35,10 +35,23 @@ RUN npm ci
 FROM node:22-alpine AS builder
 WORKDIR /app
 RUN apk add --no-cache libc6-compat openssl
-ENV NEXT_TELEMETRY_DISABLED=1 \
-    DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build" \
-    DIRECT_URL="postgresql://build:build@127.0.0.1:5432/build" \
-    SHADOW_DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build_shadow"
+ENV NEXT_TELEMETRY_DISABLED=1
+
+# The build prerenders pages that read the database (for example
+# /[locale]/organizations/[slug]), so it needs a reachable, migrated database.
+# These args are scoped to this stage: nothing here reaches the runtime image,
+# and the real values still come from the environment at run time.
+#   docker build --target runner \
+#     --build-arg DATABASE_URL=postgresql://user:pass@host:5432/db \
+#     -t lnkademy-web .
+ARG DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build"
+ARG DIRECT_URL="postgresql://build:build@127.0.0.1:5432/build"
+ARG SHADOW_DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build_shadow"
+ARG BETTER_AUTH_SECRET="build-time-placeholder-not-a-secret-000000"
+ENV DATABASE_URL=$DATABASE_URL \
+    DIRECT_URL=$DIRECT_URL \
+    SHADOW_DATABASE_URL=$SHADOW_DATABASE_URL \
+    BETTER_AUTH_SECRET=$BETTER_AUTH_SECRET
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 # Explicit rather than relying on postinstall: a build that cannot generate the
