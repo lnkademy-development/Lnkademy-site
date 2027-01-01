@@ -1,7 +1,9 @@
 "use server";
 
 import { getNotificationTransport } from "@/lib/services/notification";
+import { headers } from "next/headers";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { clientKeyFromHeaders } from "@/lib/api/client-key";
 
 const SUPPORT_EMAIL = "lnkademy.edu@gmail.com";
 
@@ -26,8 +28,15 @@ export async function sendContactEmail(input: {
     throw new Error("VALIDATION_FAILED: Message is required (max 5000 chars)");
   }
 
-  const rl = await checkRateLimit(`contact:${email}`, RATE_LIMITS.FORM_SUBMIT);
-  if (!rl.allowed) throw new Error("RATE_LIMITED: Too many requests. Please wait.");
+  // Keyed on the client, not on the address in the body: a submitted field is
+  // whatever the sender types, so keying on it resets the budget on every send.
+  const client = clientKeyFromHeaders(await headers());
+  const byClient = await checkRateLimit(`contact:${client}`, RATE_LIMITS.FORM_SUBMIT);
+  if (!byClient.allowed) throw new Error("RATE_LIMITED: Too many requests. Please wait.");
+
+  // And a ceiling per address, so one inbox cannot be flooded from many clients.
+  const byAddress = await checkRateLimit(`contact-address:${email.toLowerCase()}`, RATE_LIMITS.CONTACT_ADDRESS);
+  if (!byAddress.allowed) throw new Error("RATE_LIMITED: Too many messages from this address. Please try again later.");
 
   const transport = getNotificationTransport();
 

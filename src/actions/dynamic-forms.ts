@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import { clientKeyFromHeaders } from "@/lib/api/client-key";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
@@ -252,13 +253,22 @@ export async function submitFormResponse(
   const form = await getPublishedFormByPath(formPath);
   if (!form) throw new Error("NOT_FOUND: Form not found or not published");
 
-  const session = await auth.api.getSession({ headers: await headers() });
-  const subject = session?.user?.id ?? "anon";
+  const requestHeaders = await headers();
+  const session = await auth.api.getSession({ headers: requestHeaders });
+  // A signed-in sender is identified by their account; a signed-out one by the
+  // client. The old "anon" bucket made one visitor able to exhaust a public
+  // form for everybody.
+  const subject = session?.user?.id ?? `client:${clientKeyFromHeaders(requestHeaders)}`;
   const { allowed } = await checkRateLimit(
     `form-submit:${form.id}:${subject}`,
     RATE_LIMITS.FORM_SUBMIT
   );
   if (!allowed) throw new Error("RATE_LIMITED: Too many submissions. Please wait.");
+  const bySubject = await checkRateLimit(
+    `form-submit-address:${form.id}:${subject}`,
+    RATE_LIMITS.FORM_SUBMIT_ADDRESS
+  );
+  if (!bySubject.allowed) throw new Error("RATE_LIMITED: Too many submissions. Please wait.");
 
   const answerSchema = buildFormAnswerSchema(form.fields);
   const parsed = answerSchema.safeParse(answers);

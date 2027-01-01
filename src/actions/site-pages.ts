@@ -1,6 +1,7 @@
 "use server";
 
 import { auth } from "@/lib/auth";
+import { clientKeyFromHeaders } from "@/lib/api/client-key";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getUserWithRoles } from "@/lib/authorization";
@@ -318,8 +319,13 @@ export async function subscribeNewsletter(
   const email = parsed.email.toLowerCase().trim();
   const locale = parsed.locale;
 
-  const { allowed } = await checkRateLimit(`newsletter:${email}`, RATE_LIMITS.NEWSLETTER_SUBSCRIBE);
+  // The address in the body is attacker-chosen, so the budget belongs to the
+  // client; the address keeps its own small ceiling on top.
+  const client = clientKeyFromHeaders(await headers());
+  const { allowed } = await checkRateLimit(`newsletter:${client}`, RATE_LIMITS.NEWSLETTER_SUBSCRIBE);
   if (!allowed) throw new Error("RATE_LIMITED: Too many subscription attempts. Please wait.");
+  const byAddress = await checkRateLimit(`newsletter-address:${email}`, RATE_LIMITS.NEWSLETTER_ADDRESS);
+  if (!byAddress.allowed) throw new Error("RATE_LIMITED: Too many subscription attempts for this address. Please try again later.");
 
   const existing = await db.newsletterSubscriber.findUnique({ where: { email } });
 

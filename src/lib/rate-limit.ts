@@ -141,6 +141,12 @@ export const RATE_LIMITS = {
   NEWSLETTER_SUBSCRIBE: { points: 5, duration: 60 } as RateLimitConfig,
   HUB_ASSISTANT: { points: 12, duration: 60 } as RateLimitConfig,
   FORM_SUBMIT: { points: 10, duration: 60 } as RateLimitConfig,
+  // Per-address ceilings behind the per-client ones: one address cannot be
+  // flooded from a pool of clients, and a person filling a form twice an hour
+  // never notices them.
+  CONTACT_ADDRESS: { points: 5, duration: 3600 } as RateLimitConfig,
+  NEWSLETTER_ADDRESS: { points: 3, duration: 3600 } as RateLimitConfig,
+  FORM_SUBMIT_ADDRESS: { points: 5, duration: 3600 } as RateLimitConfig,
   QUIZ_SUBMIT: { points: 10, duration: 60 } as RateLimitConfig,
   QUIZ_REVIEW: { points: 20, duration: 60 } as RateLimitConfig,
   CODE_EXECUTION: { points: 10, duration: 60 } as RateLimitConfig,
