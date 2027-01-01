@@ -189,6 +189,18 @@ export async function runSiteCmsTests(): Promise<Result[]> {
   }
 
   // ─── Test 9: Footer save + roundtrip ───
+  // The footer it writes is "Verify Col / Example", so the previous one is
+  // captured here and put back in cleanup: a verification run must not leave
+  // placeholder copy on every page of the site.
+  let previousFooterGroups: unknown = null;
+  let hadFooter = false;
+  try {
+    const existing = await getSiteFooter("en");
+    hadFooter = existing !== null;
+    previousFooterGroups = existing?.groups ?? null;
+  } catch {
+    // No footer configured yet; cleanup will delete the row instead.
+  }
   try {
     await saveSiteFooter({
       locale: "en",
@@ -227,7 +239,13 @@ export async function runSiteCmsTests(): Promise<Result[]> {
   try {
     await db.newsletterSubscriber.deleteMany({ where: { email } });
     if (pageId) await deleteSitePage(pageId);
-    results.push(pass("Cleanup", "test rows removed"));
+    // Put the footer back exactly as it was before Test 9 overwrote it.
+    if (hadFooter && previousFooterGroups) {
+      await saveSiteFooter({ locale: "en", groups: previousFooterGroups as never });
+    } else {
+      await db.siteFooterConfig.deleteMany({ where: { locale: "en" } });
+    }
+    results.push(pass("Cleanup", "test rows removed, footer restored"));
   } catch (e) {
     results.push(fail("Cleanup", String(e)));
   }
