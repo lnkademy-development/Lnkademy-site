@@ -3,6 +3,7 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
+import { storage } from "@/lib/storage";
 import { can, getUserWithRoles, type UserWithRoles } from "@/lib/authorization";
 import { createAuditLog } from "@/lib/services/audit";
 import { createNotification } from "@/lib/services/notification";
@@ -937,7 +938,13 @@ export async function getQueueItemDetail(type: string, id: string): Promise<Queu
         orderBy: { createdAt: "desc" },
         take: 5,
       });
-      return { type: "TOP_UP", request: { ...request, amount: Number(request.amount) }, walletBalance: wallet ? Number(wallet.balance) : 0, recentTopUps: recentTopUps.map((r) => ({ ...r, amount: Number(r.amount) })) };
+      // receiptUrl holds a storage key; the admin needs a short-lived signed link.
+      const receiptUrl = request.receiptUrl
+        ? /^https?:\/\//i.test(request.receiptUrl)
+          ? request.receiptUrl
+          : await storage.getSignedUrl(request.receiptUrl)
+        : null;
+      return { type: "TOP_UP", request: { ...request, amount: Number(request.amount), receiptUrl }, walletBalance: wallet ? Number(wallet.balance) : 0, recentTopUps: recentTopUps.map((r) => ({ ...r, amount: Number(r.amount) })) };
     }
 
     case "PAYOUT": {
