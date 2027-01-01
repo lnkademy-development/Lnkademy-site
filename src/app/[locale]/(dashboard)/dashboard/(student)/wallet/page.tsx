@@ -501,17 +501,17 @@ export default function WalletPage() {
               <h2 className="text-lg font-semibold text-text mb-4">{t("pendingRequests")}</h2>
               <div className="space-y-3">
                 {pendingRequests.map((req) => (
-                  <div key={req.id} className="flex items-center gap-3 p-3 rounded-lg bg-surface-alt">
+                  <div key={req.id} className="flex items-start gap-3 p-3 rounded-lg bg-surface-alt">
                     <Clock className="w-5 h-5 text-warning flex-shrink-0" />
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-text">
+                      <p className="text-sm font-medium text-text break-words">
                         {formatPrice(req.amount)} {t("via", { method: req.paymentMethod.replace("_", " ") })}
                       </p>
-                      <p className="text-xs text-text-muted">
+                      <p className="text-xs text-text-muted break-words">
                         {t("ref", { ref: req.transactionRef, date: new Date(req.createdAt).toLocaleDateString() })}
                       </p>
                     </div>
-                    <span className="px-2 py-1 text-xs font-medium rounded-full bg-warning/10 text-warning">
+                    <span className="shrink-0 px-2 py-1 text-xs font-medium rounded-full bg-warning/10 text-warning">
                       {t("pending")}
                     </span>
                   </div>
@@ -526,22 +526,22 @@ export default function WalletPage() {
               <h2 className="text-lg font-semibold text-text mb-4">{t("pastRequests")}</h2>
               <div className="space-y-2">
                 {processedRequests.map((req) => (
-                  <div key={req.id} className="flex items-center gap-3 p-3 rounded-lg bg-surface-alt">
+                  <div key={req.id} className="flex items-start gap-3 p-3 rounded-lg bg-surface-alt">
                     {req.status === "APPROVED" ? (
                       <CheckCircle className="w-5 h-5 text-success flex-shrink-0" />
                     ) : (
                       <XCircle className="w-5 h-5 text-error flex-shrink-0" />
                     )}
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-text">
+                      <p className="text-sm font-medium text-text break-words">
                         {formatPrice(req.amount)} {t("via", { method: req.paymentMethod.replace("_", " ") })}
                       </p>
-                      <p className="text-xs text-text-muted">
+                      <p className="text-xs text-text-muted break-words">
                         {t("ref", { ref: req.transactionRef, date: new Date(req.createdAt).toLocaleDateString() })}
                         {req.rejectionReason && ` — ${req.rejectionReason}`}
                       </p>
                     </div>
-                    <span className={cn("px-2 py-1 text-xs font-medium rounded-full", req.status === "APPROVED" ? "bg-success/10 text-success" : "bg-error/10 text-error")}>
+                    <span className={cn("shrink-0 px-2 py-1 text-xs font-medium rounded-full", req.status === "APPROVED" ? "bg-success/10 text-success" : "bg-error/10 text-error")}>
                       {req.status === "APPROVED" ? t("approved") : t("rejected")}
                     </span>
                   </div>
@@ -660,7 +660,7 @@ export default function WalletPage() {
                   <ArrowUpCircle className="w-5 h-5 text-error flex-shrink-0 rotate-180" />
                 )}
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-text">{entry.description}</p>
+                  <p className="text-sm font-medium text-text break-words">{entry.description}</p>
                   <p className="text-xs text-text-muted">
                     {entry.type.replace(/_/g, " ")} — {new Date(entry.createdAt).toLocaleDateString()}
                   </p>
