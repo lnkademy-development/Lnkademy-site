@@ -20,11 +20,15 @@ async function requireAdminSession() {
 // The transfer numbers shown in the top-up flow come straight from this table,
 // so an admin edit is reflected live on the next load.
 
+// A method without a transfer number is not offered at all: a student must never
+// be able to choose a method with nowhere to send the money.
 export async function getActivePaymentMethods() {
-  return db.paymentMethodConfig.findMany({
+  const methods = await db.paymentMethodConfig.findMany({
     where: { isActive: true },
     orderBy: { sortOrder: "asc" },
   });
+
+  return methods.filter((method) => method.transferNumber.trim().length > 0);
 }
 
 // ─── Admin: Manage Payment Methods ──────────────────────

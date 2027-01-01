@@ -65,11 +65,16 @@ const FEATURE_FLAGS_SEED = [
   { key: "recording_places", label: "Nearby Recording Places", description: "Shows the 'Nearby Recording Places' tab in the Instructor Hub.", enabled: true, defaultValue: true },
 ];
 
+// Only methods with a real receiving account carry a transfer number here. InstaPay
+// holds the account students pay into; the others stay empty and are therefore not
+// offered in the top-up flow until an admin sets them at
+// /dashboard/admin/payment-methods. Never seed an invented number: it would look
+// real, belong to nobody, and be shown to students as the place to send money.
 const PAYMENT_METHOD_SEED = [
-  { code: "VODAFONE_CASH", label: "Vodafone Cash", transferNumber: "+20 100 123 4567", instructions: "Send via Vodafone Cash to the number above, then enter the transaction reference.", sortOrder: 0 },
-  { code: "INSTAPAY", label: "InstaPay", transferNumber: "+20 123 456 7890", instructions: "Transfer via InstaPay to the account above, then enter the transaction reference.", sortOrder: 1 },
-  { code: "BANK_TRANSFER", label: "Bank Transfer", transferNumber: "+20 111 222 3334", instructions: "Transfer via your bank to the account number above, then enter the transaction reference.", sortOrder: 2 },
-  { code: "OTHER", label: "Other", transferNumber: "+20 100 000 0000", instructions: "Use any supported method and enter the transaction reference.", sortOrder: 3 },
+  { code: "VODAFONE_CASH", label: "Vodafone Cash", transferNumber: "", instructions: "Send via Vodafone Cash to the number above, then enter the transaction reference.", sortOrder: 0 },
+  { code: "INSTAPAY", label: "InstaPay", transferNumber: "01030037036", instructions: "Transfer via InstaPay to the account above, then enter the transaction reference.", sortOrder: 1 },
+  { code: "BANK_TRANSFER", label: "Bank Transfer", transferNumber: "", instructions: "Transfer via your bank to the account number above, then enter the transaction reference.", sortOrder: 2 },
+  { code: "OTHER", label: "Other", transferNumber: "", instructions: "Use any supported method and enter the transaction reference.", sortOrder: 3 },
 ];
 
 const DEFAULT_CATEGORIES = [
@@ -944,7 +949,9 @@ async function main() {
   for (const pm of PAYMENT_METHOD_SEED) {
     await prisma.paymentMethodConfig.upsert({
       where: { code: pm.code },
-      update: { label: pm.label, transferNumber: pm.transferNumber, instructions: pm.instructions, sortOrder: pm.sortOrder, updatedByUserId: superAdmin.id },
+      // transferNumber is intentionally absent from the update branch: re-seeding a
+      // live database must never overwrite the number an admin has already set.
+      update: { label: pm.label, instructions: pm.instructions, sortOrder: pm.sortOrder, updatedByUserId: superAdmin.id },
       create: { ...pm, isActive: true, updatedByUserId: superAdmin.id },
     });
   }

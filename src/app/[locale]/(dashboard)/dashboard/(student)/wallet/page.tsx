@@ -56,6 +56,8 @@ interface PayoutRequest {
   createdAt: Date;
 }
 
+type PaymentMethodCode = "VODAFONE_CASH" | "INSTAPAY" | "BANK_TRANSFER" | "OTHER";
+
 interface PaymentMethod {
   code: string;
   label: string;
@@ -83,7 +85,7 @@ export default function WalletPage() {
   // Top-up state
   const [submitting, setSubmitting] = useState(false);
   const [formAmount, setFormAmount] = useState("");
-  const [formMethod, setFormMethod] = useState<"VODAFONE_CASH" | "INSTAPAY" | "BANK_TRANSFER" | "OTHER">("VODAFONE_CASH");
+  const [formMethod, setFormMethod] = useState<PaymentMethodCode | "">("");
   const [formRef, setFormRef] = useState("");
   const [formPhone, setFormPhone] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
@@ -114,6 +116,13 @@ export default function WalletPage() {
       setRequests(r);
       setLedger(l);
       setPaymentMethods(pm);
+      // Only methods that actually have a transfer number reach this list, so the
+      // default must follow the list rather than assume a method is configured.
+      setFormMethod((current) =>
+        pm.some((method) => method.code === current)
+          ? current
+          : ((pm[0]?.code ?? "") as PaymentMethodCode | "")
+      );
       setPayouts((p ?? []).map((pr) => ({ ...pr, amount: Number(pr.amount) })));
       setCanWithdraw(p !== null);
       if (infoText) setTopupInfoText(infoText);
@@ -132,6 +141,10 @@ export default function WalletPage() {
       setFormError(t("enterValidAmount"));
       return;
     }
+    if (!formMethod || !paymentMethods.some((method) => method.code === formMethod)) {
+      setFormError(t("noPaymentMethods"));
+      return;
+    }
     if (!formRef.trim()) {
       setFormError(t("refRequired"));
       return;
@@ -144,7 +157,7 @@ export default function WalletPage() {
     try {
       await submitTopUpRequest({
         amount,
-        paymentMethod: formMethod,
+        paymentMethod: formMethod as PaymentMethodCode,
         transactionRef: formRef.trim(),
         phoneNumber: formPhone.trim(),
       });
@@ -204,6 +217,21 @@ export default function WalletPage() {
   const processedRequests = requests.filter((r) => r.status !== "PENDING_APPROVAL");
   const nonWithdrawable = wallet ? Math.max(0, wallet.balance - wallet.withdrawableBalance) : 0;
   const selectedMethod = paymentMethods.find((m) => m.code === formMethod);
+
+  const methodLabel = (method: PaymentMethod) => {
+    switch (method.code) {
+      case "VODAFONE_CASH":
+        return t("vodafoneCash");
+      case "INSTAPAY":
+        return t("instapay");
+      case "BANK_TRANSFER":
+        return t("bankTransfer");
+      case "OTHER":
+        return t("other");
+      default:
+        return method.label;
+    }
+  };
 
   const payoutStatusStyle = (status: string) => {
     switch (status) {
@@ -336,13 +364,19 @@ export default function WalletPage() {
                   <label className="block text-sm font-medium text-text mb-1">{t("paymentMethod")}</label>
                   <select
                     value={formMethod}
-                    onChange={(e) => setFormMethod(e.target.value as typeof formMethod)}
-                    className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary"
+                    onChange={(e) => setFormMethod(e.target.value as PaymentMethodCode | "")}
+                    disabled={paymentMethods.length === 0}
+                    className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-60"
                   >
-                    <option value="VODAFONE_CASH">{t("vodafoneCash")}</option>
-                    <option value="INSTAPAY">{t("instapay")}</option>
-                    <option value="BANK_TRANSFER">{t("bankTransfer")}</option>
-                    <option value="OTHER">{t("other")}</option>
+                    {paymentMethods.length === 0 ? (
+                      <option value="">{t("noPaymentMethods")}</option>
+                    ) : (
+                      paymentMethods.map((method) => (
+                        <option key={method.code} value={method.code}>
+                          {methodLabel(method)}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
               </div>

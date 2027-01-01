@@ -54,6 +54,18 @@ export async function submitTopUpRequest(input: TopUpRequestInput) {
   const { userId } = await requireStudentSession();
   const parsed = topUpRequestSchema.parse(input);
 
+  // The transfer number lives in PaymentMethodConfig, set by an admin. A method
+  // with no number configured, or a deactivated one, must not accept a request:
+  // the student would be sending money to nowhere.
+  const method = await db.paymentMethodConfig.findUnique({
+    where: { code: parsed.paymentMethod },
+  });
+  if (!method || !method.isActive || method.transferNumber.trim().length === 0) {
+    throw new Error(
+      "CONFLICT: This payment method is not available for top-ups yet. Choose another method."
+    );
+  }
+
   const { allowed } = await checkRateLimit(`topUp:${userId}`, RATE_LIMITS.TOP_UP);
   if (!allowed) throw new Error("RATE_LIMITED: Too many top-up requests. Please wait.");
 

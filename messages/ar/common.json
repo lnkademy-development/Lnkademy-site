@@ -2100,6 +2100,7 @@
     "withdrawFailed": "فشل إرسال طلب السحب",
     "withdrawMinHint": "الحد الأدنى للسحب هو {amount}",
     "withdrawalHistory": "سجل السحب",
+    "noPaymentMethods": "مفيش طريقة دفع متاحة دلوقتي، فمش هينفع تطلب شحن المحفظة حالياً.",
     "noWithdrawals": "لا توجد عمليات سحب بعد.",
     "paymentDetails": "تفاصيل الدفع",
     "paymentDetailsPlaceholder": "مثال: حساب إنستاباي أو بنكي",
