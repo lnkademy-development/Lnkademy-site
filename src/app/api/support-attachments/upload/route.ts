@@ -56,7 +56,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "File is empty" }, { status: 400 });
     }
 
-    const key = `support-attachments/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}${ext}`;
+    // The uploader's id is part of the key so the person who attached a file
+    // can open their own attachment; before this, support attachments were
+    // readable by admins only and the uploader could not see what they sent.
+    const key = `support-attachments/${session.user.id}/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}${ext}`;
     const buffer = Buffer.from(await file.arrayBuffer());
     const contentType = file.type || "application/octet-stream";
     await storage.upload(key, buffer, contentType);

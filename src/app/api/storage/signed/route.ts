@@ -116,9 +116,16 @@ async function authorizeKey(
     return true;
   }
 
-  // Support attachments — admin only
+  // Support attachments — the learner who uploaded it, and admins. Keys are
+  // support-attachments/<userId>/<date>/<uuid><ext>. Keys written before the
+  // owner was recorded (support-attachments/<date>/<uuid><ext>) stay admin-only:
+  // nothing in them identifies an uploader, and guessing one would be worse
+  // than leaving them with the people who already had access.
   if (key.startsWith("support-attachments/")) {
-    return isAdmin;
+    if (isAdmin) return true;
+    const segment = key.split("/")[1] ?? "";
+    const looksLikeDate = /^\d{4}-\d{2}-\d{2}$/.test(segment);
+    return !!userId && segment !== "" && !looksLikeDate && segment === userId;
   }
 
   // Top-up receipts — the learner who uploaded the proof, and admins. The key
