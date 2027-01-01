@@ -120,6 +120,11 @@ async function recomputeBadgesFor(instructorId: string) {
 // ─── Instructor Success Hub: policy, track backfill, placeholder programs ──
 
 async function seedInstructorHub() {
+  // The policy row is written by seedReferenceData(); read it rather than
+  // duplicating the threshold here.
+  const policy = await prisma.instructorHubPolicy.findUnique({ where: { id: "singleton" } });
+  const exemptThreshold = policy?.publishedCoursesForExempt ?? 1;
+
   const profiles = await prisma.instructorProfile.findMany({
     where: { hubTrack: null },
     select: { id: true, userId: true, experience: true },
@@ -132,9 +137,9 @@ async function seedInstructorHub() {
 
     let track: "BEGINNER" | "ADVANCED" | "EXEMPT";
     let reason: string;
-    if (publishedCourses >= policy.publishedCoursesForExempt) {
+    if (publishedCourses >= exemptThreshold) {
       track = "EXEMPT";
-      reason = `Backfilled: ${publishedCourses} published course(s) >= exempt threshold ${policy.publishedCoursesForExempt}`;
+      reason = `Backfilled: ${publishedCourses} published course(s) >= exempt threshold ${exemptThreshold}`;
     } else if (profile.experience) {
       track = "ADVANCED";
       reason = "Backfilled: prior teaching experience recorded on profile";

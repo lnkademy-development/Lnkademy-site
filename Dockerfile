@@ -22,6 +22,11 @@ ENV DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build" \
     DIRECT_URL="postgresql://build:build@127.0.0.1:5432/build" \
     SHADOW_DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build_shadow"
 COPY package.json package-lock.json ./
+# The install runs the package's postinstall (`prisma generate`), which needs the
+# schema and prisma.config.ts. Copy just those, so the dependency layer still
+# caches on the lockfile alone.
+COPY prisma.config.ts ./
+COPY prisma/schema.prisma ./prisma/schema.prisma
 RUN npm ci
 
 ###############################################################################

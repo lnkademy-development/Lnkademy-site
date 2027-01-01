@@ -84,7 +84,11 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
+      # Runs even when the type check above fails, so one run tells us both
+      # whether the project type-checks and whether it builds. The job still
+      # fails overall if either step fails.
       - name: Production build
+        if: always()
         run: npm run build
 
       - name: Report build output
