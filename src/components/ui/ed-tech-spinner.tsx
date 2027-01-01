@@ -1,5 +1,3 @@
-"use client";
-
 interface EdTechSpinnerProps {
   size?: "sm" | "md" | "lg";
   text?: string;

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Play, ArrowRight, Clock } from "lucide-react";
 import type { ContinueLearningData } from "@/actions/student-dashboard";
+import { AppImage } from "@/components/ui/app-image";
 
 interface ContinueLearningCardProps {
   data: ContinueLearningData;
@@ -23,7 +24,7 @@ export function ContinueLearningCard({ data }: ContinueLearningCardProps) {
       <div className="flex items-center gap-4">
         <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-surface-muted flex-shrink-0">
           {data.thumbnailUrl ? (
-            <img src={data.thumbnailUrl} alt="" className="w-full h-full object-cover" />
+            <AppImage src={data.thumbnailUrl} alt="" className="object-cover" sizes="64px" />
           ) : (
             <div className="w-full h-full flex items-center justify-center text-text-muted text-xs">
               No image

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { AppImage } from "@/components/ui/app-image";
 import { Star, Users, ArrowRight } from "lucide-react";
 
 interface Course {
@@ -37,9 +38,9 @@ export function RecommendationRail({ courses }: RecommendationRailProps) {
         >
           <div className="absolute top-0 left-0 right-0 h-0.5 bg-accent scale-x-0 group-hover:scale-x-100 transition-transform duration-200 origin-center z-10 rounded-t-xl" />
           <div className="bg-surface border border-border rounded-xl overflow-hidden hover:shadow-md transition-all duration-200 hover:border-accent/30">
-            <div className="h-28 bg-gradient-to-br from-accent/10 to-primary/10 flex items-center justify-center">
+            <div className="relative h-28 bg-gradient-to-br from-accent/10 to-primary/10 flex items-center justify-center">
               {course.thumbnailUrl ? (
-                <img src={course.thumbnailUrl} alt="" className="w-full h-full object-cover" />
+                <AppImage src={course.thumbnailUrl} alt="" className="object-cover" sizes="224px" />
               ) : (
                 <span className="text-3xl font-bold text-accent/30">
                   {course.title.charAt(0)}
