@@ -1,6 +1,7 @@
 "use server";
 
 import { db } from "@/lib/db";
+import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
@@ -405,6 +406,11 @@ export async function updateMyProfile(formData: {
   });
   if (!session?.user?.id) {
     return { success: false, error: "Not authenticated" };
+  }
+
+  const { allowed } = await checkRateLimit(`profile-update:${session.user.id}`, RATE_LIMITS.FORM_SUBMIT);
+  if (!allowed) {
+    return { success: false, error: "RATE_LIMITED: You are saving too quickly. Please wait a moment." };
   }
 
   const sanitized: typeof formData = {

@@ -42,6 +42,16 @@ export async function isAiShownOnCourses(): Promise<boolean> {
   return getBooleanSetting(AI_SETTING_KEYS.AI_STUDENT_VISIBLE, true);
 }
 
+/**
+ * Can the tutor actually answer? The global switch says the feature is meant to
+ * be on; this also asks whether a provider is connected. Selling the add-on
+ * while nothing can answer takes money for a sentence saying "coming soon".
+ */
+export async function isAiUsable(): Promise<boolean> {
+  if (!(await isGloballyEnabled())) return false;
+  return (await getAiProvider()) !== "";
+}
+
 /** Which AI provider is connected? Empty string = none. */
 export async function getAiProvider(): Promise<string> {
   return getStringSetting(AI_SETTING_KEYS.AI_PROVIDER, "");

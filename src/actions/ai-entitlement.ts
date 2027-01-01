@@ -9,6 +9,7 @@ import { createNotification } from "@/lib/services/notification";
 import { createWalletEntry } from "@/lib/services/wallet";
 import {
   isGloballyEnabled,
+  isAiUsable,
   isCourseAiQualifying,
   getAiPricingForCourse,
   hasAiEntitlement,
@@ -46,7 +47,8 @@ export async function getAiAddOnOptions(
     const session = await auth.api.getSession({ headers: await headers() });
     if (!session?.user?.id) return [];
 
-    if (!(await isGloballyEnabled())) return [];
+    // No provider means no tutor: do not offer what cannot answer.
+    if (!(await isAiUsable())) return [];
 
     const course = await db.course.findUnique({
       where: { id: courseId },
@@ -71,6 +73,12 @@ export async function purchaseAiEntitlement(input: {
   ruleId: string;
 }) {
   const { userId } = await requireStudentSession();
+
+  // Checked before anything is charged: with no provider connected the tutor
+  // answers "coming soon", so the add-on must not be sellable.
+  if (!(await isAiUsable())) {
+    throw new Error("UNAVAILABLE: The AI tutor is not available yet, so it cannot be purchased.");
+  }
 
   if (!(await isCourseAiQualifying(input.courseId))) {
     throw new Error("FORBIDDEN: Course does not qualify for AI (minimum 200 LE required)");
