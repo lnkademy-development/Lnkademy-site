@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import {
   Wallet,
   ArrowUpCircle,
@@ -92,6 +92,9 @@ export default function WalletPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState(false);
   const [showTopUpConfirm, setShowTopUpConfirm] = useState(false);
+  // A ref, not the submitting state: two clicks can land before React re-renders,
+  // and the state would still read false for the second one.
+  const topUpInFlight = useRef(false);
 
   // Withdrawal state
   const [canWithdraw, setCanWithdraw] = useState(false);
@@ -103,6 +106,7 @@ export default function WalletPage() {
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
   const [withdrawSuccess, setWithdrawSuccess] = useState(false);
   const [showWithdrawConfirm, setShowWithdrawConfirm] = useState(false);
+  const withdrawInFlight = useRef(false);
 
   const loadData = useCallback(() => {
     return Promise.all([
@@ -160,6 +164,8 @@ export default function WalletPage() {
       setFormError(t("phoneRequired"));
       return;
     }
+    if (topUpInFlight.current) return;
+    topUpInFlight.current = true;
     setSubmitting(true);
     try {
       // Upload first, then reference the stored file from the request.
@@ -193,6 +199,10 @@ export default function WalletPage() {
         phoneNumber: formPhone.trim(),
         receiptUrl: uploaded.key,
       });
+      // Close the dialog before the form is cleared: it renders the amount from
+      // the form, so clearing first leaves it on screen saying "0 EGP" while the
+      // request it already sent is being processed.
+      setShowTopUpConfirm(false);
       setFormSuccess(true);
       setFormAmount("");
       setFormRef("");
@@ -203,6 +213,7 @@ export default function WalletPage() {
       setFormError(err instanceof Error ? err.message : t("submitFailed"));
     } finally {
       setSubmitting(false);
+      topUpInFlight.current = false;
       setShowTopUpConfirm(false);
     }
   };
@@ -219,6 +230,8 @@ export default function WalletPage() {
       setWithdrawError(t("paymentDetailsRequired"));
       return;
     }
+    if (withdrawInFlight.current) return;
+    withdrawInFlight.current = true;
     setWithdrawSubmitting(true);
     try {
       await requestPayout({
@@ -226,6 +239,7 @@ export default function WalletPage() {
         paymentMethod: withdrawMethod,
         paymentDetails: withdrawDetails.trim(),
       });
+      setShowWithdrawConfirm(false);
       setWithdrawSuccess(true);
       setWithdrawAmount("");
       setWithdrawDetails("");
@@ -234,6 +248,7 @@ export default function WalletPage() {
       setWithdrawError(err instanceof Error ? err.message : t("withdrawFailed"));
     } finally {
       setWithdrawSubmitting(false);
+      withdrawInFlight.current = false;
       setShowWithdrawConfirm(false);
     }
   };
@@ -670,6 +685,7 @@ export default function WalletPage() {
         title={t("confirmTopUpTitle")}
         description={t("confirmTopUpDesc", { amount: formatPrice(topUpAmount) })}
         confirmLabel={t("submitRequest")}
+        confirmDisabled={submitting}
         onConfirm={doTopUp}
         onCancel={() => setShowTopUpConfirm(false)}
       />
@@ -678,6 +694,7 @@ export default function WalletPage() {
         title={t("confirmWithdrawTitle")}
         description={t("confirmWithdrawDesc", { amount: formatPrice(withdrawAmountNum) })}
         confirmLabel={t("withdrawSubmit")}
+        confirmDisabled={withdrawSubmitting}
         danger
         onConfirm={doWithdraw}
         onCancel={() => setShowWithdrawConfirm(false)}
