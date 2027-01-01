@@ -20,7 +20,16 @@ const nextConfig: NextConfig = {
   experimental: {
     agentUpgrade: "security",
   },
-  serverExternalPackages: ["better-auth", "bullmq", "ioredis", "resend"],
+  // better-auth is deliberately NOT externalized. External packages are loaded
+  // by Node in the react-server layer, where `react` resolves to the
+  // react-server build whose hook exports are null. Its client entry
+  // (better-auth/react, used by useSession) then shares that one cached module
+  // instance with the SSR render of our client components, and every
+  // useSession() call during SSR throws "Cannot read properties of null
+  // (reading 'useRef')" — which drops the page into client-only rendering and
+  // re-issues server actions in a loop. Bundling it keeps the client entry on
+  // the client React.
+  serverExternalPackages: ["bullmq", "ioredis", "resend"],
   turbopack: {
     root: __dirname,
   },
