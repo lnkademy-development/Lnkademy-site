@@ -152,6 +152,15 @@ jobs:
           code_of() { awk -F'|' -v u=" $1 " '$2==u {gsub(/ /,"",$3); print $3}' /tmp/status-codes.md; }
           real=$(code_of /ar)
           missing=$(code_of /ar/zzz-nope)
+          # The public tree no longer streams a shell, so make sure a real page
+          # still renders its content rather than arriving empty.
+          body=$(curl -s --max-time 30 "http://127.0.0.1:3100/ar/courses")
+          h1=$(printf '%s' "$body" | grep -c "<h1" || true)
+          bytes=${#body}
+          echo "assert: /ar/courses h1=$h1 bytes=$bytes (want h1>=1, bytes>50000)"
+          [ "$h1" -ge 1 ] || { echo "::error::/ar/courses rendered without a heading"; exit 1; }
+          [ "$bytes" -gt 50000 ] || { echo "::error::/ar/courses rendered only $bytes bytes"; exit 1; }
+
           echo "assert: /ar=$real (want 200), /ar/zzz-nope=$missing (want 404)"
           [ "$real" = "200" ] || { echo "::error::/ar answered $real, expected 200"; exit 1; }
           [ "$missing" = "404" ] || { echo "::error::/ar/zzz-nope answered $missing, expected 404"; exit 1; }
