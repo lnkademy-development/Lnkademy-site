@@ -2774,7 +2774,9 @@
       "threadSend": "إرسال",
       "threadYou": "أنت",
       "threadTeam": "فريق LNKADEMY"
-    }
+    },
+    "noModules": "لا توجد وحدات في هذا المسار بعد",
+    "noModulesHint": "تظهر الوحدات والدروس هنا بعد نشرها لمسارك."
   },
   "instructorHubAdmin": {
     "title": "برامج مركز المدربين",

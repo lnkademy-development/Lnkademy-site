@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { EmptyState } from "@/components/ui/empty-state";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -241,6 +242,12 @@ export default function HubProgramPage() {
       </div>
 
       <div className="space-y-4">
+        {program.modules.length === 0 ? (
+          <EmptyState
+            title={t("noModules")}
+            description={t("noModulesHint")}
+          />
+        ) : null}
         {program.modules.map((mod, mi) => (
           <div key={mod.id} className="bg-surface border border-border rounded-lg overflow-hidden">
             <div className="flex items-center gap-3 px-4 py-3 bg-surface-muted">

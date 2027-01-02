@@ -2775,7 +2775,9 @@
       "threadSend": "Send",
       "threadYou": "You",
       "threadTeam": "LNKADEMY team"
-    }
+    },
+    "noModules": "This track has no modules yet",
+    "noModulesHint": "Modules and lessons appear here once they are published for your track."
   },
   "instructorHubAdmin": {
     "title": "Instructor Hub Programs",
