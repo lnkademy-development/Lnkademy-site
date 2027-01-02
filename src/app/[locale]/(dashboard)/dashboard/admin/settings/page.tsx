@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   Settings,
   Loader2,
@@ -453,6 +454,12 @@ export default function AdminSettingsPage() {
       </div>
 
       <div className="space-y-3">
+        {settings.length === 0 ? (
+          <EmptyState
+            title="No settings yet"
+            description="Configuration keys appear here as soon as the system or an admin creates one."
+          />
+        ) : null}
         {settings.map((setting) => (
           <div
             key={setting.key}
