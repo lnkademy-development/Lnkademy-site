@@ -97,6 +97,54 @@ jobs:
           echo "standalone server present: $(test -f .next/standalone/server.js && echo yes || echo no)"
           du -sh .next 2>/dev/null || true
 
+      # Records what the production build actually answers for a real page and
+      # for URLs that do not exist. Nothing is asserted yet: this step exists to
+      # measure the 404 behaviour, not to judge it.
+      - name: Measure status codes on the built server
+        if: always()
+        env:
+          NODE_ENV: production
+          PORT: "3100"
+          HOSTNAME: 127.0.0.1
+          # Boot-time checks in production refuse to start without a mail
+          # transport and an https origin. These are placeholders, not secrets.
+          RESEND_API_KEY: re_ci_placeholder_not_a_real_key
+          EMAIL_FROM: "LNKADEMY <no-reply@ci.invalid>"
+        run: |
+          set -u
+          if [ ! -f .next/standalone/server.js ]; then
+            echo "No standalone server was produced; nothing to measure."
+            exit 0
+          fi
+          cp -r public .next/standalone/ 2>/dev/null || true
+          cp -r .next/static .next/standalone/.next/ 2>/dev/null || true
+          node .next/standalone/server.js > /tmp/server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          ready=no
+          for _ in $(seq 1 60); do
+            if curl -s -o /dev/null --max-time 5 http://127.0.0.1:3100/; then ready=yes; break; fi
+            sleep 2
+          done
+          if [ "$ready" = "no" ]; then
+            echo "Server did not answer on 3100; last log lines:"
+            tail -40 /tmp/server.log || true
+            exit 0
+          fi
+          {
+            echo "| url | status |"
+            echo "| --- | --- |"
+            for u in / /courses /blog /faq /instructors /ar /zzz-nope /ar/zzz-nope /courses/does-not-exist-xyz /blog/does-not-exist-xyz /instructors/does-not-exist-xyz /diplomas/does-not-exist-xyz /u/does-not-exist-xyz; do
+              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "http://127.0.0.1:3100$u" || echo "000")
+              echo "| $u | $code |"
+            done
+          } | tee /tmp/status-codes.md
+          {
+            echo "### Status codes from the built server"
+            echo ""
+            cat /tmp/status-codes.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
   docker:
     name: Docker images
     runs-on: ubuntu-latest
