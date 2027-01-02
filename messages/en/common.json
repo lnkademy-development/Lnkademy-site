@@ -2231,7 +2231,13 @@
     "invalidEmail": "Please enter a valid email address.",
     "minLength": "Must be at least {count} characters.",
     "maxLength": "Must be at most {count} characters.",
-    "passwordsMustMatch": "Passwords must match."
+    "passwordsMustMatch": "Passwords must match.",
+    "actions": {
+      "rateLimited": "Too many attempts just now. Please wait a moment and try again.",
+      "insufficientBalance": "Your wallet does not have enough for this. Top it up and try again.",
+      "unavailable": "This is not available right now. Please try again later.",
+      "generic": "Something went wrong. Please try again."
+    }
   },
   "common": {
     "loading": "Loading...",

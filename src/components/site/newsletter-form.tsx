@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { actionFailureMessage } from "@/lib/action-message";
 import { useLocale, useTranslations } from "next-intl";
 import { Loader2, MailCheck, AlertCircle } from "lucide-react";
 import { subscribeNewsletter } from "@/actions/site-pages";
@@ -30,10 +31,16 @@ export function NewsletterForm() {
               : t("success")
         );
       } catch (err: unknown) {
-        let msg = t("error");
-        if (err instanceof Error) msg = err.message;
+        // Our own wording, not the thrown message: production redacts it.
         setState("error");
-        setMessage(msg);
+        setMessage(
+          actionFailureMessage(err, {
+            rateLimited: t("errors.actions.rateLimited"),
+            // The only thing this call can fail with is the limit, so that is
+            // also the right copy when the message itself is unavailable.
+            fallback: t("errors.actions.rateLimited"),
+          })
+        );
       }
     });
   }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { actionFailureMessage } from "@/lib/action-message";
 import { useTranslations } from "next-intl";
 import { useSession } from "@/lib/auth-client";
 import Link from "next/link";
@@ -155,11 +156,19 @@ export function EnrollButton({ courseId, courseSlug, price }: EnrollButtonProps)
       setState("enrolled");
       router.push(`/courses/${courseSlug}/learn`);
     } catch (e: unknown) {
-      let msg = t('course.enrollmentFailed');
-      if (e instanceof Error) {
-        msg = e.message;
-      } else if (typeof e === "object" && e !== null && "message" in e) {
-        msg = String((e as { message: unknown }).message);
+      let msg =
+        e instanceof Error
+          ? e.message
+          : typeof e === "object" && e !== null && "message" in e
+            ? String((e as { message: unknown }).message)
+            : "";
+      const friendly = actionFailureMessage(e, {
+        rateLimited: t("errors.actions.rateLimited"),
+        insufficientBalance: t("errors.actions.insufficientBalance"),
+        fallback: t("course.enrollmentFailed"),
+      });
+      if (!/^(BUNDLE_ONLY|ALREADY_ENROLLED|INSUFFICIENT_BALANCE|CONFLICT|FORBIDDEN):/.test(msg)) {
+        msg = friendly;
       }
       if (msg.includes("INSUFFICIENT_BALANCE")) {
         setState("insufficient_balance");

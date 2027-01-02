@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { actionFailureMessage } from "@/lib/action-message";
 import { Bot, Sparkles, Loader2, Check } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { getAiAddOnOptions, purchaseAiEntitlement } from "@/actions/ai-entitlement";
@@ -54,12 +55,14 @@ export function AiAddOnSection({ courseId, courseTitle }: AiAddOnSectionProps) {
       });
       setPurchased(true);
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Purchase failed";
-      if (msg.includes("INSUFFICIENT_BALANCE")) {
-        setError("Insufficient wallet balance. Please top up first.");
-      } else {
-        setError(msg.replace(/^CONFLICT:|^FORBIDDEN:|^ERROR:/, ""));
-      }
+      setError(
+        actionFailureMessage(e, {
+          rateLimited: t("errors.actions.rateLimited"),
+          insufficientBalance: t("errors.actions.insufficientBalance"),
+          unavailable: t("errors.actions.unavailable"),
+          fallback: t("errors.actions.generic"),
+        })
+      );
     } finally {
       setPurchasing(false);
     }

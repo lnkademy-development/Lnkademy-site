@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { actionFailureMessage } from "@/lib/action-message";
 import { useTranslations } from "next-intl";
 import { Upload, Loader2, CheckCircle, Pencil } from "lucide-react";
 import { submitProject, updateSubmission } from "@/actions/submission";
@@ -43,7 +44,12 @@ export function SubmissionForm({ courseId, lessonId, existingSubmission, onSubmi
       setIsEditing(false);
       onSubmit?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("reviewFailed"));
+      setError(
+        actionFailureMessage(err, {
+          rateLimited: t("errors.actions.rateLimited"),
+          fallback: t("reviewFailed"),
+        })
+      );
     } finally {
       setLoading(false);
     }

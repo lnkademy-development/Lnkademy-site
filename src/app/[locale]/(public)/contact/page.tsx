@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { actionFailureMessage } from "@/lib/action-message";
 import { useTranslations } from "next-intl";
 import {
   Mail,
@@ -46,11 +47,14 @@ export default function ContactPage() {
         setSubject("");
         setMessage("");
       } catch (err: any) {
+        // Validation copy is ours and safe to show; anything else gets our
+        // wording rather than the thrown message, which production redacts.
         const msg = err?.message?.startsWith("VALIDATION_FAILED:")
           ? err.message.split(": ").slice(1).join(": ")
-          : err?.message?.startsWith("RATE_LIMITED:")
-            ? err.message.split(": ").slice(1).join(": ")
-            : t("errorGeneric");
+          : actionFailureMessage(err, {
+              rateLimited: t("errors.actions.rateLimited"),
+              fallback: t("errorGeneric"),
+            });
         setResult({ ok: false, message: msg });
       }
     });
