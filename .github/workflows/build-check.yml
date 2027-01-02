@@ -147,6 +147,31 @@ jobs:
             cat /tmp/status-codes.md
           } >> "$GITHUB_STEP_SUMMARY"
 
+          # What a client actually receives when a server action throws. Next
+          # redacts action errors in production, so this records whether our own
+          # messages ("Too many requests…") survive to the person who caused them.
+          ACTION_ID=$(node -e '
+            const fs=require("fs");
+            const p=".next/server/server-reference-manifest.json";
+            if(!fs.existsSync(p)){console.log("");process.exit(0);}
+            const m=JSON.parse(fs.readFileSync(p,"utf8"));
+            const nodes=m.node||{};
+            const hit=Object.entries(nodes).find(([,v])=>v && v.exportedName==="sendContactEmail");
+            console.log(hit?hit[0]:"");
+          ')
+          if [ -n "$ACTION_ID" ]; then
+            echo ""
+            echo "server action error body (invalid contact submission):"
+            curl -s -X POST "http://127.0.0.1:3100/ar/contact" \
+              -H "Next-Action: $ACTION_ID" \
+              -H "Content-Type: text/plain;charset=UTF-8" \
+              --data-binary '[{"name":"","email":"not-an-email","subject":"x","message":"y"}]' \
+              | head -c 600
+            echo ""
+          else
+            echo "no sendContactEmail action id found in the build manifest"
+          fi
+
           # The two facts this step exists to protect: a real page answers 200,
           # and a URL that exists nowhere answers 404 rather than a page.
           code_of() { awk -F'|' -v u=" $1 " '$2==u {gsub(/ /,"",$3); print $3}' /tmp/status-codes.md; }
