@@ -46,9 +46,11 @@ export default async function FAQPage() {
         <div className="mt-12 text-center">
           <p className="text-text-muted">
             {t.rich("stillHaveQuestions", {
-              link: () => (
+              // A tag renderer, not a bare function: the message carries
+              // <link>…</link>, so next-intl passes the inner text in.
+              link: (chunks) => (
                 <Link href="/contact" className="text-primary hover:text-primary/80 font-medium">
-                  {t("contactLinkText")}
+                  {chunks}
                 </Link>
               ),
             })}

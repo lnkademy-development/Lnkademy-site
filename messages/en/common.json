@@ -2393,7 +2393,7 @@
     "a7": "Instructors earn commission on course sales. Payouts are processed monthly for earnings above the minimum threshold. You can track your earnings in the instructor dashboard.",
     "q8": "What is the volunteer program?",
     "a8": "Our volunteer program lets community members contribute to platform growth. Volunteers can join committees, moderate content, and earn points toward rewards.",
-    "stillHaveQuestions": "Still have questions? {link}",
+    "stillHaveQuestions": "Still have questions? <link>Contact our support team</link>",
     "contactLinkText": "Contact our support team"
   },
   "privacy": {
