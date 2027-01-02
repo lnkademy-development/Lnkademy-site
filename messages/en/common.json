@@ -1435,7 +1435,9 @@
         "cancel": "Cancel",
         "saved": "Saved!",
         "edit": "Edit",
-        "dismiss": "Dismiss"
+        "dismiss": "Dismiss",
+        "emptyTitle": "No payment methods yet",
+        "emptyBody": "Methods you add will appear here, ready to switch on or off."
       },
       "instructorApplications": "Instructor Applications",
       "approvalQueue": "Approval Queue",

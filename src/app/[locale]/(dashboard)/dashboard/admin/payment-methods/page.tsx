@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { EmptyState } from "@/components/ui/empty-state";
 import { CreditCard, Loader2, Save, Check, AlertTriangle } from "lucide-react";
 import { listPaymentMethods, updatePaymentMethod } from "@/actions/payment-methods";
 import { useTranslations } from "next-intl";
@@ -104,6 +105,12 @@ export default function AdminPaymentMethodsPage() {
       )}
 
       <div className="space-y-3">
+        {!loading && methods.length === 0 ? (
+          <EmptyState
+            title={t("emptyTitle")}
+            description={t("emptyBody")}
+          />
+        ) : null}
         {methods.map((m) => (
           <div key={m.code} className="bg-surface border border-border rounded-lg p-4">
             {editingCode === m.code ? (

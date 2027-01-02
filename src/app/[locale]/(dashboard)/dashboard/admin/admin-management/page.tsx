@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   listAdmins,
   getAdminActivity,
@@ -344,6 +345,16 @@ export default function AdminManagementPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
+                      {filtered.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="p-6">
+                            <EmptyState
+                              title="No admins match"
+                              description="Try a different search, or promote a user from the promote tab."
+                            />
+                          </td>
+                        </tr>
+                      ) : null}
                       {filtered.map((admin) => (
                         <tr key={admin.id} className="hover:bg-surface-alt">
                           <td className="p-3 font-medium text-text">{admin.user.name ?? "N/A"}</td>
