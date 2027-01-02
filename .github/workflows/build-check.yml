@@ -135,7 +135,9 @@ jobs:
             echo "| url | status |"
             echo "| --- | --- |"
             for u in / /courses /blog /faq /instructors /ar /zzz-nope /ar/zzz-nope /courses/does-not-exist-xyz /blog/does-not-exist-xyz /instructors/does-not-exist-xyz /diplomas/does-not-exist-xyz /u/does-not-exist-xyz; do
-              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "http://127.0.0.1:3100$u" || echo "000")
+              # -L so the locale redirect (/x → /en/x) is followed and the code
+              # recorded is the one the page itself answers with.
+              code=$(curl -sL -o /dev/null -w '%{http_code}' --max-time 20 "http://127.0.0.1:3100$u" || echo "000")
               echo "| $u | $code |"
             done
           } | tee /tmp/status-codes.md
