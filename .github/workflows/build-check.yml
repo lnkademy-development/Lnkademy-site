@@ -147,6 +147,34 @@ jobs:
             cat /tmp/status-codes.md
           } >> "$GITHUB_STEP_SUMMARY"
 
+          # ── What a thrown server action looks like to a client ──────────
+          # Next redacts action errors in production, so whether our own limit
+          # messages survive is measured, not assumed. The action id is taken
+          # from the client chunks the page loads, which is what a browser sends.
+          echo ""
+          echo "== server action error responses =="
+          npm run db:seed > /tmp/seed.log 2>&1 || { echo "seed failed:"; tail -5 /tmp/seed.log; }
+          curl -s -c /tmp/cj.txt -o /dev/null -X POST "http://127.0.0.1:3100/api/auth/sign-in/email" \
+            -H "Content-Type: application/json" -H "Origin: http://127.0.0.1:3100" \
+            -d '{"email":"student@lnkademy.com","password":"Student123!"}'
+          if grep -q "session_token" /tmp/cj.txt; then echo "session: yes"; else echo "session: no"; fi
+          page=$(curl -s "http://127.0.0.1:3100/ar/contact")
+          ids=""
+          for chunk in $(printf '%s' "$page" | grep -o '/_next/static/chunks/[A-Za-z0-9._-]*\.js' | sort -u); do
+            found=$(curl -s "http://127.0.0.1:3100$chunk" | grep -o 'createServerReference("[0-9a-f]\{40,\}"' | sed 's/.*"//;s/"//' | head -3 || true)
+            ids="$ids $found"
+          done
+          echo "action ids found on /ar/contact: $(echo $ids | wc -w)"
+          for id in $(echo $ids | tr ' ' '\n' | sort -u | head -4); do
+            out=$(curl -s -b /tmp/cj.txt -X POST "http://127.0.0.1:3100/ar/contact" \
+              -H "Next-Action: $id" -H "Content-Type: text/plain;charset=UTF-8" \
+              --data-binary '[{"name":"","email":"not-an-email","subject":"x","message":"y"}]' || true)
+            case "$out" in
+              *RSC*|*"<html"*) echo "id ${id:0:8}: page payload (not this route)";;
+              *) echo "id ${id:0:8}: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-220)";;
+            esac
+          done
+
           # The two facts this step exists to protect: a real page answers 200,
           # and a URL that exists nowhere answers 404 rather than a page.
           code_of() { awk -F'|' -v u=" $1 " '$2==u {gsub(/ /,"",$3); print $3}' /tmp/status-codes.md; }
