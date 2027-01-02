@@ -136,7 +136,7 @@ jobs:
             echo "| --- | --- |"
             # Locale-prefixed on purpose: the unprefixed paths answer an absolute
             # redirect to NEXT_PUBLIC_BASE_URL, which is a placeholder here.
-            for u in /en /ar /en/courses /en/blog /en/faq /en/instructors /en/zzz-nope /ar/zzz-nope /en/courses/does-not-exist-xyz /en/blog/does-not-exist-xyz /en/instructors/does-not-exist-xyz /en/diplomas/does-not-exist-xyz /en/u/does-not-exist-xyz; do
+            for u in /ar /ar/courses /ar/blog /ar/faq /ar/instructors /ar/diplomas /ar/zzz-nope /ar/courses/does-not-exist-xyz /ar/blog/does-not-exist-xyz /ar/instructors/does-not-exist-xyz /ar/diplomas/does-not-exist-xyz /ar/u/does-not-exist-xyz /en /en/courses; do
               code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "http://127.0.0.1:3100$u" || echo "000")
               echo "| $u | $code |"
             done
@@ -146,6 +146,15 @@ jobs:
             echo ""
             cat /tmp/status-codes.md
           } >> "$GITHUB_STEP_SUMMARY"
+
+          # The two facts this step exists to protect: a real page answers 200,
+          # and a URL that exists nowhere answers 404 rather than a page.
+          code_of() { awk -F'|' -v u=" $1 " '$2==u {gsub(/ /,"",$3); print $3}' /tmp/status-codes.md; }
+          real=$(code_of /ar)
+          missing=$(code_of /ar/zzz-nope)
+          echo "assert: /ar=$real (want 200), /ar/zzz-nope=$missing (want 404)"
+          [ "$real" = "200" ] || { echo "::error::/ar answered $real, expected 200"; exit 1; }
+          [ "$missing" = "404" ] || { echo "::error::/ar/zzz-nope answered $missing, expected 404"; exit 1; }
 
   docker:
     name: Docker images
